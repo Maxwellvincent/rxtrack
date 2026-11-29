@@ -47,6 +47,6 @@ it("keeps an excluded-only objective untested despite a saved completion label",
  expect(blockProgressCounts({ blockId: "NB", lectures: [lecture], objectives: { NB: objectives }, evidence })).toMatchObject({ total: 2, inprogress: 1, mastered: 0, untested: 1 });
 });
 it('keeps labelled anatomy labs and small groups outside lecture denominators',()=>{
- const result=blockProgressProjection({blockId:'NB',lectures:[{id:'l',blockId:'NB'},{id:'lab',blockId:'NB',title:'Mini Anatomy Lab'}],catalog:[{id:'o',objective:'Lecture objective',linkedLecId:'l'},{id:'lab-o',objective:'Lab objective',linkedLecId:'lab'},{id:'sg',objective:'Small group objective',linkedLecId:'l',sourceName:'Small Group 2'}]});
+ const result=blockProgressProjection({blockId:'NB',lectures:[{id:'l',blockId:'NB'},{id:'lab',blockId:'NB',title:'Mini Anatomy Lab'}],catalog:[{id:'o',objective:'Describe the lecture topic',linkedLecId:'l'},{id:'lab-o',objective:'Lab objective',linkedLecId:'lab'},{id:'sg',objective:'Small group objective',linkedLecId:'l',sourceName:'Small Group 2'}]});
  expect(result.linked.map(o=>o.id)).toEqual(['o']);expect(result.counts.total).toBe(1);
 });

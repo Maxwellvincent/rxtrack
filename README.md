@@ -231,6 +231,14 @@ objective chart ("Parts x/y") apply the same rule; exam generation (`generation.
 lecture's inventory when it is missing, steers each lecture batch to untested parts and tags
 accepted questions.
 
+**Table-heading guard:** an objectives table's heading row ("Anxiety Disorders Lecture
+Objectives Code Description") is never an objective, even when it borrowed the next row's school
+code. `engine/objectiveTableHeader.js` (`isObjectiveTableHeader`: text ending in a run of column
+words with two core column names, or made only of column words) drops it at lecture import
+(`filterExtractedObjectivesQuality`) and standalone objective-document import, and
+`selectLectureObjectives` leaves any stored heading row out, so it cannot block a lecture's first
+pass, quiz targeting or Today's plan.
+
 **Duplicate guard:** `toEntry` drops any objective an upload, import or re-extract is adding when
 it repeats one the block already has (`isDuplicateObjective`: same wording allowing typos,
 punctuation or truncation; same lecture or unlinked; never across distinct school codes or two

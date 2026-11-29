@@ -1,4 +1,5 @@
 import { cranialNerveScope } from "../engine/cranialLectureScope.js";
+import { isObjectiveTableHeader } from "../engine/objectiveTableHeader.js";
 import { lectureNumberOf } from "../engine/lectureIdentity.js";
 /**
  * SP1 T6.1 — extracting learning objectives from a lecture, lifted out of App.jsx.
@@ -231,8 +232,10 @@ export function filterExtractedObjectivesQuality(objs, lec) {
     const c = (o?.code || o?.objectiveCode || "").trim();
     return c.startsWith("SOM.");
   };
-  const valid = objs.filter((o) => hasCode(o) || isValidObjective(getText(o)));
-  const rejected = objs.filter((o) => !hasCode(o) && !isValidObjective(getText(o)));
+  // A table heading can borrow the next row's code; it is never an objective.
+  const keep = (o) => !isObjectiveTableHeader(getText(o)) && (hasCode(o) || isValidObjective(getText(o)));
+  const valid = objs.filter(keep);
+  const rejected = objs.filter((o) => !keep(o));
   const title = lec?.lectureTitle || lec?.id || "lecture";
   if (rejected.length > 0) {
     console.warn(
@@ -1169,6 +1172,7 @@ export function extractCodedObjectivesFromDoc(text, blockLectures, blockId) {
   // Sections repeat their header across page breaks, so the same code can appear twice.
   const seen = new Set();
   return out.filter((o) => {
+    if (isObjectiveTableHeader(o.objective || o.text || "")) return false;
     if (!o.code || seen.has(o.code)) return !o.code;
     seen.add(o.code);
     return true;

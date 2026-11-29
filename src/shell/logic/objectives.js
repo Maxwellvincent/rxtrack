@@ -1,4 +1,5 @@
 import { repairSourceObjectiveLinks } from "../../engine/sourceObjectiveScope.js";
+import { isObjectiveTableHeader } from "../../engine/objectiveTableHeader.js";
 import { repairCranialLectureLinks } from "../../engine/cranialLectureScope.js";
 import { objectiveLectureNumberConflict } from "../../engine/lectureIdentity.js";
 /**
@@ -194,6 +195,7 @@ export function selectLectureObjectives(objectives, lecture, learnerEvidence = n
   return dedupeByText((objectives || []).filter(o =>
     (o.linkedLecId === lecture.id || (lecture.mergedFrom || []).some(m => m?.id === o.linkedLecId))
       && !supplementaryObjective(o) && !objectiveLectureNumberConflict(o, lecture)
+      && !isObjectiveTableHeader(o.objective || o.text || "")
   ), learnerEvidence);
 }
 
