@@ -263,7 +263,9 @@ export async function saveLectureAtoms(userId, lecId, atoms, lecture = null) {
   const list = Array.isArray(atoms) ? atoms : [];
   await setDoc(
     ref,
-    stripUndefined({ atoms: list, atomsUpdatedAt: serverTimestamp() }),
+    // stripUndefined clones plain objects, which would turn the serverTimestamp()
+    // sentinel into a literal {_methodName} map; keep it outside the clone.
+    { atoms: stripUndefined(list), atomsUpdatedAt: serverTimestamp() },
     { merge: true }
   );
   return { saved: list.length };
