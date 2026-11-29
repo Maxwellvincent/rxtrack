@@ -235,6 +235,36 @@ export function frozenDayQueue({ stored, fresh = [], rows = [], limit = DAILY_LI
   return [...kept, ...extra];
 }
 
+/**
+ * Fold lectures studied today outside the frozen plan into it. Each one takes
+ * the slot of the last planned first pass that is neither done nor touched
+ * today (reviews keep their slots: they are tied to a review window), and is
+ * judged done by the same rule as a planned item. The displaced lecture is
+ * returned as `bumped` (it stays in the first-pass backlog, so tomorrow's plan
+ * picks it up). Studied lectures with no slot to take are returned as `extra`.
+ * Deterministic from the frozen queue and today's answers, so nothing is stored.
+ */
+export function withStudiedSwaps(queue = [], studiedToday = []) {
+  const items = [...queue];
+  const studiedIds = new Set(studiedToday.map((row) => row.id));
+  const planned = new Set(items.map((item) => item.row.id));
+  const bumped = [], extra = [];
+  for (const row of studiedToday) {
+    if (planned.has(row.id)) continue;
+    let slot = -1;
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const item = items[index];
+      if (item.kind === "review" || item.studiedToday || studiedIds.has(item.row.id) || queueItemDone(item)) continue;
+      slot = index; break;
+    }
+    if (slot < 0) { extra.push(row); continue; }
+    bumped.push(items[slot].row);
+    items[slot] = { row, kind: "first", studiedToday: true, replaced: items[slot].row.id };
+    planned.add(row.id);
+  }
+  return { queue: items, bumped, extra };
+}
+
 /** Objectives a review quiz should aim at: struggling, then least accurate, then unanswered. */
 export function weakFocusObjectiveIds(objectives = [], evidence = {}, n = 4) {
   return objectivePracticePlan(objectives, evidence).rows

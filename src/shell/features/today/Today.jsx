@@ -13,7 +13,7 @@ import { ExamSprintCard } from "./ExamSprintCard.jsx";
 import { WeekCalendar } from "./WeekCalendar.jsx";
 import { TodayPlan } from "./TodayPlan.jsx";
 import { ProjectedScoreCard } from "./ProjectedScoreCard.jsx";
-import { buildWeekCalendar, dayQueue, frozenDayQueue, weakFocusObjectiveIds, DAILY_LIMIT } from "./weekCalendar.js";
+import { buildWeekCalendar, dayQueue, frozenDayQueue, weakFocusObjectiveIds, withStudiedSwaps, DAILY_LIMIT } from "./weekCalendar.js";
 import { PracticeModeTabs } from "../lectures/PracticeModeTabs.jsx";
 import { DailyQuestionScore } from "./DailyQuestionScore.jsx";
 import { CompactQuestionProgress } from "./BlockPracticeCard.jsx";
@@ -1065,8 +1065,11 @@ export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, o
     if (!queuePlan.upload || !storedQueue) return;
     todayQueueStore.write(userId, withSharedQueue(todayQueueStore.read(userId), blockId, todayKey, storedQueue)).catch(() => {});
   }, [queuePlan.upload, storedQueue, userId, blockId, todayKey]);
-  const todayQueue = useMemo(() => frozenDayQueue({ stored: activeQueue, fresh: freshQueue, rows: todayCal?.rows || [], limit: dailyLimit }),
-    [activeQueue, freshQueue, todayCal, dailyLimit]);
+  // Lectures studied today outside the plan (working ahead or backwards) take a
+  // not-started first-pass slot, so they count toward today's done/planned.
+  const todaySwaps = useMemo(() => withStudiedSwaps(frozenDayQueue({ stored: activeQueue, fresh: freshQueue, rows: todayCal?.rows || [], limit: dailyLimit }), todayDay?.studied || []),
+    [activeQueue, freshQueue, todayCal, dailyLimit, todayDay]);
+  const todayQueue = todaySwaps.queue;
   // A review is a short quiz aimed at the lecture's weakest objectives.
   const onReview = useCallback((row) => {
     onQuiz({ lec: row.lec, matchReason: "review", questionCount: 10, focusObjectiveIds: weakFocusObjectiveIds(objectivesForTask(row.id), evidenceForPlan || {}) });
@@ -1116,7 +1119,7 @@ export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, o
       </div>
       {modePickerOpen && <div><DayModePicker mode={effectiveMode} onChange={handleDayMode} suggested={suggestedMode} />{dayMode && <button className="today-text-button mt-2" onClick={()=>handleDayMode(null)}>Use automatic day type</button>}</div>}
 
-      <WeekCalendar lecScores={daily?.lecScores || []} completion={context?.completion || {}} blockId={blockId} examDate={examDate} objectivesFor={objectivesForTask} evidence={context?.learnerEvidence || {}} onStudy={onStudy} onReview={onReview} limit={dailyLimit} onLimitChange={changeDailyLimit} todayQueue={todayQueue} doneIds={checkedForToday} sourceGaps={sourceGaps} />
+      <WeekCalendar lecScores={daily?.lecScores || []} completion={context?.completion || {}} blockId={blockId} examDate={examDate} objectivesFor={objectivesForTask} evidence={context?.learnerEvidence || {}} onStudy={onStudy} onReview={onReview} limit={dailyLimit} onLimitChange={changeDailyLimit} todayQueue={todayQueue} todaySwaps={todaySwaps} doneIds={checkedForToday} sourceGaps={sourceGaps} />
 
       <section aria-label="Today" className="flex flex-col gap-3 rounded-2xl border border-border bg-bg-elevated p-4 shadow-sm sm:p-5">
         <PracticeModeTabs ariaLabel="Today views" value={todayView} onChange={setTodayView} modes={[
@@ -1127,7 +1130,7 @@ export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, o
         <div hidden={todayView !== "plan"} className="flex flex-col gap-3">
           {daily?.reviewsSuspended && <div className="today-note" role="status">Routine reviews paused: this block has ended. History and manual review remain available, along with comprehensive/CBSE practice.</div>}
           {logFeedback && <div className="today-feedback" role="status">{logFeedback}</div>}
-          <TodayPlan queue={todayQueue} cap={dailyLimit} unscheduled={todayCal?.unscheduled || []} doneIds={checkedForToday} onStudy={onStudy} onReview={onReview} onSkim={onSkim} busy={quizBusyLectureId} />
+          <TodayPlan queue={todayQueue} bumped={todaySwaps.bumped} extra={todaySwaps.extra} cap={dailyLimit} unscheduled={todayCal?.unscheduled || []} doneIds={checkedForToday} onStudy={onStudy} onReview={onReview} onSkim={onSkim} busy={quizBusyLectureId} />
 
           <WorkAheadSection
         workAhead={workAhead}

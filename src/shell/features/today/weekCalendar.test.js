@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildWeekCalendar, frozenDayQueue, lectureReviewNeed, planStudyLoad, weekStart } from "./weekCalendar.js";
+import { buildWeekCalendar, frozenDayQueue, lectureReviewNeed, planStudyLoad, weekStart, withStudiedSwaps } from "./weekCalendar.js";
 import { setStudyDayUser } from "../../../studyDay.js";
 
 const local = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
@@ -180,5 +180,30 @@ describe("buildWeekCalendar study day", () => {
       const mondayNight = new Date(2026, 10, 30, 1, 0).getTime();
       expect(buildWeekCalendar({ now: mondayNight }).days[0].key).toBe("2026-11-23");
     } finally { setStudyDayUser(null); }
+  });
+});
+
+describe("withStudiedSwaps", () => {
+  const row = (id, extra = {}) => ({ id, type: "LEC", number: Number(id.slice(1)) || 1, firstPass: { complete: false, covered: 0, total: 3 }, ...extra });
+  const queue = [{ row: row("p1"), kind: "first" }, { row: row("p2"), kind: "first" }, { row: row("p3"), kind: "review" }];
+
+  it("puts an off-plan lecture in the last untouched first-pass slot, keeping reviews", () => {
+    const out = withStudiedSwaps(queue, [row("x9")]);
+    expect(out.queue.map((item) => item.row.id)).toEqual(["p1", "x9", "p3"]);
+    expect(out.queue[1]).toMatchObject({ kind: "first", studiedToday: true, replaced: "p2" });
+    expect(out.bumped.map((r) => r.id)).toEqual(["p2"]);
+    expect(out.extra).toEqual([]);
+  });
+
+  it("never displaces a planned lecture that was also touched today, a finished one, or a review", () => {
+    const done = [{ row: row("p1", { firstPass: { complete: true, covered: 3, total: 3 } }), kind: "first" }, { row: row("p2"), kind: "first" }, { row: row("p3"), kind: "review" }];
+    const out = withStudiedSwaps(done, [row("p2"), row("x9")]);
+    expect(out.queue.map((item) => item.row.id)).toEqual(["p1", "p2", "p3"]);
+    expect(out.extra.map((r) => r.id)).toEqual(["x9"]);
+    expect(out.bumped).toEqual([]);
+  });
+
+  it("leaves the queue unchanged when nothing off-plan was studied", () => {
+    expect(withStudiedSwaps(queue, [row("p1")]).queue).toEqual(queue);
   });
 });

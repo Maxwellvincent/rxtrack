@@ -7,7 +7,7 @@ const shortTitle = (row) => String(row.title || "").replace(/^(NB\s+)?(DLA\s+)?\
  * passes, then reviews as 10-question quizzes on weak objectives. Start /
  * Continue opens the first item not done yet; come back here for the next one.
  */
-export function TodayPlan({ queue = [], cap, unscheduled = [], doneIds, onStudy, onReview, onSkim, busy = null }) {
+export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unscheduled = [], doneIds, onStudy, onReview, onSkim, busy = null }) {
   // A first pass finished earlier today counts as done even without a check.
   const isDone = (item) => queueItemDone(item, doneIds);
   const done = queue.filter(isDone).length;
@@ -35,13 +35,17 @@ export function TodayPlan({ queue = [], cap, unscheduled = [], doneIds, onStudy,
           <span className="w-5 shrink-0 text-xs text-text-3">{index + 1}</span>
           <span className="shrink-0 font-semibold">{label(item.row)}</span>
           <span className="min-w-0 flex-1 truncate text-text-2" title={item.row.title}>{shortTitle(item.row)}</span>
-          <span className="shrink-0 text-xs text-text-3">{item.kind === "review" ? `review${acc != null ? ` · ${Math.round(acc * 100)}%` : ""}` : item.row.sourceBlocked ? `⚠ blocked: ${item.row.sourceBlocked} objective${item.row.sourceBlocked === 1 ? "" : "s"} missing from lecture text` : "first pass"}{finished ? " · done" : ""}</span>
+          <span className="shrink-0 text-xs text-text-3">{item.kind === "review" ? `review${acc != null ? ` · ${Math.round(acc * 100)}%` : ""}` : item.row.sourceBlocked ? `⚠ blocked: ${item.row.sourceBlocked} objective${item.row.sourceBlocked === 1 ? "" : "s"} missing from lecture text` : item.studiedToday ? "studied today (off plan)" : "first pass"}{finished ? " · done" : ""}</span>
           <button type="button" disabled={busy === item.row.id} onClick={() => run(item)} className="shrink-0 rounded border border-border px-2 py-0.5 text-xs disabled:opacity-50">
             {item.kind === "review" ? "Quiz 10" : "Study"}
           </button>
         </li>;
       })}
     </ol>}
+    {(bumped.length > 0 || extra.length > 0) && <p className="text-xs text-text-3">
+      {bumped.length > 0 && <>↪ Carried over to the next plan to make room: {bumped.map(label).join(", ")}. </>}
+      {extra.length > 0 && <>+ Also studied today (no planned slot left): {extra.map(label).join(", ")}.</>}
+    </p>}
     {unscheduled.length > 0 && <div className="rounded-lg border border-border p-3 text-sm">
       <p className="font-semibold">⚠ {unscheduled.length} first pass{unscheduled.length === 1 ? "" : "es"} won&apos;t fit before the exam</p>
       <p className="text-xs text-text-3">Skim instead: read the lecture&apos;s objectives, then answer 5 recall questions (about 15 minutes).</p>

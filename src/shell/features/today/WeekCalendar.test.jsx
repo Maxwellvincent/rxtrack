@@ -63,20 +63,22 @@ it("shows a past weekend day with the lectures studied on it", () => {
   act(() => root.unmount());
 });
 
-it("credits a lecture studied today outside the frozen plan (working ahead)", () => {
+it("a lecture studied today outside the plan takes a not-started slot and counts toward today", () => {
   const host = document.createElement("div"), root = createRoot(host);
   const lecScores = [
     { lec: { id: "a", lectureTitle: "Sleep", lectureNumber: 61 }, availableDate: local("2026-11-25") },
     { lec: { id: "z", lectureTitle: "Last lecture", lectureNumber: 70 }, availableDate: local("2026-12-04") },
   ];
-  const todayQueue = [{ row: { id: "a", title: "Sleep", type: "LEC", number: 61, firstPass: { complete: false, covered: 0, total: 4 } }, kind: "first" }];
+  const row = (id, title, number) => ({ id, title, type: "LEC", number, firstPass: { complete: false, covered: 0, total: 4 } });
+  const todayQueue = [{ row: row("a", "Sleep", 61), kind: "first" }, { row: row("b", "Wake", 62), kind: "first" }];
   const at = local("2026-11-29").getTime() + 10 * 3600000;
   const evidence = { evidenceJournal: [{ at, lectureId: "z", correct: true }, { at: at + 60000, lectureId: "z", correct: true }] };
-  act(() => root.render(<WeekCalendar lecScores={lecScores} blockId="b" examDate="2026-12-07" objectivesFor={() => []} evidence={evidence} todayQueue={todayQueue} doneIds={new Set()} now={at + 3600000} />));
+  act(() => root.render(<WeekCalendar lecScores={lecScores} blockId="b" examDate="2026-12-07" objectivesFor={() => []} evidence={evidence} todayQueue={todayQueue} doneIds={new Set(["z"])} now={at + 3600000} />));
   const today = host.querySelector('[aria-current="date"]');
-  expect(today.textContent).toContain("0/1 done · +1 extra");
-  expect(today.textContent).toContain("Also studied today");
+  expect(today.textContent).toContain("1/2 done");
+  expect(today.textContent).not.toContain("extra");
+  expect(today.textContent).toContain("Studied today");
   expect(today.textContent).toContain("Last lecture");
-  expect(today.textContent).toContain("2 Qs · 100%");
+  expect(today.textContent).toContain("↪ Carried over to the next plan: LEC 62");
   act(() => root.unmount());
 });

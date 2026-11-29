@@ -413,9 +413,14 @@ logic in `weekCalendar.js`). Past days list a "Studied" group first: every
 lecture answered that study day, with ✓, questions answered and accuracy
 (`studiedLecturesByDay` reads the learner evidence journal, credits an answer
 without a lectureId through its objective's lecture, and uses the personal
-study day, so a 2 a.m. session counts toward the day before). Today's box adds
-an "Also studied today" group for lectures answered outside the frozen plan
-(working ahead or backwards), and its count reads "2/3 done · +1 extra". Lectures given
+study day, so a 2 a.m. session counts toward the day before). A lecture studied
+today outside the frozen plan (working ahead or backwards) takes the slot of the
+last planned first pass not yet touched today (`withStudiedSwaps`; reviews keep
+their slots), counts toward today's done/planned by the same rule as a planned
+item, and shows under "Studied today"; the displaced lecture is listed as
+"↪ Carried over to the next plan" (its first pass stays in the backlog). Work with
+no slot left shows as "Also studied today" and "+N extra". Today's calendar box
+and the plan list (`TodayPlan`) share the same swapped queue. Lectures given
 that day but not studied follow under "Given" with first-pass status
 (✓ done · ◐ in progress · ○ not started). A past weekend day is shown when
 anything was studied on it. From today to the
