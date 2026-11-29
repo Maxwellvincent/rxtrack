@@ -7,13 +7,17 @@
 // objective's wording, so they are extracted once per lecture, each anchored to
 // a quotation that must occur on the cited source page.
 //
-// Coverage is read from the learner's independent answers. An objective is not
-// "Mastered" until every part has at least one independent correct answer.
+// Coverage is read from the learner's independent answers. A part is EARNED
+// after PART_EARN_CORRECT independent correct answers with the latest one
+// correct; a part whose latest answer was wrong is STRUGGLING. An objective is
+// not "Mastered" until every part is earned.
 import { stableRecordId } from "./sourceUse.js";
 import { isIndependentAttempt } from "./practiceAssistance.js";
 
 export const PARTS_VERSION = 1;
 export const MAX_PARTS = 8;
+/** Independent correct answers a part needs (latest one correct) to be earned. */
+export const PART_EARN_CORRECT = 2;
 const norm = (value) => String(value || "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 const objectiveKey = (objective) => String(objective?.id || objective?.code || "");
 // Same hash as stores/learnerEvidence.questionEvidenceKey (journal events carry
@@ -203,21 +207,64 @@ export function partOfEvent(event, inventory) {
   return event?.objectivePartId || inventory?.questionParts?.[evidenceKey(event?.questionKey)] || null;
 }
 
-/** Per-part independent attempts and correct answers for one objective. */
+/**
+ * Per-part independent attempts and correct answers for one objective.
+ * covered: at least one correct answer (tested correctly once).
+ * earned: PART_EARN_CORRECT correct answers and the latest answer correct.
+ * struggling: the latest answer on this part was wrong.
+ */
 export function partCoverage(inventory, objectiveId, journal = []) {
   const parts = inventory?.objectives?.[String(objectiveId)]?.parts || [];
   if (!parts.length) return [];
-  const byId = new Map(parts.map((part) => [part.id, { ...part, attempts: 0, correct: 0, lastAt: null, covered: false }]));
-  for (const event of journal) {
-    if (typeof event?.correct !== "boolean" || !(event.objectiveIds || []).map(String).includes(String(objectiveId))) continue;
-    if (!isIndependentAttempt(event)) continue;
+  const byId = new Map(parts.map((part) => [part.id, { ...part, attempts: 0, correct: 0, lastAt: null, lastCorrect: null, covered: false, earned: false, struggling: false, earnedAt: null }]));
+  const events = journal.filter((event) => typeof event?.correct === "boolean" && (event.objectiveIds || []).map(String).includes(String(objectiveId)) && isIndependentAttempt(event))
+    .map((event, index) => ({ event, index }))
+    .sort((a, b) => (Number(a.event.at) || 0) - (Number(b.event.at) || 0) || a.index - b.index);
+  for (const { event } of events) {
     const row = byId.get(partOfEvent(event, inventory));
     if (!row) continue;
     row.attempts += 1;
     if (event.correct) { row.correct += 1; row.covered = true; }
+    row.lastCorrect = event.correct;
     row.lastAt = Math.max(row.lastAt || 0, Number(event.at) || 0) || null;
+    const earned = row.correct >= PART_EARN_CORRECT && event.correct;
+    if (earned && !row.earned) row.earnedAt = Number(event.at) || null;
+    if (!earned) row.earnedAt = null;
+    row.earned = earned;
   }
+  for (const row of byId.values()) row.struggling = row.lastCorrect === false;
   return [...byId.values()];
+}
+
+/** "earned" | "struggling" | "tested" | "untested" for one part row. */
+export function partStatus(part) {
+  if (part?.earned) return "earned";
+  if (part?.struggling) return "struggling";
+  return part?.attempts > 0 || part?.covered ? "tested" : "untested";
+}
+
+/** Text-backed mark for a part: never colour alone. */
+export const PART_MARK = { earned: "✓", struggling: "✕", tested: "◐", untested: "○" };
+
+/**
+ * Part totals for one objective. credit is the earned share (fractional credit);
+ * allAttempted gates first pass; mostlyStruggling is true when more than half
+ * the parts are struggling (the objective, not one part, is struggling).
+ */
+export function partsSummary(parts = []) {
+  const rows = Array.isArray(parts) ? parts : [];
+  const total = rows.length;
+  const earned = rows.filter((part) => part.earned).length;
+  const struggling = rows.filter((part) => part.struggling).length;
+  const attempted = rows.filter((part) => part.attempts > 0 || part.covered).length;
+  return { total, earned, struggling, attempted, credit: total ? earned / total : 0, allAttempted: total > 0 && attempted === total, mostlyStruggling: total > 0 && struggling * 2 > total };
+}
+
+/** Parts earned in [from, to) across every objective, from part rows carrying earnedAt. */
+export function partsEarnedBetween(partsLists = [], from = 0, to = Infinity) {
+  let count = 0;
+  for (const parts of partsLists) for (const part of parts || []) if (part.earned && part.earnedAt >= from && part.earnedAt < to) count += 1;
+  return count;
 }
 
 /** Coverage summary for every objective with an inventory, keyed by objective id. */
@@ -227,9 +274,9 @@ export function partsByObjective(inventory, journal = []) {
   return out;
 }
 
-/** Untested parts first, then parts with misses, then the least recently practised. */
+/** Struggling parts first (repair), then untested, then tested-not-earned, then earned; least recent first. */
 export function nextParts(coverage = [], limit = 3) {
-  const score = (row) => (row.covered ? 2 : row.attempts ? 1 : 0);
+  const score = (row) => ({ struggling: 0, untested: 1, tested: 2, earned: 3 })[partStatus(row)];
   return [...coverage].sort((a, b) => score(a) - score(b) || (a.correct / Math.max(1, a.attempts)) - (b.correct / Math.max(1, b.attempts)) || (a.lastAt || 0) - (b.lastAt || 0)).slice(0, limit);
 }
 
@@ -239,7 +286,7 @@ export function withPartTargets(objectives = [], inventory, journal = []) {
     const coverage = partCoverage(inventory, objectiveKey(objective), journal);
     if (!coverage.length) return objective;
     const targets = nextParts(coverage, Math.max(1, Number(objective._targetQuestionCount) || 1));
-    return { ...objective, _parts: coverage.map(({ id, label, covered }) => ({ id, label, covered })), _targetPartIds: targets.map((part) => part.id) };
+    return { ...objective, _parts: coverage.map(({ id, label, covered, earned, struggling, attempts, earnedAt }) => ({ id, label, covered, earned, struggling, attempts, earnedAt })), _targetPartIds: targets.map((part) => part.id) };
   });
 }
 
@@ -247,11 +294,11 @@ export function withPartTargets(objectives = [], inventory, journal = []) {
 export function objectivePartsPrompt(objectives = []) {
   const rows = objectives.filter((objective) => objective._parts?.length).map((objective) => ({
     objectiveId: objectiveKey(objective),
-    parts: objective._parts.map((part) => ({ partId: part.id, label: part.label, tested: part.covered })),
+    parts: objective._parts.map((part) => ({ partId: part.id, label: part.label, tested: part.covered, earned: Boolean(part.earned), missedLast: Boolean(part.struggling) })),
     testNext: objective._targetPartIds || [],
   }));
   if (!rows.length) return "";
-  return `OBJECTIVE PARTS (required): each objective below covers several lecture elements. Write each item on ONE part, choosing from that objective's testNext list first (untested parts before tested ones), and spread items across different parts. Return "objectivePartId" with the exact partId the item tests; it must belong to the item's objective.\n${JSON.stringify(rows)}`;
+  return `OBJECTIVE PARTS (required): each objective below covers several lecture elements. Write each item on ONE part, choosing from that objective's testNext list first (parts missed last time, then untested parts, before tested ones), and spread items across different parts. Return "objectivePartId" with the exact partId the item tests; it must belong to the item's objective.\n${JSON.stringify(rows)}`;
 }
 
 /** Keep a returned part id only when it belongs to the question's objective. */
@@ -271,4 +318,21 @@ export function validatedPartId(question, inventory) {
     return { id: part.id, share: label.size ? hits / label.size : 0 };
   }).sort((a, b) => b.share - a.share);
   return scored[0].share >= 0.6 && (scored.length === 1 || scored[1].share < scored[0].share) ? scored[0].id : null;
+}
+
+const WEEK = 7 * 86_400_000;
+/**
+ * Parts growth for one lecture's objectives (each carrying _parts): parts
+ * earned in the last 7 days, the 7 days before, and the running total.
+ * Only multi-part objectives count; a part lost to a later miss drops out.
+ */
+export function lecturePartsTrend(objectives = [], now = Date.now()) {
+  const lists = objectives.map((objective) => objective?._parts || []).filter((parts) => parts.length > 1);
+  const total = lists.reduce((sum, parts) => sum + parts.length, 0);
+  const earned = lists.reduce((sum, parts) => sum + parts.filter((part) => part.earned).length, 0);
+  return {
+    objectives: lists.length, total, earned,
+    thisWeek: partsEarnedBetween(lists, now - WEEK, now + 1),
+    lastWeek: partsEarnedBetween(lists, now - 2 * WEEK, now - WEEK),
+  };
 }

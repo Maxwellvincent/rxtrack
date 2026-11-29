@@ -219,10 +219,18 @@ elements that its wording does not name. Before a lecture quiz, `ensureObjective
 (`objectivePartsLoader.js`) asks the question route once per lecture to split each objective into
 up to 8 parts, each kept only when its quote is supported by the lecture text (`quoteSupported`
 tolerates interleaved slide columns), and maps already-answered questions to parts so past
-practice keeps its credit. Quizzes steer the writer to untested parts first (`objectivePartsPrompt`)
-and tag each accepted question with `objectivePartId`; answer events carry it. An objective is not
-Mastered on the ladder, nor `ready` in the practice plan, until every part has one independent
-correct answer. The lecture's ladder panel lists the parts with ✓ tested / ○ untested. The
+practice keeps its credit. Quizzes steer the writer to parts missed last time first, then untested parts (`nextParts`,
+`objectivePartsPrompt`), and tag each accepted question with `objectivePartId`; answer events carry
+it. A part is **earned** after `PART_EARN_CORRECT` (2) independent correct answers with the latest
+one correct, and **struggling** when its latest answer was wrong (`partCoverage`, `partStatus`).
+An objective is not Mastered on the ladder, nor `ready` in the practice plan, until every part is
+earned. A multi-part objective: counts toward first pass only once every part has been attempted
+(`row.firstPassDone`, used by `lectureCompletion`); is struggling only when more than half its parts
+are (`partsSummary.mostlyStruggling`), so one miss marks one part; and gives fractional readiness
+credit (`row.credit` = earned share; `blockLadderSummary.readyShare` and the block readiness
+dashboard's "earned" figure). `PartsLine.jsx` shows "Parts 3/5 earned ✓ — ✓ earned · ✕ missed last
+time · ◐ tested · ○ untested" in the ladder panel and objective chart; the lecture Progress tab's
+`PartsProgressLine` shows parts earned this week vs last week (`lecturePartsTrend`). The
 inventory is rebuilt when the lecture text changes; parts stay stable while it does not (the source
 version hashes the lecture's words, so chunk pages and joined exam text agree). The exam page
 (`ExamContainer` via `useObjectivesWithParts`), the CBSE dashboard (`useLecturePartsInventory`), Today
@@ -482,7 +490,7 @@ is superseded.
 | Integrated exam tab: prepared sets, reserve refill, timed 72 s/question, tutor mode, persisted choice elimination | **Done** |
 | Weak-concept repair loop, focused drills, delayed retests | **Done** |
 | Objective connection maps + third-order construction (within a lecture) | **Done** (2026-11-23) |
-| Objective parts: objectives that span several lecture elements are split into source-quoted parts; quizzes target untested parts and Mastered requires every part | **Done** (2026-11-26; lecture flow, exam page and CBSE dashboard) |
+| Objective parts: objectives that span several lecture elements are split into source-quoted parts; quizzes target missed then untested parts; parts are earned at 2 correct (latest correct), give fractional credit, gate first pass, and Mastered requires every part earned | **Done** (2026-11-26; earned/struggling/credit rules 2026-11-29) |
 | Duplicate prevention: objective writes drop new copies, uploads flag lectures already in another block, legacy sync no longer resurrects deletions | **Done** (2026-11-26) |
 | Delete a block from the sidebar, with a backup download and typed-name confirmation | **Done** (2026-11-26) |
 | Requested quiz length is filled: objectives whose lecture cannot support a verified third-order or connection item fall back to reviewed second-order items after 2 depth rejections; refill continues while rounds still yield questions (bounded by the time budget and 3 empty rounds) | **Done** (2026-11-25) |

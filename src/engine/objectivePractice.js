@@ -1,4 +1,5 @@
 import { objectiveRecovery, minimumRecoveryQuestions } from './objectiveRecovery.js';
+import { partsSummary } from "./objectiveParts.js";
 import { objectiveOrderProfile } from "./questionOrder.js";
 
 export const OBJECTIVE_MIN_ATTEMPTS = 3;
@@ -64,10 +65,17 @@ export function objectivePracticePlan(objectives = [], evidenceModel = {}) {
     const remaining = minimumQuestionsToObjectiveReadiness(progress);
     const accuracy = progress.attempts ? progress.correct / progress.attempts : null;
     const recovery=objectiveRecovery(progress.recentFreshAnswers,progress.latestCorrect);
-    // When the objective's lecture parts are known (objective._parts), each needs a correct answer.
-    const partsMissing = (objective._parts || []).filter(part => !part.covered);
+    // When the objective's lecture parts are known (objective._parts), every
+    // part must be earned (2 independent correct, latest correct) before the
+    // objective is ready, and every part must be attempted before the
+    // objective's first pass counts (engine/objectiveParts.js).
+    const parts = objective._parts || [];
+    const multiPart = parts.length > 1;
+    const partTotals = partsSummary(parts);
+    const partsMissing = parts.filter(part => !part.earned);
     const ready = remaining === 0 && !partsMissing.length;
     const worked = progress.attempts > 0;
+    const firstPassDone = multiPart ? partTotals.allAttempted : worked;
     const profile = objectiveOrderProfile(objective);
     const demonstrated = Object.entries(progress.orderLevels).filter(([, stats]) => stats.correct > 0).map(([order]) => order);
     const secondOrder = progress.orderLevels["second-order"];
@@ -83,9 +91,12 @@ export function objectivePracticePlan(objectives = [], evidenceModel = {}) {
       ...(!progress.latestCorrect && progress.attempts ? ["a correct fresh retest"] : []),
       ...(progress.sessionCount < OBJECTIVE_MIN_SESSIONS ? ["another session"] : []),
       ...(progress.taskTypeCount < OBJECTIVE_MIN_TASK_TYPES ? ["a different question type"] : []),
-      ...(partsMissing.length ? [`untested parts: ${partsMissing.map(part => part.label).join("; ")}`] : []),
+      ...(partsMissing.length ? [`parts to earn: ${partsMissing.map(part => part.label).join("; ")}`] : []),
     ];
-    const struggling = progress.attempts > 0 && (progress.latestMiss || (progress.attempts >= 2 && accuracy < 0.6 && !(progress.recentAccuracy >= OBJECTIVE_MIN_ACCURACY)));
+    const objectiveStruggling = progress.attempts > 0 && (progress.latestMiss || (progress.attempts >= 2 && accuracy < 0.6 && !(progress.recentAccuracy >= OBJECTIVE_MIN_ACCURACY)));
+    // A multi-part objective is struggling only when most of its parts are; one
+    // missed part marks that part, and repair targets it (nextParts).
+    const struggling = multiPart && partTotals.attempted > 0 ? partTotals.mostlyStruggling : objectiveStruggling;
     return {
       ...progress,
       id: objective.id,
@@ -97,7 +108,11 @@ export function objectivePracticePlan(objectives = [], evidenceModel = {}) {
       applicationSecure,
       progressionReason:targetOrder==='third-order'?'Repeated independent application supports an integration attempt; this is not mastery.':!profile.allowed.includes('third-order')?'Practice application; the current source map does not yet establish supported integration.':'Build at least three correct independent applications at 80% or higher; confidence alone cannot advance the target.',
       missingRequirements,
-      parts: (objective._parts || []).map(({ id, label, covered }) => ({ id, label, covered })),
+      parts: parts.map(({ id, label, covered, earned, struggling: partStruggling, attempts, earnedAt }) => ({ id, label, covered, earned: Boolean(earned), struggling: Boolean(partStruggling), attempts: attempts || 0, earnedAt: earnedAt || null })),
+      partTotals: multiPart ? partTotals : null,
+      // Fractional readiness credit: a multi-part objective earns its share of earned parts.
+      credit: ready ? 1 : multiPart ? partTotals.credit : 0,
+      firstPassDone,
       remaining,
       recovery,
       readinessBasis:recovery.recovered ? "recent-fresh-recovery" : ready ? "lifetime-practice" : "insufficient",
@@ -111,6 +126,7 @@ export function objectivePracticePlan(objectives = [], evidenceModel = {}) {
     rows,
     worked: rows.filter((row) => row.worked).length,
     ready: rows.filter((row) => row.ready).length,
+    credit: rows.reduce((sum, row) => sum + row.credit, 0),
     developing: rows.filter((row) => row.state === "developing").length,
     struggling: rows.filter((row) => row.state === "struggling").length,
     untested: rows.filter((row) => row.state === "untested").length,

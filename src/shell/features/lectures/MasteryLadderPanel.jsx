@@ -1,3 +1,4 @@
+import { PartsLine } from "./PartsLine.jsx";
 import { useMemo, useState } from "react";
 import { blockLadderSummary, LADDER_RUNGS } from "../../../engine/masteryLadder.js";
 
@@ -43,9 +44,7 @@ export function MasteryLadderPanel({ objectives = [], evidence = {}, examDate = 
         <span className="font-mono text-xs" aria-label={`Rung ${ladder.rung} of 5: ${ladder.label}`}>{SYMBOL[ladder.rung]} {ladder.label}{ladder.progress ? ` ${ladder.progress}` : ""}</span>
       </div>
       <div className="mt-1 flex flex-wrap gap-1" aria-hidden="true">{LADDER_RUNGS.slice(1).map(r => <span key={r.rung} className={`rounded border px-1.5 py-0.5 text-[11px] ${ladder.rung >= r.rung ? "border-accent font-semibold" : "border-border text-text-3"}`}>{ladder.rung >= r.rung ? "✓ " : ""}{r.label}</span>)}</div>
-      {objective._parts?.length > 1 && <p className="mt-1 text-xs text-text-2" aria-label={`Parts tested: ${objective._parts.filter(part => part.covered).length} of ${objective._parts.length}`}>
-        Parts {objective._parts.filter(part => part.covered).length}/{objective._parts.length}: {objective._parts.map(part => `${part.covered ? "✓" : "○"} ${part.label}`).join(" · ")}
-      </p>}
+      <PartsLine parts={objective._parts} />
       {ladder.next && <p className="mt-1 text-text-2">
         {ladder.misconceptionDue ? "⚠ Confident miss — misconception repair: " : ladder.repairDue ? "⚠ Repair: " : "Next: "}{STEP_LABEL[ladder.next.step] || ladder.next.step}
         {ladder.next.step === "retention" && ladder.retestDueAt ? (ladder.retestDue ? " · due now" : ` · due ${new Date(ladder.retestDueAt).toLocaleDateString()}`) : ""}

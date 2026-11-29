@@ -58,10 +58,11 @@ export function ladderForObjective(entry, { now = Date.now(), examDate = null, p
       if (rung === 4) reachedIntegrationAt = a.at;
     }
   }
-  // Every lecture element the objective covers needs one independent correct
-  // answer before the objective counts as mastered (engine/objectiveParts.js).
+  // Every lecture element the objective covers must be earned (2 independent
+  // correct, latest correct) before the objective counts as mastered
+  // (engine/objectiveParts.js).
   const parts = Array.isArray(parts_) ? parts_ : [];
-  const partsMissing = parts.filter(part => !part.covered);
+  const partsMissing = parts.filter(part => !part.earned);
   const heldForParts = rung === 5 && partsMissing.length > 0;
   if (heldForParts) rung = 4;
   const need = REQUIREMENTS[rung];
@@ -74,7 +75,7 @@ export function ladderForObjective(entry, { now = Date.now(), examDate = null, p
     next: heldForParts
       ? { step: "parts", targetOrder: "second-order", partIds: partsMissing.map(part => part.id) }
       : need ? { step: need.step, targetOrder: need.targetOrder, ...(need.taskType ? { taskType: need.taskType } : {}), ...(repairDue ? { repair: true } : {}), ...(misconceptionDue ? { misconception: true } : {}) } : null,
-    ...(parts.length ? { parts: { total: parts.length, covered: parts.length - partsMissing.length, missing: partsMissing.map(part => ({ id: part.id, label: part.label })) } } : {}),
+    ...(parts.length ? { parts: { total: parts.length, earned: parts.length - partsMissing.length, covered: parts.filter(part => part.covered).length, missing: partsMissing.map(part => ({ id: part.id, label: part.label })) } } : {}),
   };
 }
 
@@ -86,7 +87,10 @@ export function blockLadderSummary(objectives = [], evidence = {}, options = {})
     const ladder = ladderForObjective(evidence?.objectives?.[objective.id], { ...options, parts: options.partsByObjective?.[objective.id] || objective._parts || null });
     counts[ladder.rung] += 1;
     const w = 1 + (Number(objective._schoolEmphasis) || 0);
-    weight += w; if (ladder.rung >= 4) ready += w;
+    // Fractional credit: below Integration, a multi-part objective still earns its share of earned parts.
+    const parts = options.partsByObjective?.[objective.id] || objective._parts || [];
+    const partCredit = parts.length > 1 ? parts.filter(part => part.earned).length / parts.length : 0;
+    weight += w; ready += w * (ladder.rung >= 4 ? 1 : partCredit);
     return { objective, ladder };
   });
   return { counts, rows, readyShare: weight ? ready / weight : 0 };

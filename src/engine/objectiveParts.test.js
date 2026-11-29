@@ -2,12 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildObjectivePartsPrompt, normalizeObjectiveParts, inventoryIsCurrent, partCoverage, withPartTargets,
   objectivePartsPrompt, validatedPartId, answeredForParts, nextParts, quoteSupported,
-  combineInventories, sourceMatches, legacyPartsSourceVersion,
+  combineInventories, sourceMatches, legacyPartsSourceVersion, partStatus, partsSummary, partsEarnedBetween,
 } from "./objectiveParts.js";
 import { generateExamQuestions } from "../shell/features/exam/generation.js";
 import { cbseProgress } from "../shell/features/cbse/cbsePrep.js";
 import { ladderForObjective } from "./masteryLadder.js";
 import { objectivePracticePlan } from "./objectivePractice.js";
+import { lectureCompletion } from "./lectureCompletion.js";
 import { mergeInventory } from "../stores/objectiveParts.js";
 import { prepareObjectiveQuiz } from "../shell/features/objectives/quizLaunch.js";
 
@@ -85,11 +86,26 @@ describe("part coverage", () => {
     ]);
   });
 
-  it("targets untested parts first, then missed ones", () => {
-    expect(nextParts(coverage, 2).map(row => row.label)).toEqual(["Catatonia", "Schizoaffective vs mood disorder"]);
+  it("targets the missed part first (repair), then untested ones", () => {
+    expect(nextParts(coverage, 2).map(row => row.label)).toEqual(["Schizoaffective vs mood disorder", "Catatonia"]);
     const [targeted] = withPartTargets([objective], inventory, journal);
-    expect(targeted._targetPartIds[0]).toBe(catatonia.id);
-    expect(objectivePartsPrompt([targeted])).toContain(`"testNext":["${catatonia.id}"`);
+    expect(targeted._targetPartIds[0]).toBe(schizoaffective.id);
+    expect(objectivePartsPrompt([targeted])).toContain(`"testNext":["${schizoaffective.id}"`);
+    expect(coverage.map(partStatus)).toEqual(["tested", "struggling", "untested"]);
+  });
+
+  it("earns a part after two independent correct answers with the latest correct", () => {
+    const at = (n, correct, partId = catatonia.id) => ({ objectiveIds: ["o115"], objectivePartId: partId, correct, at: n });
+    const row = (events) => partCoverage(inventory, "o115", events).find(part => part.id === catatonia.id);
+    expect(row([at(1, true)])).toMatchObject({ earned: false, covered: true, struggling: false });
+    expect(row([at(1, true), at(2, true)])).toMatchObject({ earned: true, earnedAt: 2 });
+    expect(row([at(1, true), at(2, true), at(3, false)])).toMatchObject({ earned: false, struggling: true, earnedAt: null });
+    expect(row([at(3, true), at(1, true), at(2, false)])).toMatchObject({ earned: true, earnedAt: 3 });
+    const summary = partsSummary(partCoverage(inventory, "o115", [at(1, true), at(2, true), at(3, false, duration.id)]));
+    expect(summary).toMatchObject({ total: 3, earned: 1, struggling: 1, attempted: 2, allAttempted: false, mostlyStruggling: false });
+    expect(summary.credit).toBeCloseTo(1 / 3);
+    expect(partsEarnedBetween([partCoverage(inventory, "o115", [at(1, true), at(2, true)])], 2, 3)).toBe(1);
+    expect(partsEarnedBetween([partCoverage(inventory, "o115", [at(1, true), at(2, true)])], 3, 9)).toBe(0);
   });
 
   it("accepts a returned part id only for the question's own objective, else matches the facet", () => {
@@ -116,19 +132,32 @@ describe("mastery needs every part", () => {
   ].map((answer, index) => ({ ...answer, questionKey: `k${index}`, reasoningVerified: true }));
   const entry = { recentFreshAnswers: answers };
 
-  it("holds an otherwise-mastered objective at Integration until each part is answered", () => {
+  it("holds an otherwise-mastered objective at Integration until each part is earned", () => {
     expect(ladderForObjective(entry, { now: 10 * DAY }).rung).toBe(5);
-    const held = ladderForObjective(entry, { now: 10 * DAY, parts: [{ id: "p1", label: "Duration", covered: true }, { id: "p2", label: "Catatonia", covered: false }] });
-    expect(held).toMatchObject({ rung: 4, next: { step: "parts", partIds: ["p2"] }, parts: { total: 2, covered: 1 }, retestDue: false });
-    expect(ladderForObjective(entry, { now: 10 * DAY, parts: [{ id: "p1", covered: true }] }).rung).toBe(5);
+    const held = ladderForObjective(entry, { now: 10 * DAY, parts: [{ id: "p1", label: "Duration", covered: true, earned: true }, { id: "p2", label: "Catatonia", covered: true, earned: false }] });
+    expect(held).toMatchObject({ rung: 4, next: { step: "parts", partIds: ["p2"] }, parts: { total: 2, earned: 1, covered: 2 }, retestDue: false });
+    expect(ladderForObjective(entry, { now: 10 * DAY, parts: [{ id: "p1", covered: true, earned: true }] }).rung).toBe(5);
   });
 
   it("keeps practice readiness open while parts are untested", () => {
     const evidence = { objectives: { o115: { attempts: 6, correct: 6, sessions: ["a", "b"], taskTypes: { recall: 2, application: 4 }, recentFreshAnswers: answers, recent: [true, true, true] } } };
-    const open = objectivePracticePlan([{ ...objective, _parts: [{ id: "p2", label: "Catatonia", covered: false }] }], evidence).rows[0];
+    const open = objectivePracticePlan([{ ...objective, _parts: [{ id: "p2", label: "Catatonia", covered: true, earned: false }] }], evidence).rows[0];
     expect(open.ready).toBe(false);
-    expect(objectivePracticePlan([{ ...objective, _parts: [{ id: "p2", label: "Catatonia", covered: true }] }], evidence).rows[0].ready).toBe(true);
-    expect(open.missingRequirements.join(" ")).toMatch(/untested parts: Catatonia/);
+    expect(objectivePracticePlan([{ ...objective, _parts: [{ id: "p2", label: "Catatonia", covered: true, earned: true }] }], evidence).rows[0].ready).toBe(true);
+    expect(open.missingRequirements.join(" ")).toMatch(/parts to earn: Catatonia/);
+  });
+
+  it("gives fractional credit, gates first pass on every part, and marks struggling only when most parts are", () => {
+    const part = (id, extra) => ({ id, label: id, attempts: 1, covered: true, earned: false, struggling: false, ...extra });
+    const evidence = { objectives: { o115: { attempts: 3, correct: 2, recent: [true, true, false], latestMiss: true } } };
+    const row = (parts) => objectivePracticePlan([{ ...objective, _parts: parts }], evidence).rows[0];
+    const oneMiss = row([part("a", { earned: true }), part("b", { earned: true }), part("c", { struggling: true }), part("d", { attempts: 0, covered: false })]);
+    expect(oneMiss.credit).toBe(0.5);
+    expect(oneMiss.state).not.toBe("struggling");
+    expect(oneMiss.firstPassDone).toBe(false);
+    expect(lectureCompletion([{ ...objective, _parts: [part("a"), part("b", { attempts: 0, covered: false })] }], evidence).complete).toBe(false);
+    expect(lectureCompletion([{ ...objective, _parts: [part("a"), part("b")] }], evidence).complete).toBe(true);
+    expect(row([part("a", { struggling: true }), part("b", { struggling: true }), part("c")]).state).toBe("struggling");
   });
 });
 
@@ -169,7 +198,7 @@ describe("parts across lectures (exam and CBSE dashboards)", () => {
   it("CBSE progress rows show parts and stay not-ready while parts are untested", () => {
     const progress = cbseProgress({ objectives: { b: [objective] }, evidence: { learningJournal: [] }, parts: inventory });
     expect(progress.objectives[0].parts.map(part => part.covered)).toEqual([false, false, false]);
-    expect(progress.objectives[0].missingRequirements.join(" ")).toMatch(/untested parts/);
+    expect(progress.objectives[0].missingRequirements.join(" ")).toMatch(/parts to earn/);
   });
 
   it("exam generation builds the lecture inventory, prompts with parts and tags accepted questions", async () => {
@@ -190,6 +219,6 @@ describe("Today's schedule context", () => {
     const lecture = { id: "L67", blockId: "b", lectureTitle: "Psychotic disorders" };
     const context = buildScheduleContext({ blockId: "b", terms: [{ id: "t", blocks: [{ id: "b", name: "B" }] }], lectures: [lecture], objectives: { b: [{ ...objective, linkedLecId: "L67" }] }, learnerEvidence: { learningJournal: [] }, parts: inventory });
     expect(context.objectives[0]._parts).toHaveLength(3);
-    expect(objectivePracticePlan(context.objectives, {}).rows[0].missingRequirements.join(" ")).toMatch(/untested parts/);
+    expect(objectivePracticePlan(context.objectives, {}).rows[0].missingRequirements.join(" ")).toMatch(/parts to earn/);
   });
 });

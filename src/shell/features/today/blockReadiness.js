@@ -112,7 +112,8 @@ export function blockReadinessSummary({
     confidence,
     trend,
     targets,
-    objectives: { ...statuses, total: totalObjectives, covered: coveredObjectives, coverage },
+    // credit: ready objectives count 1, a multi-part objective its earned-parts share.
+    objectives: { ...statuses, total: totalObjectives, covered: coveredObjectives, coverage, credit: totalObjectives ? [...objectiveEvidence.values()].reduce((sum, row) => sum + (row.credit || 0), 0) / totalObjectives : null },
     models: { total: blockModels.length, overdue: overdueModels.length, freshness: modelFreshness },
     lecturesById,
   };

@@ -138,7 +138,7 @@ export function BlockReadinessDashboard({ blockId, userId, onStudyLecture, compa
     {partial && <p role="alert" className="mt-3 rounded-lg border border-border p-2 text-sm text-text-2">Some records could not sync. The dashboard is showing the information currently available.</p>}
 
     <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-5">
-      <Metric label="Objective coverage" value={loading ? "—" : pct(result.objectives.coverage)} detail={loading ? "Loading objectives" : `${result.objectives.covered}/${result.objectives.total} tested or rated`} />
+      <Metric label="Objective coverage" value={loading ? "—" : pct(result.objectives.coverage)} detail={loading ? "Loading objectives" : `${result.objectives.covered}/${result.objectives.total} tested or rated${result.objectives.credit != null ? ` · ${pct(result.objectives.credit)} earned (parts count fractionally)` : ""}`} />
       <Metric label="Questions" value={loading ? "—" : result.practice.answered.toLocaleString()} detail={loading ? "Loading practice" : `${pct(result.practice.accuracy)} overall accuracy`} />
       <Metric label="Confidence" value={loading ? "—" : pct(result.confidence.highAccuracy)} detail={loading ? "Loading calibration" : confidenceDetail} />
       <Metric label="Direction" value={loading ? "—" : result.trend.label} detail={loading ? "Loading trend" : trendDetail} />
