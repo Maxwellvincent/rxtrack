@@ -1,5 +1,5 @@
 import { computeReviewDates } from "../../logic/completionLog.js";
-import { studyDayDate } from "../../../studyDay.js";
+import { studyDayDate, studyDayKey } from "../../../studyDay.js";
 import { lectureCompletion } from "../../../engine/lectureCompletion.js";
 import { objectivePracticePlan, OBJECTIVE_MIN_ACCURACY } from "../../../engine/objectivePractice.js";
 
@@ -146,6 +146,7 @@ export function buildWeekCalendar({ lecScores = [], completion = {}, blockId, no
       lastActivity: entry?.lastActivityDate || null,
     };
   });
+  const studiedByDay = studiedLecturesByDay(evidence?.evidenceJournal || [], rows, objectivesFor);
   const plan = planStudyLoad(rows, { todayKey, examKey, limit, firstPassLimit: Math.min(4, Math.max(1, Math.floor(limit / 2))) });
   const days = Array.from({ length: 7 }, (_, i) => {
     const date = new Date(start); date.setDate(start.getDate() + i);
@@ -160,9 +161,41 @@ export function buildWeekCalendar({ lecScores = [], completion = {}, blockId, no
     const reviews = planned ? planned.items.filter((item) => item.kind === "review").map(withMove) : [];
     const catchUp = planned ? planned.items.filter((item) => item.kind === "catchup" || (item.kind === "first" && item.row.givenOn !== key)).map(withMove) : [];
     const load = planned ? { lectures: planned.items.length } : null;
-    return { key, date, isToday: key === todayKey, isPast: key < todayKey, isExam: key === examKey, isWeekend: i >= 5, given, catchUp, reviews, load };
+    const studied = [...(studiedByDay.get(key) || new Map()).values()]
+      .sort((a, b) => (a.number ?? 999) - (b.number ?? 999) || a.title.localeCompare(b.title));
+    return { key, date, isToday: key === todayKey, isPast: key < todayKey, isExam: key === examKey, isWeekend: i >= 5, given, catchUp, reviews, studied, load };
   });
   return { start, days, rows, cap: plan.cap, behind: plan.behind, secure: plan.secure, skipped: plan.skipped.length, unscheduled: plan.unscheduled, label: `${days[0].date.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${days[6].date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}` };
+}
+
+/**
+ * Lectures answered on each study day (late-night work counts toward the day
+ * before the rollover hour). Returns Map<dayKey, Map<lectureId, row + {answers, correct}>>.
+ * An answer without a lectureId is credited through its objective's lecture.
+ */
+export function studiedLecturesByDay(journal = [], rows = [], objectivesFor = () => []) {
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  const lectureByObjective = new Map();
+  for (const row of rows) for (const objective of objectivesFor(row.id) || []) {
+    const id = objective?.id || objective?.code;
+    if (id && !lectureByObjective.has(id)) lectureByObjective.set(id, row.id);
+  }
+  const byDay = new Map();
+  for (const event of journal) {
+    if (!Number.isFinite(event?.at)) continue;
+    const lectureId = rowById.has(event.lectureId) ? event.lectureId
+      : (event.objectiveIds || []).map((id) => lectureByObjective.get(id)).find(Boolean);
+    if (!lectureId) continue;
+    const key = studyDayKey(event.at);
+    if (!key) continue;
+    if (!byDay.has(key)) byDay.set(key, new Map());
+    const day = byDay.get(key);
+    const entry = day.get(lectureId) || { ...rowById.get(lectureId), answers: 0, correct: 0 };
+    entry.answers += 1;
+    if (event.correct) entry.correct += 1;
+    day.set(lectureId, entry);
+  }
+  return byDay;
 }
 
 /** The order a day is worked through: new lectures, catch-up first passes, then reviews. */

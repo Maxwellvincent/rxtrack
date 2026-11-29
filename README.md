@@ -5,7 +5,7 @@
 > updates this file in the same commit as the code. If it disagrees with the
 > tree, this file is the bug.
 >
-> Last verified against the tree: 2026-11-26
+> Last verified against the tree: 2026-11-29
 
 RXTrack is a personal medical-school study app: lectures and their learning
 objectives go in, and the app drives the study loop around them — pre-reads,
@@ -371,8 +371,14 @@ which also pull older stored dates forward), and the lecture dashboard's
 1/3/7/14/30-day spacing still applies.
 
 The Today tab opens with a Monday-first week calendar (`features/today/WeekCalendar.jsx`,
-logic in `weekCalendar.js`). Past days list the lectures given that day with
-first-pass status (✓ done · ◐ in progress · ○ not started). From today to the
+logic in `weekCalendar.js`). Past days list a "Studied" group first: every
+lecture answered that study day, with ✓, questions answered and accuracy
+(`studiedLecturesByDay` reads the learner evidence journal, credits an answer
+without a lectureId through its objective's lecture, and uses the personal
+study day, so a 2 a.m. session counts toward the day before). Lectures given
+that day but not studied follow under "Given" with first-pass status
+(✓ done · ◐ in progress · ○ not started). A past weekend day is shown when
+anything was studied on it. From today to the
 day before the exam, `planStudyLoad` plans each day under a daily limit
 (default 6 lectures, 4–8 selectable and stored per block as
 `rxt-daily-limit:{blockId}`): first passes first, oldest first, at most half

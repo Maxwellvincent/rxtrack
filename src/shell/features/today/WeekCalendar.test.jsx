@@ -45,3 +45,20 @@ it("shows today's frozen plan with done items checked and a done/planned count",
   expect(today().textContent).toContain("Today's plan is done");
   act(() => root.unmount());
 });
+
+it("shows a past weekend day with the lectures studied on it", () => {
+  const host = document.createElement("div"), root = createRoot(host);
+  const lecScores = [{ lec: { id: "a", lectureTitle: "Brainstem", lectureNumber: 59 }, availableDate: local("2026-11-23") }];
+  // Saturday Nov 28 study session; viewed on Sunday Nov 29.
+  const evidence = { evidenceJournal: [
+    { at: local("2026-11-28").getTime() + 11 * 3600000, lectureId: "a", correct: true },
+    { at: local("2026-11-28").getTime() + 12 * 3600000, lectureId: "a", correct: false },
+  ] };
+  act(() => root.render(<WeekCalendar lecScores={lecScores} blockId="b" examDate="2026-12-07" objectivesFor={() => []} evidence={evidence} now={local("2026-11-29").getTime() + 10 * 3600000} />));
+  const sat = [...host.querySelectorAll("li")].find((li) => li.textContent.startsWith("Sat"));
+  expect(sat).toBeTruthy();
+  expect(sat.textContent).toContain("Studied");
+  expect(sat.textContent).toContain("2 Qs · 50%");
+  expect(sat.textContent).toContain("studied: 2 questions answered, 1 correct");
+  act(() => root.unmount());
+});

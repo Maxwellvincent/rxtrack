@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildWeekCalendar, frozenDayQueue, lectureReviewNeed, planStudyLoad, weekStart } from "./weekCalendar.js";
+import { setStudyDayUser } from "../../../studyDay.js";
 
 const local = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
 const now = local("2026-11-25").getTime() + 9 * 3600000; // Wednesday
@@ -24,6 +25,27 @@ describe("buildWeekCalendar", () => {
     const reviewDays = cal.days.filter((d) => d.reviews.some((row) => row.id === "c")).map((d) => d.key);
     expect(reviewDays).toContain("2026-11-25");
     expect(reviewDays.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("lists lectures studied on each past day from the answer journal, by study day", () => {
+    setStudyDayUser("KX9K9IK4DgU0dBoAD6pj6Q4CEgr1");
+    try {
+      const at = (key, hour) => local(key).getTime() + hour * 3600000;
+      const evidence = { evidenceJournal: [
+        { at: at("2026-11-24", 14), lectureId: "a", correct: true },
+        { at: at("2026-11-24", 15), lectureId: "a", correct: false },
+        // 2 a.m. Wednesday still belongs to Tuesday's study day.
+        { at: at("2026-11-25", 2), lectureId: "c", correct: true },
+        // Lecture known only through its objective.
+        { at: at("2026-11-23", 20), objectiveIds: ["ob-b"], correct: true },
+      ] };
+      const objectivesFor = (id) => id === "b" ? [{ id: "ob-b", linkedLecId: "b" }] : [];
+      const cal = buildWeekCalendar({ lecScores, completion, blockId: "blk", now, examDate: "2026-12-01", evidence, objectivesFor });
+      const tue = cal.days.find((d) => d.key === "2026-11-24");
+      expect(tue.studied.map((row) => [row.id, row.answers])).toEqual([["a", 2], ["c", 1]]);
+      expect(cal.days[0].studied.map((row) => row.id)).toEqual(["b"]);
+      expect(cal.days[2].studied).toEqual([]);
+    } finally { setStudyDayUser(null); }
   });
 
   it("navigates to the previous week and marks the exam day", () => {
@@ -147,7 +169,6 @@ describe("frozenDayQueue", () => {
   });
 });
 
-import { setStudyDayUser } from "../../../studyDay.js";
 describe("buildWeekCalendar study day", () => {
   it("keeps the previous day as today until the 4 a.m. rollover", () => {
     setStudyDayUser("KX9K9IK4DgU0dBoAD6pj6Q4CEgr1");

@@ -7,30 +7,32 @@ const shortDay = (key) => { const [y, m, d] = key.split("-").map(Number); return
 // "NB 58 Trauma- and Stressor-…" → "Trauma- and Stressor-…": the code is already in the label.
 const shortTitle = (row) => String(row.title || "").replace(/^(NB\s+)?(DLA\s+)?\d+\s*[-–:]?\s*/i, "") || row.title;
 
-function LectureRow({ row, onStudy, onReview, review = false, done = false }) {
+function LectureRow({ row, onStudy, onReview, review = false, done = false, studied = false }) {
   const label = `${row.type}${row.number != null ? ` ${row.number}` : ""}`;
   const meta = [
     review && row.strength?.accuracy != null ? `${Math.round(row.strength.accuracy * 100)}%${row.strength.struggling ? " ⚠" : ""}` : null,
     row.movedFrom ? `from ${shortDay(row.movedFrom)}` : null,
+    studied ? `${row.answers} Q${row.answers === 1 ? "" : "s"} · ${Math.round((row.correct / row.answers) * 100)}%` : null,
   ].filter(Boolean).join(" · ");
+  const status = studied ? `studied: ${row.answers} question${row.answers === 1 ? "" : "s"} answered, ${row.correct} correct · ${passText(row.firstPass)}` : review ? "review" : passText(row.firstPass);
   return <li>
     <button type="button" onClick={() => review && onReview ? onReview(row) : onStudy?.(row.id)}
-      title={`${row.title} · ${review ? "review" : passText(row.firstPass)}${row.strength?.accuracy != null ? ` · ${Math.round(row.strength.accuracy * 100)}% correct` : ""}${row.movedFrom ? ` · moved from ${shortDay(row.movedFrom)} to keep the day under the limit` : ""}`}
+      title={`${row.title} · ${status}${row.strength?.accuracy != null ? ` · ${Math.round(row.strength.accuracy * 100)}% correct` : ""}${row.movedFrom ? ` · moved from ${shortDay(row.movedFrom)} to keep the day under the limit` : ""}`}
       className="flex w-full items-baseline gap-1.5 rounded px-1.5 py-1 text-left text-xs hover:bg-bg">
-      <span aria-hidden="true" className="w-3 shrink-0 font-mono">{done ? "✓" : review ? "↻" : passMark(row.firstPass)}</span>
+      <span aria-hidden="true" className="w-3 shrink-0 font-mono">{done || studied ? "✓" : review ? "↻" : passMark(row.firstPass)}</span>
       <span className={`shrink-0 font-semibold ${done ? "text-text-3 line-through" : ""}`}>{label}</span>
       <span className="min-w-0 flex-1 truncate text-text-2">{shortTitle(row)}</span>
       {meta && <span className="shrink-0 text-[11px] text-text-3">{meta}</span>}
-      <span className="sr-only"> · {review ? "review" : passText(row.firstPass)}{done ? " · done today" : ""}</span>
+      <span className="sr-only"> · {status}{done ? " · done today" : ""}</span>
     </button>
   </li>;
 }
 
-function Group({ title, rows, onStudy, onReview, review = false, isDone = null }) {
+function Group({ title, rows, onStudy, onReview, review = false, isDone = null, studied = false }) {
   if (!rows.length) return null;
   return <div>
     {title && <p className="px-1.5 pt-1 text-[11px] font-semibold uppercase tracking-wide text-text-3">{title}</p>}
-    <ul>{rows.map((row) => <LectureRow key={`${row.id}-${review}`} row={row} onStudy={onStudy} onReview={onReview} review={review} done={isDone ? isDone(row, review) : false} />)}</ul>
+    <ul>{rows.map((row) => <LectureRow key={`${row.id}-${review}`} row={row} onStudy={onStudy} onReview={onReview} review={review} studied={studied} done={isDone ? isDone(row, review) : false} />)}</ul>
   </div>;
 }
 
@@ -41,7 +43,7 @@ export function WeekCalendar({ lecScores = [], completion = {}, blockId, examDat
   const [offset, setOffset] = useState(0);
   const cal = useMemo(() => buildWeekCalendar({ lecScores, completion, blockId, now, weekOffset: offset, examDate, objectivesFor, evidence, limit }),
     [lecScores, completion, blockId, now, offset, examDate, objectivesFor, evidence, limit]);
-  const days = cal.days.filter((day) => !day.isWeekend || day.given.length || day.catchUp.length || day.reviews.length || day.isExam || day.isToday);
+  const days = cal.days.filter((day) => !day.isWeekend || day.given.length || day.catchUp.length || day.reviews.length || (day.isPast && day.studied.length) || day.isExam || day.isToday);
   const status = [
     cal.behind ? `⚠ ${cal.behind} first pass${cal.behind === 1 ? "" : "es"} behind` : null,
     cal.secure ? `✓ ${cal.secure} at 80%+ skip review` : null,
@@ -96,14 +98,15 @@ export function WeekCalendar({ lecScores = [], completion = {}, blockId, examDat
             <span className="font-semibold">{day.isToday ? "● Today" : day.date.toLocaleDateString("en-US", { weekday: "short" })} <span className="font-normal text-text-3">{day.date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span></span>
             {day.isExam ? <span className="font-semibold">🎯 Exam</span> : day.load && count > 0 && <span className="text-text-3">{count}/{cal.cap}</span>}
           </div>
-          <Group title={day.isPast ? null : day.given.length && (day.catchUp.length || day.reviews.length) ? "New" : null} rows={day.given} onStudy={onStudy} />
+          {day.isPast && <Group title="Studied" rows={day.studied} onStudy={onStudy} studied />}
+          <Group title={day.isPast ? (day.studied.length ? "Given" : null) : day.given.length && (day.catchUp.length || day.reviews.length) ? "New" : null} rows={day.isPast ? day.given.filter((row) => !day.studied.some((s) => s.id === row.id)) : day.given} onStudy={onStudy} />
           <Group title="Catch up" rows={day.catchUp} onStudy={onStudy} />
           <Group title="Review" rows={day.reviews} onStudy={onStudy} onReview={onReview} review />
-          {!day.given.length && !day.catchUp.length && !day.reviews.length && <p className="px-1.5 py-1 text-xs text-text-3">{day.isExam ? "Exam day" : "Nothing scheduled"}</p>}
+          {!day.given.length && !day.catchUp.length && !day.reviews.length && !(day.isPast && day.studied.length) && <p className="px-1.5 py-1 text-xs text-text-3">{day.isExam ? "Exam day" : "Nothing scheduled"}</p>}
           {first && onStudy && !day.isPast && <button type="button" onClick={() => first.kind === "review" && onReview ? onReview(first.row) : onStudy(first.row.id)} className="mt-auto rounded bg-accent px-2 py-1 text-xs font-semibold text-white">▸ Start {day.isToday ? "today" : shortDay(day.key)}</button>}
         </li>;
       })}
     </ol>
-    <p className="mt-2 text-[11px] text-text-3">✓ done (today: done today) · ◐ in progress · ○ not started · ↻ review · % = your accuracy · hover a row for details</p>
+    <p className="mt-2 text-[11px] text-text-3">✓ done (today: done today; past days: studied that day, with questions answered and accuracy) · ◐ in progress · ○ not started · ↻ review · % = your accuracy · hover a row for details</p>
   </section>;
 }
