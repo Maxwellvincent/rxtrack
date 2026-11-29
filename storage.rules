@@ -29,6 +29,16 @@ service firebase.storage {
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
 
+    // OCR inbox: the browser uploads a PDF here for the geminiOcr / datalabConvert
+    // Cloud Functions, which read it with admin access and delete it when done.
+    // Upload-only for the owner; nobody reads it back from the browser.
+    match /users/{uid}/ocr-inbox/{file} {
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.size < 50 * 1024 * 1024
+        && request.resource.contentType == 'application/pdf';
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
     match /lecture-sources/{uid}/{allPaths=**} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow write: if request.auth != null && request.auth.uid == uid

@@ -117,7 +117,9 @@ Per user, under `users/{uid}/`:
   sharded docs owned by their `src/stores/*` module
 
 `rxt-lec-meta` (lecture metadata cache) still lives in localStorage. Rules:
-`firestore.rules`, `storage.rules`; indexes: `firestore.indexes.json`. Storage
+`firestore.rules`, `storage.rules` (owner-only folders: `lecture-images/`, `question-images/`,
+`exam-sources/`, `lecture-sources/`, and the upload-only PDF inbox `users/{uid}/ocr-inbox/` the OCR
+functions read and delete); indexes: `firestore.indexes.json`. Storage
 bucket CORS: `storage.cors.json`.
 
 ### Cloud Functions (`functions/index.js`)
