@@ -1,4 +1,5 @@
 import {integrationConnectionTargets,planThirdOrderQuestions} from '../../../engine/thirdOrderConstruction.js';
+import { sourceGapOutcome } from "../../../engine/objectiveSourceGaps.js";
 import {objectivesWithConnectionGaps} from '../../../engine/objectiveConnections.js';
 import { withSchoolEmphasis } from "../../../engine/schoolEmphasis.js";
 import { withLadderTargets } from "../../../engine/masteryLadder.js";
@@ -787,6 +788,9 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
   const plannedEvidence = args.evidenceModel || readLearnerEvidence(args.userId);
   const plannedObjectives = connectionAwareObjectives(objectivesWithConceptGaps(objectivesWithPracticeEvidence(args.objectives || [], plannedEvidence), args.atoms || [], plannedEvidence),args,plannedEvidence);
   let allocationPlan = buildAdaptiveObjectivePlan(plannedObjectives, args.plannedCount || requested);
+  // Kept for the source-gap report: what this run set out to cover.
+  const initialPlan = allocationPlan;
+  let providerStopped = false;
   if(contextConfig && allocationPlan.some(o=>o._targetOrder==='third-order') && typeof boundedDeps.callAIJSON==='function'){
     try{
       const writerIntegrationPlans=await planThirdOrderQuestions({...contextConfig,objectives:allocationPlan},boundedDeps.callAIJSON,{signal:deps.signal});
@@ -1043,7 +1047,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
       // An empty/rejected batch is recoverable: the next round rotates objective and atom evidence
       // and gives the model a fresh chance. Stop immediately only for transport/provider failures;
       // otherwise a single over-strict audit response used to strand the whole quiz at 0/N.
-      if (!result.questions?.length && result.error && result.failureKind !== "source_shortfall" && isProviderFailure(result.error)) stopPreparation = true;
+      if (!result.questions?.length && result.error && result.failureKind !== "source_shortfall" && isProviderFailure(result.error)) { stopPreparation = true; providerStopped = true; }
       // Allow a complete rotation through the objective plan before concluding that
       // empty batches cannot recover; one difficult group must not starve the rest.
       // Stop instead of making the learner wait through several more minute-long
@@ -1062,6 +1066,15 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
   }
 
   if (terminalFailureReason) lastError = terminalFailureReason;
+  // Targeted objectives that ended with no question point at thin lecture text.
+  const sourceGaps = sourceGapOutcome({
+    plan: initialPlan,
+    questions: [...(args.initialQuestions || []), ...accepted],
+    unsupportedIds: unsupportedObjectiveIds,
+    providerFailed: Boolean(terminalFailureReason) || providerStopped,
+    aborted: Boolean(deps.signal?.aborted),
+  });
+  if (sourceGaps) { try { deps.recordSourceGaps?.(sourceGaps); } catch { /* reporting must not fail the quiz */ } }
   else if (accepted.length < requested) lastError = [lastError, preparationReviewSummary(diagnostics.rejections)].filter(Boolean).join(" ");
   if (accepted.length < requested) {
     const usablePartial = accepted.length >= Math.min(requested, Math.max(3, Math.ceil(requested * 0.6)));
@@ -1074,6 +1087,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
       diagnostics: diagnosticSnapshot(),
       reason: lastError || "No additional distinct questions meeting the lecture, objective, and reasoning checks were accepted within this preparation run.",
       requested,
+      sourceGaps,
     };
   }
   return {
@@ -1083,5 +1097,6 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
     ...(relaxedObjectiveIds.size ? { warning: `${relaxedObjectiveIds.size} objective${relaxedObjectiveIds.size === 1 ? "" : "s"} could not support a deeper integration question from this lecture, so application questions were used instead.`, relaxedObjectiveIds: [...relaxedObjectiveIds] } : {}),
     diagnostics: diagnosticSnapshot(),
     fallbackCount: accepted.filter((question) => question.generationMode === "grounded-fallback").length,
+    sourceGaps,
   };
 }

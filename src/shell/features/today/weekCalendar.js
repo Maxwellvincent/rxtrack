@@ -2,6 +2,7 @@ import { computeReviewDates } from "../../logic/completionLog.js";
 import { studyDayDate, studyDayKey } from "../../../studyDay.js";
 import { lectureCompletion } from "../../../engine/lectureCompletion.js";
 import { objectivePracticePlan, OBJECTIVE_MIN_ACCURACY } from "../../../engine/objectivePractice.js";
+import { lectureSourceGaps } from "../../../engine/objectiveSourceGaps.js";
 
 /**
  * How much a lecture still needs review, from independent answers on its objectives.
@@ -121,7 +122,7 @@ export function planStudyLoad(rows, { todayKey, examKey = null, horizonDays = 14
  * One week of lectures by the day they were given, plus reviews due each day.
  * lecScores rows come from generateDailySchedule (lec, availableDate, nextReview).
  */
-export function buildWeekCalendar({ lecScores = [], completion = {}, blockId, now = Date.now(), weekOffset = 0, examDate = null, objectivesFor = () => [], evidence = {}, limit = DAILY_LIMIT }) {
+export function buildWeekCalendar({ lecScores = [], completion = {}, blockId, now = Date.now(), weekOffset = 0, examDate = null, objectivesFor = () => [], evidence = {}, limit = DAILY_LIMIT, sourceGaps = null }) {
   // Late-night study counts toward the previous day until the personal rollover hour.
   const studyNow = studyDayDate(now);
   const start = weekStart(studyNow, weekOffset);
@@ -143,6 +144,8 @@ export function buildWeekCalendar({ lecScores = [], completion = {}, blockId, no
       reviews: reviewDaysFor(entry, row.nextReview, examDate),
       firstPass,
       strength,
+      // Objectives the quiz builder keeps failing to write from this lecture's text.
+      sourceBlocked: firstPass.complete ? 0 : lectureSourceGaps(sourceGaps, objectives, { evidence, contentUpdatedAt: lec.contentUpdatedAt }).length,
       lastActivity: entry?.lastActivityDate || null,
     };
   });

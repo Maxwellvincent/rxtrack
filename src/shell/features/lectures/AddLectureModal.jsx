@@ -55,6 +55,7 @@ function lectureText(lecture) {
 }
 
 export function AddLectureModal({ blockId, termId = null, userId = null, onClose, onAdded, targetLecture = null }) {
+  const [forceOcr, setForceOcr] = useState(Boolean(targetLecture?.forceOcr));
   const [preview, setPreview] = useState(null); // { lecture, action, replacedId }
   const [lectureDate, setLectureDate] = useState("");
   const [useLlm, setUseLlm] = useState(false);
@@ -88,7 +89,7 @@ export function AddLectureModal({ blockId, termId = null, userId = null, onClose
             const { contentResult, method } = await extractWithSmartFallback(
               file,
               (msg) => setProgress(files.length > 1 ? `Part ${index + 1}/${files.length} · ${msg}` : msg),
-              { detectNumber: (name) => parseLectureFilename(name).number, userId, useLlm: overrides.useLlm ?? useLlm }
+              { detectNumber: (name) => parseLectureFilename(name).number, userId, useLlm: overrides.useLlm ?? useLlm, forceOcr }
             );
             qualities.push(assessTextQuality(contentResult?.fullText || ""));
             built = buildLectureFromExtraction({ filename: file.name, contentResult, method, blockId, termId });
@@ -127,7 +128,7 @@ export function AddLectureModal({ blockId, termId = null, userId = null, onClose
         setProgress("");
       }
     },
-    [blockId, termId, userId, useLlm, targetLecture]
+    [blockId, termId, userId, useLlm, forceOcr, targetLecture]
   );
 
   /**
@@ -330,6 +331,16 @@ export function AddLectureModal({ blockId, termId = null, userId = null, onClose
             className="accent-accent"
           />
           LLM cleanup (slower, better quality for dense slides)
+        </label>
+        <label className="mb-3 flex cursor-pointer items-center gap-2 font-mono text-[13px] text-text-2">
+          <input
+            type="checkbox"
+            checked={forceOcr}
+            onChange={(e) => setForceOcr(e.target.checked)}
+            disabled={busy}
+            className="accent-accent"
+          />
+          Read slides as images (OCR): use when content is in diagrams or pictures
         </label>
 
         <label className="mb-3 flex cursor-pointer items-center justify-between rounded-lg border-2 border-dashed border-border px-4 py-3 text-sm hover:border-border-strong">

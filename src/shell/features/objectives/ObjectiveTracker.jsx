@@ -1,4 +1,6 @@
 import { PracticeModeTabs } from "../lectures/PracticeModeTabs.jsx";
+import { blockSourceGapLectures } from "../../../engine/objectiveSourceGaps.js";
+import { SourceGapLectureList } from "../lectures/SourceGapNotice.jsx";
 import {ObjectiveLectureDashboard} from "./ObjectiveLectureDashboard.jsx";
 import { lectureReviewTiming, reviewDateLabel } from "./lectureReviewTiming.js";
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
@@ -756,6 +758,7 @@ export default function ObjectiveTracker({
   completion = {},
   practiceAnswered = 0,
   practiceAccuracy = null,
+  sourceGaps = null,
 }) {
   const theme = useTheme();
   const T = TProp ?? theme.T;
@@ -2088,6 +2091,7 @@ export default function ObjectiveTracker({
 
       {subView === "coverage" && <div>
         <div className="mb-3 flex flex-wrap gap-2">{[["coverage_asc","Least covered"],["coverage_desc","Most covered"],["untested","Most without answers"],["struggling","Most struggling"],["lecture_order","Lecture order"]].map(([key,label])=><button type="button" key={key} aria-pressed={coverageSort===key} onClick={()=>setCoverageSort(key)} className={`rounded-lg border px-3 py-2 text-sm ${coverageSort===key?"border-accent bg-accent/10":"border-border"}`}>{label}</button>)}</div>
+        <SourceGapLectureList rows={blockSourceGapLectures(sourceGaps, blockLectures, covSrc, { evidence: learnerEvidence })} onStudyLecture={onStudyLecture} />
         <ObjectiveLectureDashboard key={coverageSort} rows={sortedCoverageRows.filter(r=>r.total>0)} title="Lecture coverage" description="Six lectures at a time. Each bar shows the objective states within that lecture. Choose a lecture to review or test it." onStudy={onStudyLecture} onQuiz={onStartObjectiveQuiz} objectives={covSrc} blockId={blockId}/>
       </div>}
 

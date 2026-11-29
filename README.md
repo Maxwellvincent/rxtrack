@@ -231,6 +231,19 @@ objective chart ("Parts x/y") apply the same rule; exam generation (`generation.
 lecture's inventory when it is missing, steers each lecture batch to untested parts and tags
 accepted questions.
 
+**Lecture-text gaps:** some uploads cannot support questions for every objective (content in
+slide images, missing pages). Each finished quiz preparation reports the objectives it targeted
+but ended with no question (`sourceGapOutcome` in `engine/objectiveSourceGaps.js`; provider
+outages and cancelled runs report nothing), and the lecture quiz records it in
+`users/{uid}/kv/rxt-objective-source-gaps-v1` (`stores/objectiveSourceGaps.js`). A covered
+objective is cleared; one missed in two or more quizzes, with no answers yet and no re-extraction
+since, counts as blocked (`lectureSourceGaps`). Blocked objectives show as a ⚠ notice on the
+lecture page (`SourceGapNotice.jsx`, with **Re-extract with OCR**), as "⚠ blocked" on the lecture's
+first pass in Today's plan and the week calendar, and as a block-wide list on Objectives →
+Coverage (`blockSourceGapLectures`). Re-extract now has a **Read slides as images (OCR)** option
+(`forceOcr`, which skips native PDF text in `runOcrChain`); it is on when re-extract is opened from
+the notice. Re-extraction stamps `contentUpdatedAt`, which retires older misses.
+
 **Table-heading guard:** an objectives table's heading row ("Anxiety Disorders Lecture
 Objectives Code Description") is never an objective, even when it borrowed the next row's school
 code. `engine/objectiveTableHeader.js` (`isObjectiveTableHeader`: text ending in a run of column

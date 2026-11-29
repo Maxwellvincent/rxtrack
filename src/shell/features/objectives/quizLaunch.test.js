@@ -307,6 +307,18 @@ describe("startObjectiveQuiz", () => {
 });
 
 describe("prepareObjectiveQuiz", () => {
+  it("reports targeted objectives that got no question so thin lecture text can be flagged", async () => {
+    const callAIJSON = vi.fn().mockResolvedValue({ questions: [] });
+    const recordSourceGaps = vi.fn();
+    const result = await prepareObjectiveQuiz(
+      { objectives: [{ id: "a", objective: "Describe caloric testing in coma." }, { id: "b", objective: "Predict the doll's head response." }],
+        lectureText: "Pupils and posture in the comatose patient. ".repeat(20), generationVersion: "v2", questionCount: 2 },
+      { callAIJSON, prepareBatchSize: 2, prepareConcurrency: 1, maxPrepareAttempts: 2, skipQuestionAudit: true, recordSourceGaps }
+    );
+    expect(result.questions).toEqual([]);
+    expect(result.sourceGaps.missed.map(row => row.id).sort()).toEqual(["a", "b"]);
+    expect(recordSourceGaps).toHaveBeenCalledWith(result.sourceGaps);
+  });
   it("retries an empty spare-candidate response at the exact three-slot target", async () => {
     const questions = [
       { stem: "A patient develops reduced gastric acid secretion after receiving a histamine receptor antagonist. Which intracellular change accounts for this response?", choices: { A: "Reduced cyclic AMP", B: "Increased calcium" }, correct: "A" },

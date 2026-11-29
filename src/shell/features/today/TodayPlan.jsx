@@ -31,11 +31,11 @@ export function TodayPlan({ queue = [], cap, unscheduled = [], doneIds, onStudy,
         const finished = isDone(item);
         const acc = item.row.strength?.accuracy;
         return <li key={`${item.row.id}-${item.kind}`} className={`flex items-center gap-2 px-3 py-2 text-sm ${finished ? "opacity-60" : ""}`}>
-          <span aria-hidden="true" className="w-4 font-mono">{finished ? "✓" : item.kind === "review" ? "↻" : "○"}</span>
+          <span aria-hidden="true" className="w-4 font-mono">{finished ? "✓" : item.kind === "review" ? "↻" : item.row.sourceBlocked ? "⚠" : "○"}</span>
           <span className="w-5 shrink-0 text-xs text-text-3">{index + 1}</span>
           <span className="shrink-0 font-semibold">{label(item.row)}</span>
           <span className="min-w-0 flex-1 truncate text-text-2" title={item.row.title}>{shortTitle(item.row)}</span>
-          <span className="shrink-0 text-xs text-text-3">{item.kind === "review" ? `review${acc != null ? ` · ${Math.round(acc * 100)}%` : ""}` : "first pass"}{finished ? " · done" : ""}</span>
+          <span className="shrink-0 text-xs text-text-3">{item.kind === "review" ? `review${acc != null ? ` · ${Math.round(acc * 100)}%` : ""}` : item.row.sourceBlocked ? `⚠ blocked: ${item.row.sourceBlocked} objective${item.row.sourceBlocked === 1 ? "" : "s"} missing from lecture text` : "first pass"}{finished ? " · done" : ""}</span>
           <button type="button" disabled={busy === item.row.id} onClick={() => run(item)} className="shrink-0 rounded border border-border px-2 py-0.5 text-xs disabled:opacity-50">
             {item.kind === "review" ? "Quiz 10" : "Study"}
           </button>

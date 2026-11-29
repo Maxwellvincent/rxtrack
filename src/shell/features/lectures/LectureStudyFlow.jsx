@@ -1,4 +1,7 @@
 import {LectureCheckpoint} from './LectureCheckpoint.jsx';
+import { lectureSourceGaps } from "../../../engine/objectiveSourceGaps.js";
+import { SourceGapNotice } from "./SourceGapNotice.jsx";
+import * as sourceGapsStore from "../../../stores/objectiveSourceGaps.js";
 import {lecturePracticeTargets} from './lecturePracticeTargets.js';
 import {ObjectiveConnections,connectionMapKey} from './ObjectiveConnections.jsx';
 import {objectivesWithConnectionGaps} from '../../../engine/objectiveConnections.js';
@@ -165,6 +168,7 @@ export function LectureStudyFlow({
     .filter((objective) => objectiveLectureNumberConflict(objective, lecture)), [linkedObjectives, lecture]);
   const learnerEvidence = useStoreResource(learnerEvidenceStore, userId);
   const weakConceptResource = useStoreResource(weakConceptsStore, userId);
+  const sourceGapResource = useStoreResource(sourceGapsStore, userId);
   const recentLearningRecords = useMemo(()=>latestLearningRecords(learnerEvidence.data || {}, lecture?.id, blockId, true),[learnerEvidence.data,lecture?.id,blockId]);
   // Objective parts (lecture elements each objective covers): attached as _parts so
   // the ladder, readiness and quiz targeting all see the same coverage.
@@ -875,6 +879,7 @@ export function LectureStudyFlow({
       {
         ...preparationDeps,
         ensureObjectiveParts,
+        recordSourceGaps: (outcome) => { if (lecture?.id) sourceGapsStore.record(userId, { lectureId: lecture.id, outcome }).catch(() => {}); },
         // Leave time to return the detailed engine result before the outer guard.
         maxPreparationMs: preparationBudget - 5000,
         signal,
@@ -1267,10 +1272,12 @@ export function LectureStudyFlow({
   if(checkpointSession)return <main className="mx-auto max-w-[1120px] px-4 py-6"><Suspense fallback={<p>Loading independent checkpoint…</p>}><CheckpointRunner sessionId={checkpointSession} userId={userId} blockId={blockId} blockName={blockName} lectures={[lecture]} objectivesById={Object.fromEntries(lectureObjectives.map(o=>[o.id,o]))} lectureLabelsByLectureId={{[lecture.id]:title}} checkpointConnectionLabels={Object.fromEntries(relationshipRows.map(row=>[row.id,row.label]))} onExit={()=>setCheckpointSession(null)} /></Suspense></main>;
 
   const accuracyPct = qStats.accuracy == null ? 0 : Math.round(qStats.accuracy * 100);
+  const sourceBlocked = lectureSourceGaps(sourceGapResource.data, lectureObjectives, { evidence: learnerEvidence.data || {}, contentUpdatedAt: lecture?.contentUpdatedAt });
 
   return (
     <main className="mx-auto w-full max-w-[1120px] px-4 py-6 sm:px-6 lg:py-8">
       <header className="border-b border-border pb-5">
+      {sourceBlocked.length > 0 && <SourceGapNotice objectives={sourceBlocked} total={lectureObjectives.length} onReExtract={onReExtract ? () => onReExtract({ ...lecture, forceOcr: true }) : null} />}
       <div className="mb-3 flex items-center justify-between gap-3">
         <button onClick={onClose} className="font-mono text-xs text-text-3 hover:text-text-1">← back</button>
         <div hidden={workspace!=="sources"}>

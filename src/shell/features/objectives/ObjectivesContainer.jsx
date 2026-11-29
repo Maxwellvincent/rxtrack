@@ -1,4 +1,6 @@
 import {useExamDates} from '../../hooks/useExamDates.js';
+import * as sourceGapsStore from "../../../stores/objectiveSourceGaps.js";
+import { useStoreResource } from "../../hooks/useStoreResource.js";
 import {useTerms} from '../../hooks/useTerms.js';
 import {resolveBlockMeta} from '../today/scheduleContext.js';
 import { AnswerHistoryAudit } from './AnswerHistoryAudit.jsx';
@@ -40,6 +42,7 @@ export function ObjectivesContainer({
     userId
   );
   const terms=useTerms(userId);
+  const sourceGapResource = useStoreResource(sourceGapsStore, userId);
   const examDates=useExamDates(userId);
   const blockMeta=useMemo(()=>{const block=resolveBlockMeta(terms.data,blockId) || {};return {...block,examDate:examDates.data?.[blockId] || block.examDate};},[terms.data,examDates.data,blockId]);
   const questionStats = useLectureQuestionStats(userId);
@@ -69,6 +72,7 @@ export function ObjectivesContainer({
       objectives={objectives}
       coverageObjectives={objectives}
       learnerEvidence={learnerEvidence}
+      sourceGaps={sourceGapResource.data}
       getLecPerf={getLecPerf}
       termColor={termColor}
       T={T}

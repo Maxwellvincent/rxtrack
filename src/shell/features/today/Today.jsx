@@ -1,6 +1,7 @@
 import { studyDayDate, studyDayKey, studyDayMinutes } from "../../../studyDay.js";
 import { readPreference, writePreference } from "../../../browserStorage.js";
 import * as todayQueueStore from "../../../stores/todayQueue.js";
+import * as sourceGapsStore from "../../../stores/objectiveSourceGaps.js";
 import { useStoreResource } from "../../hooks/useStoreResource.js";
 import { resolveTodayQueue, sharedQueueFor, withSharedQueue } from "./todayQueueSync.js";
 import { useCallback, useState, useMemo, useEffect } from "react";
@@ -1043,8 +1044,10 @@ export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, o
   const changeDailyLimit = useCallback((n) => { setDailyLimit(n); writePreference(`rxt-daily-limit:${blockId}`, String(n)); }, [blockId]);
   const evidenceForPlan = context?.learnerEvidence;
   const planCompletion = context?.completion, planNow = context?.now, planLectures = context?.lectures;
-  const todayCal = useMemo(() => buildWeekCalendar({ lecScores: daily?.lecScores || [], completion: planCompletion || {}, blockId, now: planNow, examDate, objectivesFor: objectivesForTask, evidence: evidenceForPlan || {}, limit: dailyLimit }),
-    [daily?.lecScores, planCompletion, planNow, blockId, examDate, objectivesForTask, evidenceForPlan, dailyLimit]);
+  const sourceGapResource = useStoreResource(sourceGapsStore, userId);
+  const sourceGaps = sourceGapResource.data;
+  const todayCal = useMemo(() => buildWeekCalendar({ lecScores: daily?.lecScores || [], completion: planCompletion || {}, blockId, now: planNow, examDate, objectivesFor: objectivesForTask, evidence: evidenceForPlan || {}, limit: dailyLimit, sourceGaps }),
+    [daily?.lecScores, planCompletion, planNow, blockId, examDate, objectivesForTask, evidenceForPlan, dailyLimit, sourceGaps]);
   const todayDay = todayCal?.days.find((day) => day.isToday) || null;
   const freshQueue = useMemo(() => dayQueue(todayDay), [todayDay]);
   // Freeze the first non-empty queue of the day (render-time state adjustment).
@@ -1113,7 +1116,7 @@ export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, o
       </div>
       {modePickerOpen && <div><DayModePicker mode={effectiveMode} onChange={handleDayMode} suggested={suggestedMode} />{dayMode && <button className="today-text-button mt-2" onClick={()=>handleDayMode(null)}>Use automatic day type</button>}</div>}
 
-      <WeekCalendar lecScores={daily?.lecScores || []} completion={context?.completion || {}} blockId={blockId} examDate={examDate} objectivesFor={objectivesForTask} evidence={context?.learnerEvidence || {}} onStudy={onStudy} onReview={onReview} limit={dailyLimit} onLimitChange={changeDailyLimit} todayQueue={todayQueue} doneIds={checkedForToday} />
+      <WeekCalendar lecScores={daily?.lecScores || []} completion={context?.completion || {}} blockId={blockId} examDate={examDate} objectivesFor={objectivesForTask} evidence={context?.learnerEvidence || {}} onStudy={onStudy} onReview={onReview} limit={dailyLimit} onLimitChange={changeDailyLimit} todayQueue={todayQueue} doneIds={checkedForToday} sourceGaps={sourceGaps} />
 
       <section aria-label="Today" className="flex flex-col gap-3 rounded-2xl border border-border bg-bg-elevated p-4 shadow-sm sm:p-5">
         <PracticeModeTabs ariaLabel="Today views" value={todayView} onChange={setTodayView} modes={[

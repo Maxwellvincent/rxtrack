@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { buildWeekCalendar, dayQueue, queueItemDone, DAILY_LIMIT } from "./weekCalendar.js";
 
-const passMark = (fp) => fp.complete ? "✓" : fp.covered > 0 ? "◐" : "○";
-const passText = (fp) => !fp.total ? "No objectives yet" : fp.complete ? "First pass complete" : `${fp.covered}/${fp.total} objectives covered`;
+const passMark = (fp, blocked = 0) => fp.complete ? "✓" : blocked ? "⚠" : fp.covered > 0 ? "◐" : "○";
+const passText = (fp, blocked = 0) => !fp.total ? "No objectives yet" : fp.complete ? "First pass complete"
+  : `${fp.covered}/${fp.total} objectives covered${blocked ? ` · first pass blocked: ${blocked} objective${blocked === 1 ? "" : "s"} can't be quizzed from the lecture text (open the lecture to re-extract)` : ""}`;
 const shortDay = (key) => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short" }); };
 // "NB 58 Trauma- and Stressor-…" → "Trauma- and Stressor-…": the code is already in the label.
 const shortTitle = (row) => String(row.title || "").replace(/^(NB\s+)?(DLA\s+)?\d+\s*[-–:]?\s*/i, "") || row.title;
@@ -12,14 +13,15 @@ function LectureRow({ row, onStudy, onReview, review = false, done = false, stud
   const meta = [
     review && row.strength?.accuracy != null ? `${Math.round(row.strength.accuracy * 100)}%${row.strength.struggling ? " ⚠" : ""}` : null,
     row.movedFrom ? `from ${shortDay(row.movedFrom)}` : null,
+    !review && !studied && row.sourceBlocked && !row.firstPass?.complete ? "blocked" : null,
     studied ? `${row.answers} Q${row.answers === 1 ? "" : "s"} · ${Math.round((row.correct / row.answers) * 100)}%` : null,
   ].filter(Boolean).join(" · ");
-  const status = studied ? `studied: ${row.answers} question${row.answers === 1 ? "" : "s"} answered, ${row.correct} correct · ${passText(row.firstPass)}` : review ? "review" : passText(row.firstPass);
+  const status = studied ? `studied: ${row.answers} question${row.answers === 1 ? "" : "s"} answered, ${row.correct} correct · ${passText(row.firstPass, row.sourceBlocked)}` : review ? "review" : passText(row.firstPass, row.sourceBlocked);
   return <li>
     <button type="button" onClick={() => review && onReview ? onReview(row) : onStudy?.(row.id)}
       title={`${row.title} · ${status}${row.strength?.accuracy != null ? ` · ${Math.round(row.strength.accuracy * 100)}% correct` : ""}${row.movedFrom ? ` · moved from ${shortDay(row.movedFrom)} to keep the day under the limit` : ""}`}
       className="flex w-full items-baseline gap-1.5 rounded px-1.5 py-1 text-left text-xs hover:bg-bg">
-      <span aria-hidden="true" className="w-3 shrink-0 font-mono">{done || studied ? "✓" : review ? "↻" : passMark(row.firstPass)}</span>
+      <span aria-hidden="true" className="w-3 shrink-0 font-mono">{done || studied ? "✓" : review ? "↻" : passMark(row.firstPass, row.sourceBlocked)}</span>
       <span className={`shrink-0 font-semibold ${done ? "text-text-3 line-through" : ""}`}>{label}</span>
       <span className="min-w-0 flex-1 truncate text-text-2">{shortTitle(row)}</span>
       {meta && <span className="shrink-0 text-[11px] text-text-3">{meta}</span>}
@@ -37,12 +39,12 @@ function Group({ title, rows, onStudy, onReview, review = false, isDone = null, 
 }
 
 /** Week view: lectures on the day they were given, then a planned day (≤ limit) from today to the exam. */
-export function WeekCalendar({ lecScores = [], completion = {}, blockId, examDate, objectivesFor, evidence, onStudy, onReview = null, limit = DAILY_LIMIT, onLimitChange = null, now: nowProp = null, todayQueue = null, doneIds = null }) {
+export function WeekCalendar({ lecScores = [], completion = {}, blockId, examDate, objectivesFor, evidence, onStudy, onReview = null, limit = DAILY_LIMIT, onLimitChange = null, now: nowProp = null, todayQueue = null, doneIds = null, sourceGaps = null }) {
   const [mountedAt] = useState(() => Date.now());
   const now = nowProp ?? mountedAt;
   const [offset, setOffset] = useState(0);
-  const cal = useMemo(() => buildWeekCalendar({ lecScores, completion, blockId, now, weekOffset: offset, examDate, objectivesFor, evidence, limit }),
-    [lecScores, completion, blockId, now, offset, examDate, objectivesFor, evidence, limit]);
+  const cal = useMemo(() => buildWeekCalendar({ lecScores, completion, blockId, now, weekOffset: offset, examDate, objectivesFor, evidence, limit, sourceGaps }),
+    [lecScores, completion, blockId, now, offset, examDate, objectivesFor, evidence, limit, sourceGaps]);
   const days = cal.days.filter((day) => !day.isWeekend || day.given.length || day.catchUp.length || day.reviews.length || (day.isPast && day.studied.length) || day.isExam || day.isToday);
   const status = [
     cal.behind ? `⚠ ${cal.behind} first pass${cal.behind === 1 ? "" : "es"} behind` : null,
@@ -107,6 +109,6 @@ export function WeekCalendar({ lecScores = [], completion = {}, blockId, examDat
         </li>;
       })}
     </ol>
-    <p className="mt-2 text-[11px] text-text-3">✓ done (today: done today; past days: studied that day, with questions answered and accuracy) · ◐ in progress · ○ not started · ↻ review · % = your accuracy · hover a row for details</p>
+    <p className="mt-2 text-[11px] text-text-3">✓ done (today: done today; past days: studied that day, with questions answered and accuracy) · ◐ in progress · ○ not started · ⚠ first pass blocked by missing lecture text · ↻ review · % = your accuracy · hover a row for details</p>
   </section>;
 }
