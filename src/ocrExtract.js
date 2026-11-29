@@ -1,5 +1,5 @@
 // ocrExtract.js — OCR orchestrator. Tiered fallback:
-//   1. local marker server (GPU, free)  ->  2. Datalab hosted (paid)  ->  3. Mistral (existing)
+//   0. Gemini OCR via Cloud Function (main)  ->  pdftotext  ->  local marker  ->  Datalab  ->  Mistral
 // Exposes the SAME two shapes RxTrack already consumes, so call sites swap 1:1:
 //   extractTextSmart(file)      -> { chunks, slideImages }      (was extractTextWithMistral)
 //   extractPDFSmartSafe(file)   -> { markdown, pageCount, pages, slideImages } | null
@@ -8,6 +8,7 @@
 import { isLocalMarkerUp, extractWithLocalMarker } from "./markerLocal";
 import { hasDatalabKey, extractWithDatalab } from "./markerDatalab";
 import { canUseDatalabProxy, extractWithDatalabProxy } from "./markerDatalabProxy";
+import { canUseGeminiOcr, extractWithGeminiOcr } from "./geminiOcrProxy";
 import { extractTextWithMistral, extractPDFWithMistral } from "./mistralOCR";
 import { normalizeMarkerResult } from "./ocrShared";
 import { bridgePdf2md } from "./llmBridge";
@@ -99,6 +100,18 @@ export async function runOcrChain(file, opts = {}) {
       throw new Error("Markdown/text file is empty or too short (< 100 chars)");
     }
     return normalizeMarkerResult(text, {}, { method: "md-upload" });
+  }
+
+  // Gemini OCR through our Cloud Function is the main reader: it keeps the
+  // slide text and also transcribes figure labels and describes diagrams,
+  // which pdftotext and Mistral drop. Everything below is a fallback.
+  if (canUseGeminiOcr(userId, file)) {
+    try {
+      return await extractWithGeminiOcr(file, { userId, onProgress });
+    } catch (e) {
+      console.warn("Gemini OCR failed, falling back:", e);
+      errors.push(`gemini: ${e.message}`);
+    }
   }
 
   // Native Poppler text is the highest-fidelity/lowest-cost path for ordinary

@@ -13,6 +13,8 @@ import {
   buildRecognitionBankHandler,
   aiCompleteHandler,
   datalabConvertHandler,
+  geminiOcrHandler,
+  geminiPagesToMarker,
   __setFirestoreForTests,
   __setStorageForTests,
 } from "./index.js";
@@ -397,4 +399,37 @@ describe('account review library for server generation',()=>{
   expect((await loadRecognitionReviewContext(fakeDb,'different-user',card,shared)).units).toEqual([]);
   expect((await loadRecognitionReviewContext(fakeDb,'u1',{...card,block_id:'nb1'},shared)).units).toEqual([]);
  });
+});
+
+describe("geminiOcr", () => {
+  const path = "users/u1/ocr-inbox/lecture.pdf";
+  const geminiOk = (text, finishReason = "STOP") => ({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text }] }, finishReason }] }) });
+
+  it("reads a stored PDF with Gemini, returns marker-paged markdown and deletes the upload", async () => {
+    const fakeBucket = makeFakeBucket();
+    __setStorageForTests(fakeBucket);
+    global.fetch.mockResolvedValueOnce(geminiOk("## Page 1\nComa exam\n\n## Page 2\nCool water in right ear: eyes turn right\nFigure: arrows show eye deviation"));
+    const result = await geminiOcrHandler({ auth: { uid: "u1" }, data: { storagePath: path } });
+    expect(result).toMatchObject({ method: "gemini-ocr", pageCount: 2, truncated: false });
+    expect(result.markdown).toMatch(/^\{0\}-{20,}\n\nComa exam\n\n\{1\}-{20,}\n\nCool water/);
+    const [url, init] = global.fetch.mock.calls[0];
+    expect(url).toContain("generativelanguage.googleapis.com");
+    expect(init.headers["x-goog-api-key"]).toBe("fake-gemini-key");
+    expect(JSON.parse(init.body).contents[0].parts[0].inline_data.mime_type).toBe("application/pdf");
+    expect(fakeBucket.deleted).toEqual([path]);
+  });
+
+  it("refuses another user's path and still deletes on a Gemini failure", async () => {
+    __setStorageForTests(makeFakeBucket());
+    await expect(geminiOcrHandler({ auth: { uid: "u1" }, data: { storagePath: "users/other/x.pdf" } })).rejects.toMatchObject({ code: "permission-denied" });
+    const fakeBucket = makeFakeBucket();
+    __setStorageForTests(fakeBucket);
+    global.fetch.mockResolvedValueOnce({ ok: false, status: 429, text: async () => "quota" });
+    await expect(geminiOcrHandler({ auth: { uid: "u1" }, data: { storagePath: path } })).rejects.toThrow(/Gemini OCR failed: 429/);
+    expect(fakeBucket.deleted).toEqual([path]);
+  });
+
+  it("keeps unpaged output as one page", () => {
+    expect(geminiPagesToMarker("Just text")).toEqual({ markdown: "Just text", pageCount: 1 });
+  });
 });

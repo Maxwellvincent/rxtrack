@@ -17,17 +17,11 @@ export function canUseDatalabProxy(userId) {
 }
 
 /**
- * OCR a file via the proxy.
- * @param {File} file
- * @param {object} opts - { userId, onProgress, forceOcr, useLlm }
- * @returns { markdown, chunks, slideImages, pageCount, method }
+ * Upload a file to the caller's OCR inbox and return its Storage path.
+ * Namespaced by uid because the OCR functions refuse any path outside the
+ * caller's own prefix; each function deletes the upload when it finishes.
  */
-export async function extractWithDatalabProxy(file, opts = {}) {
-  const { userId, onProgress, forceOcr = true, useLlm = false } = opts;
-  if (!userId) throw new Error("Datalab proxy needs a signed-in user");
-
-  // Namespaced by uid because the function refuses any path outside the
-  // caller's own prefix.
+export async function uploadForOcr(file, { userId, onProgress } = {}) {
   const safeName = String(file.name || "lecture.pdf").replace(/[^\w.\-() ]+/g, "_");
   const path = `users/${userId}/ocr-inbox/${Date.now()}_${safeName}`;
 
@@ -46,6 +40,21 @@ export async function extractWithDatalabProxy(file, opts = {}) {
       resolve
     );
   });
+
+  return path;
+}
+
+/**
+ * OCR a file via the proxy.
+ * @param {File} file
+ * @param {object} opts - { userId, onProgress, forceOcr, useLlm }
+ * @returns { markdown, chunks, slideImages, pageCount, method }
+ */
+export async function extractWithDatalabProxy(file, opts = {}) {
+  const { userId, onProgress, forceOcr = true, useLlm = false } = opts;
+  if (!userId) throw new Error("Datalab proxy needs a signed-in user");
+
+  const path = await uploadForOcr(file, { userId, onProgress });
 
   onProgress?.("🔍 Datalab marker — this takes a few minutes on a big deck…");
   const call = httpsCallable(getFunctions(app), "datalabConvert", { timeout: 9 * 60 * 1000 });

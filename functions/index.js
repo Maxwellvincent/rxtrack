@@ -473,6 +473,76 @@ async function datalabConvertHandler(req) {
   };
 }
 
+
+// ── geminiOcr ────────────────────────────────────────────────────────────
+// Reads a lecture PDF with Gemini's vision model: slide text, every label in
+// figures, and a description of each diagram (arrows, which lesion gives which
+// finding). Native PDF text misses figure content and loses diagram meaning.
+// The key stays in Secret Manager; the browser uploads the PDF to its own
+// Storage folder (callable payloads cap out ~10MB) and passes the path.
+const GEMINI_OCR_MODEL = process.env.GEMINI_OCR_MODEL || "gemini-3-flash-preview";
+const GEMINI_OCR_MAX_BYTES = 45 * 1024 * 1024;
+const GEMINI_OCR_PROMPT = [
+  "Transcribe this lecture slide deck page by page for a medical student's study notes.",
+  "For every page output a line '## Page N' (N = the PDF page number, starting at 1), then:",
+  "all text exactly as written (titles, bullets, tables as markdown, and every label, number or caption inside figures, diagrams and images);",
+  "then, when the page has a diagram, illustration, chart or clinical image, a line starting 'Figure: ' explaining what it shows,",
+  "including arrows, directions, and which structure or condition produces which finding.",
+  "Do not add facts that are not on the slide. Do not summarize text away. Output every page, including title and reference pages.",
+].join(" ");
+
+/** Gemini's "## Page N" sections → marker-style "{N-1}-----" separators the client already splits. */
+function geminiPagesToMarker(text) {
+  const parts = String(text || "").split(/^##\s*Page\s+(\d+)\s*$/im);
+  if (parts.length < 3) return { markdown: String(text || "").trim(), pageCount: String(text || "").trim() ? 1 : 0 };
+  const pages = [];
+  for (let i = 1; i < parts.length; i += 2) {
+    const n = parseInt(parts[i], 10);
+    pages.push(`{${Number.isFinite(n) ? n - 1 : pages.length}}${"-".repeat(48)}\n\n${(parts[i + 1] || "").replace(/\n-{3,}\s*$/, "").trim()}`);
+  }
+  return { markdown: pages.join("\n\n"), pageCount: pages.length };
+}
+
+async function geminiOcrHandler(req) {
+  assertAllowed(req);
+  const { storagePath, keepFile = false } = req.data || {};
+  if (!storagePath) throw new HttpsError("invalid-argument", "storagePath required");
+  if (!storagePath.startsWith(`users/${req.auth.uid}/`)) {
+    throw new HttpsError("permission-denied", "storagePath outside your own folder");
+  }
+  const apiKey = GEMINI.value();
+  if (!apiKey) throw new HttpsError("failed-precondition", "GEMINI_API_KEY not configured");
+
+  const file = bucket().file(storagePath);
+  const [exists] = await file.exists();
+  if (!exists) throw new HttpsError("not-found", `no such file: ${storagePath}`);
+  const [buffer] = await file.download();
+  if (buffer.length > GEMINI_OCR_MAX_BYTES) {
+    throw new HttpsError("invalid-argument", `PDF is ${Math.round(buffer.length / 1048576)}MB; Gemini OCR accepts up to 45MB`);
+  }
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_OCR_MODEL}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ inline_data: { mime_type: "application/pdf", data: buffer.toString("base64") } }, { text: GEMINI_OCR_PROMPT }] }],
+        generationConfig: { temperature: 0, maxOutputTokens: 65536 },
+      }),
+    });
+    if (!res.ok) throw new HttpsError("internal", `Gemini OCR failed: ${res.status} ${(await res.text()).slice(0, 300)}`);
+    const body = await res.json();
+    const candidate = body.candidates?.[0];
+    const text = (candidate?.content?.parts || []).map((part) => part.text || "").join("");
+    if (!text.trim()) throw new HttpsError("internal", `Gemini OCR returned no text (${candidate?.finishReason || "no candidate"})`);
+    const { markdown, pageCount } = geminiPagesToMarker(text);
+    return { markdown, pageCount, method: "gemini-ocr", model: GEMINI_OCR_MODEL, truncated: candidate?.finishReason === "MAX_TOKENS" };
+  } finally {
+    if (!keepFile) {
+      try { await file.delete(); } catch (e) { logger.warn("geminiOcr: could not delete temp upload", { storagePath, err: e?.message }); }
+    }
+  }
+}
+
 // ── Exports ──────────────────────────────────────────────────────────────
 // Raw handlers exported for in-process unit testing (Task 7, Step 4) — call
 // directly with a fake { auth: { uid }, data } request, no emulator needed.
@@ -480,6 +550,8 @@ exports.loadRecognitionReviewContext = loadRecognitionReviewContext;
 exports.buildRecognitionBankHandler = buildRecognitionBankHandler;
 exports.aiCompleteHandler = aiCompleteHandler;
 exports.datalabConvertHandler = datalabConvertHandler;
+exports.geminiOcrHandler = geminiOcrHandler;
+exports.geminiPagesToMarker = geminiPagesToMarker;
 exports.assertAllowed = assertAllowed;
 exports.parseVignettes = parseVignettes;
 exports.__setFirestoreForTests = __setFirestoreForTests;
@@ -495,6 +567,12 @@ exports.buildRecognitionBank = onCall(
 exports.aiComplete = onCall(
   { secrets: [GEMINI, ANTHROPIC], memory: "512MiB", timeoutSeconds: 120 },
   aiCompleteHandler
+);
+// Lecture OCR: one Gemini call over the whole PDF (a 15-page deck takes ~15s;
+// large decks need minutes), holding the PDF in memory while it runs.
+exports.geminiOcr = onCall(
+  { secrets: [GEMINI], memory: "1GiB", timeoutSeconds: 540 },
+  geminiOcrHandler
 );
 // Marker OCR is minutes, not seconds, and holds a 30MB buffer while it runs:
 // 9 minutes and 1GiB, against the 7-minute polling budget inside the handler.

@@ -22,7 +22,7 @@ Deployed on Vercel (project `rxtrack`). Single user/owner; Google sign-in.
 | Backend | Firebase — Auth (Google), Firestore, Storage, Cloud Functions (Node 22) |
 | AI — question prep | llm-bridge on `127.0.0.1:4319`: Ollama Cloud **DeepSeek** first → Codex fallback (never for exam launches) → local Ollama last. Never falls through to paid APIs. See [Question generation](#question-generation). |
 | AI — other calls | llm-bridge first, then the `aiComplete` Cloud Function (Anthropic / Gemini, keys server-side) |
-| OCR | local Marker server → Datalab (via `datalabConvert` function) → Mistral OCR |
+| OCR | Gemini 3 Flash (via `geminiOcr` function) → native pdftotext → local Marker server → Datalab (via `datalabConvert`) → Mistral OCR |
 | Tests | Vitest + jsdom; `@firebase/rules-unit-testing` for rules |
 
 Supabase is **retired**; its migrations, edge function, migration scripts and client package
@@ -126,6 +126,7 @@ bucket CORS: `storage.cors.json`.
 |----------|---------|
 | `aiComplete` | server-side AI gateway (Anthropic / Gemini), uid allow-list |
 | `buildRecognitionBank` | builds recognition items from Anki cards (used by Anki sync) |
+| `geminiOcr` | main lecture OCR: Gemini (`GEMINI_OCR_MODEL`, default `gemini-3-flash-preview`) reads the uploaded PDF from `users/{uid}/ocr-inbox/`, transcribes slide text and figure labels, describes diagrams, returns marker-paged markdown, deletes the upload |
 | `datalabConvert` | Datalab OCR proxy (deployed only when `DEPLOY_DATALAB` is set) |
 | `bridgeStruggleTaskToFocusHud` | pushes struggle tasks to the focus-hud project |
 
@@ -244,7 +245,9 @@ Coverage (`blockSourceGapLectures`). Re-extract has a **Read slides as images (O
 (`forceOcr`, which skips native PDF text in `runOcrChain`), on by default for every re-extract.
 With it on, an OCR failure stops the re-extract with the providers' errors and leaves the lecture
 unchanged instead of falling back to native text, and a successful run records
-`extractionDiagnostics.forcedOcr`. OCR tiers: local marker server (`VITE_MARKER_LOCAL_URL`, default
+`extractionDiagnostics.forcedOcr`. OCR tiers: Gemini OCR Cloud Function `geminiOcr` (`src/geminiOcrProxy.js`; first for any
+signed-in PDF upload, uses the `GEMINI_API_KEY` secret) → native pdftotext (skipped when
+`forceOcr`) → local marker server (`VITE_MARKER_LOCAL_URL`, default
 localhost:8000) → Datalab Cloud Function `datalabConvert` (not deployed; needs the
 `DATALAB_API_KEY` secret and `DEPLOY_DATALAB=1`) → Mistral (`VITE_MISTRAL_API_KEY`). Re-extraction stamps `contentUpdatedAt`, which retires older misses.
 
