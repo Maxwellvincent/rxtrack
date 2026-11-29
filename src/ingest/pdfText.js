@@ -109,15 +109,18 @@ export async function extractWithSmartFallback(file, onProgress, opts = {}) {
             format: "standard",
             lectureNumber: detectNumber ? detectNumber(file.name, baseName, "LEC") : null,
             lectureTitle: baseName,
-            extractionDiagnostics: { attempts, quality: assessTextQuality(md) },
+            extractionDiagnostics: { attempts, quality: assessTextQuality(md), ...(opts?.forceOcr ? { forcedOcr: true } : {}) },
           },
           method: extractionMethod,
         };
       }
     } catch (err) {
       attempts.push({ method: "ocr", status: "failed", error: err?.message || String(err) });
+      // The learner asked for OCR because the native text is incomplete; reusing it would hide the failure.
+      if (opts?.forceOcr) throw new Error(`OCR could not read this PDF (${err?.message || err}). The lecture was not changed.`);
       console.warn("OCR failed, falling back to pdfplumber:", err?.message || err);
     }
+    if (opts?.forceOcr) throw new Error("OCR returned no text for this PDF. The lecture was not changed.");
   }
 
   const directText = await extractPdfTextFast(file);

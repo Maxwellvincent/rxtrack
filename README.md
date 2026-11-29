@@ -240,9 +240,13 @@ objective is cleared; one missed in two or more quizzes, with no answers yet and
 since, counts as blocked (`lectureSourceGaps`). Blocked objectives show as a ⚠ notice on the
 lecture page (`SourceGapNotice.jsx`, with **Re-extract with OCR**), as "⚠ blocked" on the lecture's
 first pass in Today's plan and the week calendar, and as a block-wide list on Objectives →
-Coverage (`blockSourceGapLectures`). Re-extract now has a **Read slides as images (OCR)** option
-(`forceOcr`, which skips native PDF text in `runOcrChain`); it is on when re-extract is opened from
-the notice. Re-extraction stamps `contentUpdatedAt`, which retires older misses.
+Coverage (`blockSourceGapLectures`). Re-extract has a **Read slides as images (OCR)** option
+(`forceOcr`, which skips native PDF text in `runOcrChain`), on by default for every re-extract.
+With it on, an OCR failure stops the re-extract with the providers' errors and leaves the lecture
+unchanged instead of falling back to native text, and a successful run records
+`extractionDiagnostics.forcedOcr`. OCR tiers: local marker server (`VITE_MARKER_LOCAL_URL`, default
+localhost:8000) → Datalab Cloud Function `datalabConvert` (not deployed; needs the
+`DATALAB_API_KEY` secret and `DEPLOY_DATALAB=1`) → Mistral (`VITE_MISTRAL_API_KEY`). Re-extraction stamps `contentUpdatedAt`, which retires older misses.
 
 **Table-heading guard:** an objectives table's heading row ("Anxiety Disorders Lecture
 Objectives Code Description") is never an objective, even when it borrowed the next row's school

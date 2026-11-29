@@ -123,6 +123,22 @@ describe("extractWithSmartFallback", () => {
     expect(out.contentResult.pageCount).toBe(1);
   });
 
+  it("asks OCR to skip native PDF text when OCR is forced", async () => {
+    extractTextSmart.mockResolvedValue({ chunks: [{ markdown: "Caloric testing with cool water. ".repeat(10) }], method: "mistral-ocr" });
+    const out = await extractWithSmartFallback(fakePdf(), null, { forceOcr: true });
+    expect(extractTextSmart.mock.calls.at(-1)[1].useNativeText).toBe(false);
+    expect(out.contentResult.extractionDiagnostics.forcedOcr).toBe(true);
+  });
+
+  it("stops with a clear error instead of reusing native text when forced OCR fails", async () => {
+    extractTextSmart.mockRejectedValue(new Error("All OCR providers failed: datalab-proxy: not found | mistral: 401"));
+    stubPdfJs("x".repeat(200));
+    parseExamPDF.mockResolvedValue({ fullText: "thin native text", chunks: [{ text: "a" }] });
+    await expect(extractWithSmartFallback(fakePdf(), null, { forceOcr: true }))
+      .rejects.toThrow(/OCR could not read this PDF.*datalab-proxy: not found \| mistral: 401.*not changed/);
+    expect(parseExamPDF).not.toHaveBeenCalled();
+  });
+
   it("falls back when OCR succeeds but returns no usable markdown", async () => {
     extractTextSmart.mockResolvedValue({ chunks: [{ markdown: "   " }], method: "marker-ocr" });
     stubPdfJs("x".repeat(200));

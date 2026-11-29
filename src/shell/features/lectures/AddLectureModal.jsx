@@ -55,7 +55,8 @@ function lectureText(lecture) {
 }
 
 export function AddLectureModal({ blockId, termId = null, userId = null, onClose, onAdded, targetLecture = null }) {
-  const [forceOcr, setForceOcr] = useState(Boolean(targetLecture?.forceOcr));
+  const [forceOcr, setForceOcr] = useState(Boolean(targetLecture));
+  // Re-extracting is how a lecture with incomplete native text gets fixed, so it reads slides by OCR unless unticked.
   const [preview, setPreview] = useState(null); // { lecture, action, replacedId }
   const [lectureDate, setLectureDate] = useState("");
   const [useLlm, setUseLlm] = useState(false);
