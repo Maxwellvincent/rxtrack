@@ -92,7 +92,7 @@ export async function classifyObjectiveMapping(question,{lectures,objectives,blo
  return {lectureId:lecture.id,lectureLabel:formatLectureLabel(lecture),...(secondaryLectureIds.length?{secondaryLectureIds}:{}),lectureLinkBasis:'two-pass-source-verified',objectiveIds:verified.map(l=>l.objectiveId),curriculumLinkStatus:'evidence-verified',curriculumMapping:{...curriculumMappingProvenance(question,lecture,blockId,'two-pass-source-verified'),version:MAPPING_VERSION,decision:'objective',crossLecture:secondaryLectureIds.length>0,links:verified,supportingEvidence:verification.supportingEvidence||[],retrieval:context.retrieval}};
 }
 
-/** Ollama Cloud reasoning route, isolated from the user's Codex development quota. */
+/** Ollama Cloud reasoning route (Gemini when Ollama Cloud is out), isolated from the user's Codex development quota. */
 export function createCurriculumReviewer({budgetUsd=5}={}){
  let spentUsd=0;
  return async (system,prompt,signal)=>{
@@ -108,7 +108,12 @@ export function createCurriculumReviewer({budgetUsd=5}={}){
     } catch(error) { lastError=error; }
   }
   spentUsd+=cost;
-  if(text==null)throw new Error(`Ollama Cloud mapping route is unavailable. Completed mappings are preserved.${lastError?.message ? ` ${lastError.message}` : ''}`);
+  // Ollama Cloud has a monthly cap; Gemini (paid, fast) takes over when it is out.
+  if(text==null){
+    try { text=await bridgeComplete({system,prompt,json:true,maxTokens:2500,backend:'gemini-api',backendOnly:true,timeoutMs:90000,signal,onUsage:usage=>{if(Number.isFinite(usage?.costUsd) && usage.costUsd>=0)cost=usage.costUsd;}}); }
+    catch(error) { lastError=error; }
+  }
+  if(text==null)throw new Error(`Ollama Cloud and Gemini mapping routes are unavailable. Completed mappings are preserved.${lastError?.message ? ` ${lastError.message}` : ''}`);
   return parseBridgeJSON(text);
  };
 }

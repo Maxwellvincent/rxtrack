@@ -21,6 +21,13 @@ export function relinkCandidates(meta = {}, banks = {}) {
     .map(entry => ({ filename: entry.filename, blockId: entry.blockId, sourceKind: entry.sourceKind || null, questions: banks[entry.filename] }));
 }
 
+/** Banks with at least one keyed question not yet linked to a lecture. */
+export function unlinkedBankFilenames(meta = {}, banks = {}) {
+  return relinkCandidates(meta, banks)
+    .filter(job => job.questions.some(question => question?.correct && question?.stem && !question.lectureId))
+    .map(job => job.filename);
+}
+
 /** Blocks a bank may be homed in: its own term's teaching blocks. */
 export function candidateBlocks(lectures = [], bankBlockId) {
   const teaching = [...new Set(lectures.map(lecture => lecture?.blockId).filter(id => id && !NON_TEACHING_BLOCKS.has(id)))];

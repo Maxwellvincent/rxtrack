@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { relinkAllQuestionBanks } from "../../logic/relinkQuestionBanks.js";
+import { relinkAllQuestionBanks, unlinkedBankFilenames } from "../../logic/relinkQuestionBanks.js";
+import * as banksStore from "../../../stores/questionBanks.js";
+import * as metaStore from "../../../stores/questionBankMeta.js";
 
 /**
  * Re-link every saved homework, IMCQ and ESoft bank to its lectures: finds
@@ -9,12 +11,14 @@ import { relinkAllQuestionBanks } from "../../logic/relinkQuestionBanks.js";
  */
 export function RelinkQuestionBanks({ userId }) {
   const [state, setState] = useState({ running: false, progress: null, results: null, error: null });
-  const run = async () => {
+  const unlinked = unlinkedBankFilenames(metaStore.read(userId), banksStore.read(userId));
+  const run = async (filenames = null) => {
     if (state.running) return;
-    if (!window.confirm("Re-link every question bank to its lectures? This uses the AI mapping route (Ollama Cloud via the local bridge) for questions that are not yet verified, and can take a while. Keep this tab open; completed links are saved as it goes.")) return;
+    const what = filenames ? `the ${filenames.length} bank${filenames.length === 1 ? "" : "s"} with unlinked questions (${filenames.join(", ")})` : "every question bank";
+    if (!window.confirm(`Link ${what} to lectures? This uses the AI mapping route (Ollama Cloud, then Gemini, via the local bridge) for questions that are not yet verified, and can take a while. Keep this tab open; completed links are saved as it goes.`)) return;
     setState({ running: true, progress: null, results: null, error: null });
     try {
-      const results = await relinkAllQuestionBanks({ userId, onProgress: progress => setState(current => ({ ...current, progress })) });
+      const results = await relinkAllQuestionBanks({ userId, filenames, onProgress: progress => setState(current => ({ ...current, progress })) });
       setState({ running: false, progress: null, results, error: null });
     } catch (error) {
       setState({ running: false, progress: null, results: null, error: error.message || "Re-linking stopped." });
@@ -31,9 +35,14 @@ export function RelinkQuestionBanks({ userId }) {
           <div className="font-semibold text-text-1">Link banks to lectures</div>
           <div className="text-xs text-text-3">Finds each bank's block and week (also for banks filed under CBSE Prep), then links its questions there.</div>
         </div>
-        <button type="button" disabled={state.running} onClick={run} className="rounded-lg border border-border px-3 py-1.5 text-sm font-semibold text-text-1 hover:border-accent disabled:opacity-50">
-          {state.running ? "Linking…" : "Re-link all banks"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {unlinked.length > 0 && <button type="button" disabled={state.running} onClick={() => run(unlinked)} className="rounded-lg border border-accent px-3 py-1.5 text-sm font-semibold text-text-1 disabled:opacity-50" title={unlinked.join(", ")}>
+            {state.running ? "Linking…" : `Link ${unlinked.length} unlinked bank${unlinked.length === 1 ? "" : "s"}`}
+          </button>}
+          <button type="button" disabled={state.running} onClick={() => run(null)} className="rounded-lg border border-border px-3 py-1.5 text-sm font-semibold text-text-1 hover:border-accent disabled:opacity-50">
+            {state.running ? "Linking…" : "Re-link all banks"}
+          </button>
+        </div>
       </div>
       {state.running && progress && <p role="status" className="mt-2 text-xs text-text-2">
         Bank {Math.min(progress.total, (progress.index ?? 0) + 1)}/{progress.total} · {progress.filename || ""}{progress.phase === "mapping" ? ` · ${progress.evaluated}/${progress.of} checked` : progress.phase === "scope" ? " · finding its lectures" : ""}

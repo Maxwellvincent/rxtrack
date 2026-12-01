@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { relinkAllQuestionBanks, routeUnlinkedQuestions } from "./relinkQuestionBanks.js";
+import { relinkAllQuestionBanks, routeUnlinkedQuestions, unlinkedBankFilenames } from "./relinkQuestionBanks.js";
 
 const lecture = (id, blockId, title, text) => ({ id, blockId, termId: "t2", lectureTitle: title, lectureDate: "2026-11-01", chunks: [{ text }] });
 const lectures = [
@@ -45,5 +45,17 @@ describe("relinkAllQuestionBanks", () => {
     expect(second.lectures.map(item => item.id)).toEqual(["g1"]);
     expect(second.objectives).toEqual([{ id: "o" }]);
     expect(results[0].crossBlock).toEqual({ gi: { tried: 1, linked: 1 } });
+  });
+});
+
+describe("unlinkedBankFilenames", () => {
+  it("lists only banks with a keyed question that has no lecture", () => {
+    const meta = { a: { filename: "KEY 01" }, b: { filename: "IMCQ 7" }, c: { filename: "Unkeyed" } };
+    const banks = {
+      "KEY 01": [{ stem: "q", correct: "A" }],
+      "IMCQ 7": [{ stem: "q", correct: "B", lectureId: "lec" }],
+      Unkeyed: [{ stem: "q" }],
+    };
+    expect(unlinkedBankFilenames(meta, banks)).toEqual(["KEY 01"]);
   });
 });
