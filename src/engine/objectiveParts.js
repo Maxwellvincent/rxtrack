@@ -290,6 +290,50 @@ export function withPartTargets(objectives = [], inventory, journal = []) {
   });
 }
 
+/** Parts of a multi-part objective not yet answered once (first pass still needs them). */
+export function unattemptedParts(objective) {
+  const parts = objective?._parts || [];
+  if (parts.length < 2) return [];
+  return parts.filter((part) => !(part.attempts > 0 || part.covered));
+}
+
+/**
+ * Questions still needed to finish a lecture's first pass: one per unanswered
+ * part of a multi-part objective, one per objective without parts that has
+ * never been answered. firstPassDone mirrors objectivePracticePlan.
+ */
+export function firstPassQuestionsRemaining(objectives = [], isWorked = () => false) {
+  let questions = 0, parts = 0, partsTotal = 0;
+  for (const objective of objectives) {
+    const all = objective?._parts || [];
+    if (all.length > 1) {
+      const open = unattemptedParts(objective).length;
+      questions += open; parts += open; partsTotal += all.length;
+    } else if (!isWorked(objective)) questions += 1;
+  }
+  return { questions, parts, partsTotal };
+}
+
+/**
+ * Part targets for an allocation of n questions: unanswered parts first (first
+ * pass), then the usual repair order, never a part already used by an item in
+ * this quiz while another part is still open.
+ */
+export function partTargetsFor(objective, n = 1, usedPartIds = new Set()) {
+  const parts = objective?._parts || [];
+  if (!parts.length) return objective?._targetPartIds || [];
+  const open = unattemptedParts(objective).filter((part) => !usedPartIds.has(part.id));
+  const rest = nextParts(parts, parts.length).filter((part) => !usedPartIds.has(part.id) && !open.includes(part));
+  const fallback = nextParts(parts, parts.length);
+  const ordered = [...open, ...rest, ...fallback];
+  const ids = [];
+  for (const part of ordered) {
+    if (ids.length >= Math.max(1, n)) break;
+    if (!ids.includes(part.id)) ids.push(part.id);
+  }
+  return ids;
+}
+
 /** Writer instructions: test the listed parts and tag each item with its part id. */
 export function objectivePartsPrompt(objectives = []) {
   const rows = objectives.filter((objective) => objective._parts?.length).map((objective) => ({
@@ -298,7 +342,7 @@ export function objectivePartsPrompt(objectives = []) {
     testNext: objective._targetPartIds || [],
   }));
   if (!rows.length) return "";
-  return `OBJECTIVE PARTS (required): each objective below covers several lecture elements. Write each item on ONE part, choosing from that objective's testNext list first (parts missed last time, then untested parts, before tested ones), and spread items across different parts. Return "objectivePartId" with the exact partId the item tests; it must belong to the item's objective.\n${JSON.stringify(rows)}`;
+  return `OBJECTIVE PARTS (required): each objective below covers several lecture elements. Write each item on ONE part. testNext lists the parts to test, in order: the objective's first item tests testNext[0], its second item testNext[1], and so on; never write two items on the same part while a listed part is untested. Return "objectivePartId" with the exact partId the item tests; it must belong to the item's objective.\n${JSON.stringify(rows)}`;
 }
 
 /** Keep a returned part id only when it belongs to the question's objective. */

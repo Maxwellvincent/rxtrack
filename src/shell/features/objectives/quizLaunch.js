@@ -3,7 +3,7 @@ import { sourceGapOutcome } from "../../../engine/objectiveSourceGaps.js";
 import {objectivesWithConnectionGaps} from '../../../engine/objectiveConnections.js';
 import { withSchoolEmphasis } from "../../../engine/schoolEmphasis.js";
 import { withLadderTargets } from "../../../engine/masteryLadder.js";
-import { withPartTargets, validatedPartId, objectivePartsPrompt } from "../../../engine/objectiveParts.js";
+import { withPartTargets, validatedPartId, objectivePartsPrompt, unattemptedParts, partTargetsFor } from "../../../engine/objectiveParts.js";
 import { objectiveOrderProfile as ladderOrderProfile } from "../../../engine/questionOrder.js";
 import {repairTransferPlan} from "../../../engine/repairTransfer.js";
 import { prepareLectureQuestionContext } from '../../../engine/lectureQuestionContext.js';
@@ -122,8 +122,21 @@ export function buildAdaptiveObjectivePlan(objectives, questionCount) {
   };
 
   let remaining = count;
+  // First pass on multi-part objectives: one slot per part never answered,
+  // spread round-robin so every objective advances. An objective with 6 open
+  // parts otherwise got 1-2 slots per quiz and its first pass never finished.
+  const openParts = ordered.filter(objective => unattemptedParts(objective).length > 0);
+  if (openParts.length) {
+    const openCount = new Map(openParts.map(objective => [objective.id || objective.code, unattemptedParts(objective).length]));
+    for (let pass = 0; remaining > 0; pass += 1) {
+      const due = openParts.filter(objective => openCount.get(objective.id || objective.code) > pass);
+      if (!due.length) break;
+      remaining -= addRoundRobin(due, Math.min(remaining, due.length), 1);
+    }
+  }
   // A selected scope gets a first pass before extra repair questions when it fits.
-  if (count >= ordered.length) remaining -= addRoundRobin(ordered, ordered.length, 1);
+  const untouched = ordered.filter(objective => !targets.has(objective.id || objective.code));
+  if (remaining && count >= ordered.length) remaining -= addRoundRobin(untouched, Math.min(remaining, untouched.length), 1);
   // Weak/developing objectives used to consume every slot when the lecture
   // contained more objectives than questions, starving first-pass coverage.
   const unseen = ordered.filter(objective => (objectiveStatus(objective) === "untested" || objective._conceptCoverageGap) && !targets.has(objective.id || objective.code));
@@ -169,7 +182,10 @@ export function buildAdaptiveObjectivePlan(objectives, questionCount) {
     .map((objective) => {
       const id = objective?.id || objective?.code;
       const target = targets.get(id) || 0;
-      return target ? { ...objective, _targetQuestionCount: target, _adaptiveStatus: objectiveStatus(objective) } : null;
+      if (!target) return null;
+      const open = unattemptedParts(objective).length;
+      return { ...objective, _targetQuestionCount: target, _adaptiveStatus: open ? `first pass (${open} unanswered part${open === 1 ? "" : "s"})` : objectiveStatus(objective),
+        ...(objective._parts?.length ? { _targetPartIds: partTargetsFor(objective, target) } : {}) };
     })
     .filter(Boolean);
 }
@@ -718,8 +734,13 @@ export function remainingObjectiveAllocation(plan = [], answered = [], limit = 5
       if ((used.get(id) || 0) + assigned < objective._targetQuestionCount) allocations.set(id, assigned + 1);
     }
   }
+  // Parts already written in this quiz are not targeted again while others are open.
+  const usedParts = new Set(answered.map(question => question.objectivePartId).filter(Boolean));
   return plan.filter(objective => allocations.has(objective.id || objective.code))
-    .map(objective => ({ ...objective, _targetQuestionCount: allocations.get(objective.id || objective.code) }));
+    .map(objective => {
+      const n = allocations.get(objective.id || objective.code);
+      return { ...objective, _targetQuestionCount: n, ...(objective._parts?.length ? { _targetPartIds: partTargetsFor(objective, n, usedParts) } : {}) };
+    });
 }
 
 /**
@@ -892,7 +913,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
       nextAttempt += 1;
       if (enforceAllocation) {
         for (const objective of batchAllocation) {
-          for (let n = 0; n < objective._targetQuestionCount; n += 1) reserved.push({ objectiveIds: [objective.id || objective.code] });
+          for (let n = 0; n < objective._targetQuestionCount; n += 1) reserved.push({ objectiveIds: [objective.id || objective.code], objectivePartId: objective._targetPartIds?.[n] || null });
         }
       } else {
         reserved.push(...Array.from({ length: batchCount }, () => ({})));

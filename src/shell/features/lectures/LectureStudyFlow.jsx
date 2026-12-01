@@ -18,7 +18,7 @@ import {StudyGuidePanel} from './StudyGuidePanel.jsx';
 import {useLectureStats} from '../../hooks/useLectureQuestionStats.js';
 import * as relationshipsStore from '../../../stores/sourceRelationships.js';
 import * as objectivePartsStore from '../../../stores/objectiveParts.js';
-import { withPartTargets } from '../../../engine/objectiveParts.js';
+import { withPartTargets, unattemptedParts, firstPassQuestionsRemaining } from '../../../engine/objectiveParts.js';
 import { ensureObjectiveParts } from '../objectives/objectivePartsLoader.js';
 import {relationshipPages,relationshipCoverage} from '../../../engine/sourceRelationships.js';
 import {useLectureWorkspace} from "./useLectureWorkspace.js";
@@ -117,7 +117,8 @@ import { objectivePracticePlan, objectivesWithPracticeEvidence } from "../../../
 
 const CheckpointRunner=lazy(()=>import('../exam/ExamSessionRunner.jsx').then(module=>({default:module.ExamSessionRunner})));
 
-
+/** Largest "Finish first pass" quiz in one sitting; more parts take another sitting. */
+const FIRST_PASS_QUIZ_MAX = 20;
 
 export function LectureStudyFlow({
   lecture, blockId, blockName = "", userId, logActivity, examDates, onClose, onLectureRenamed = null,
@@ -194,6 +195,12 @@ export function LectureStudyFlow({
     () => objectivePracticePlan(lectureObjectives, learnerEvidence.data),
     [lectureObjectives, learnerEvidence.data]
   );
+  // First pass needs every part of a multi-part objective answered once; this
+  // sizes a quiz to exactly what is left (engine/objectiveParts.js).
+  const firstPassLeft = useMemo(() => {
+    const worked = new Set(objectivePractice.rows.filter(row => row.worked).map(row => row.id));
+    return firstPassQuestionsRemaining(lectureObjectives, objective => worked.has(objective.id));
+  }, [lectureObjectives, objectivePractice]);
   // A saved framework from the retired mental-model view is still the reference text for slides-and-notes review.
   const [savedModelReference] = useState(() => mentalModelStore.read(userId, lecture?.id)?.bigPicture || "");
   const [round, setRound] = useState(0);
@@ -731,6 +738,7 @@ export function LectureStudyFlow({
     const adaptivePlan = buildAdaptiveObjectivePlan(quizObjectives, count);
     const adaptiveRank = new Map(adaptivePlan.map((objective, index) => [objective.id || objective.code, index]));
     const reserveCounts = new Map();
+    const reservedPartIds = new Set();
     const reservedForVariety = [];
     const seedQuestions = (Array.isArray(startingQuestions) ? startingQuestions : [])
       .filter((question) => question?.stem && (continuing || hasReusableQuestionReview(question)))
@@ -761,6 +769,13 @@ export function LectureStudyFlow({
         const id = objective.id || objective.code;
         const used = reserveCounts.get(id) || 0;
         if (used >= objective._targetQuestionCount) return false;
+        // First pass: a saved question is reused only when it tests a part not
+        // yet answered (and not already picked), so every slot advances the pass.
+        const openParts = unattemptedParts(objective);
+        if (openParts.length) {
+          if (!openParts.some(part => part.id === question.objectivePartId) || reservedPartIds.has(question.objectivePartId)) return false;
+          reservedPartIds.add(question.objectivePartId);
+        }
         if (exceedsAnswerConcentration(question, [...seedQuestions, ...reservedForVariety], count)) return false;
         reserveCounts.set(id, used + 1);
         reservedForVariety.push(question);
@@ -1511,6 +1526,13 @@ export function LectureStudyFlow({
               >
                 {busyLabel || `▸ Start ${quizPicker?.count ?? 10}-question quiz`}
               </Button>
+              {firstPassLeft.questions > 0 && (
+                <Button variant="outline" disabled={!!busy||checkpointPreparing}
+                  title="One question for each objective part you have not answered yet. First pass finishes when every part has been answered once."
+                  onClick={() => { const count = Math.min(FIRST_PASS_QUIZ_MAX, firstPassLeft.questions); setQuizPreparation(null); setQuizPicker(null); runQuiz(count, resolveDefaultDifficulty(qStats.accuracy)); }}>
+                  ▸ Finish first pass · {Math.min(FIRST_PASS_QUIZ_MAX, firstPassLeft.questions)} question{Math.min(FIRST_PASS_QUIZ_MAX, firstPassLeft.questions) === 1 ? "" : "s"}
+                </Button>
+              )}
               {reviewableQuizQuestions.length > 0 && (
                 <Button variant="outline" disabled={!!busy||checkpointPreparing} title="Missed items return now; correct items return after 3, 7, then 14 days."
                   onClick={() => { const count = quizPicker?.count ?? 10; setQuizPicker(null); runSavedQuiz(count); }}>
@@ -1524,6 +1546,13 @@ export function LectureStudyFlow({
                 : "First quiz on this lecture"}
               {" · questions follow your mastery ladder"}
             </p>
+            {firstPassLeft.partsTotal > 0 && (
+              <p className="text-xs text-text-2">
+                {firstPassLeft.questions > 0
+                  ? `○ First pass: ${firstPassLeft.partsTotal - firstPassLeft.parts}/${firstPassLeft.partsTotal} objective parts answered · ${firstPassLeft.questions} question${firstPassLeft.questions === 1 ? "" : "s"} left${firstPassLeft.questions > FIRST_PASS_QUIZ_MAX ? ` (${Math.ceil(firstPassLeft.questions / FIRST_PASS_QUIZ_MAX)} sittings)` : ""}`
+                  : `✓ First pass complete: all ${firstPassLeft.partsTotal} objective parts answered`}
+              </p>
+            )}
           </div>
 
             {quizPreparation && (

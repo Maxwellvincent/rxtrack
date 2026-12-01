@@ -5,7 +5,7 @@
 > updates this file in the same commit as the code. If it disagrees with the
 > tree, this file is the bug.
 >
-> Last verified against the tree: 2026-11-29
+> Last verified against the tree: 2026-12-01
 
 RXTrack is a personal medical-school study app: lectures and their learning
 objectives go in, and the app drives the study loop around them — pre-reads,
@@ -227,7 +227,13 @@ it. A part is **earned** after `PART_EARN_CORRECT` (2) independent correct answe
 one correct, and **struggling** when its latest answer was wrong (`partCoverage`, `partStatus`).
 An objective is not Mastered on the ladder, nor `ready` in the practice plan, until every part is
 earned. A multi-part objective: counts toward first pass only once every part has been attempted
-(`row.firstPassDone`, used by `lectureCompletion`); is struggling only when more than half its parts
+(`row.firstPassDone`, used by `lectureCompletion`). To make that reachable, quiz planning
+(`buildAdaptiveObjectivePlan`) first gives one slot per never-answered part, round-robin across
+objectives, and `partTargetsFor` hands the writer exactly those parts in order (never a part already
+written in the same quiz, including in-flight batches); saved questions are reused for a first-pass
+slot only when they test an open part. The lecture Practice panel shows "○ First pass: N/T objective
+parts answered · K questions left" and a "▸ Finish first pass" button sized to the open parts
+(`firstPassQuestionsRemaining`, at most 20 per sitting). A multi-part objective is struggling only when more than half its parts
 are (`partsSummary.mostlyStruggling`), so one miss marks one part; and gives fractional readiness
 credit (`row.credit` = earned share; `blockLadderSummary.readyShare` and the block readiness
 dashboard's "earned" figure). `PartsLine.jsx` shows "Parts 3/5 earned ✓ — ✓ earned · ✕ missed last
