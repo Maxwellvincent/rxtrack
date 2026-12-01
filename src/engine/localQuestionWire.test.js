@@ -22,3 +22,15 @@ it('supports existing full-format questions and reviews unchanged',()=>{
  const q={stem:'Original',choices:{A:'One',B:'Two'},correct:'A'},r={index:0,approved:false,issues:['ambiguous_choices']};
  const decoded=decodeLocalQuestionWire({questions:[q],reviews:[r]});expect(decoded.questions[0]).toBe(q);expect(decoded.reviews[0]).toBe(r);
 });
+
+it("wraps a bare question array instead of spreading it into numbered keys", () => {
+  const decoded = decodeLocalQuestionWire([{ s: "Stem", c: { A: "a", B: "b" }, k: "A" }, { stem: "Two", choices: { A: "x", B: "y" }, correct: "B" }]);
+  expect(Array.isArray(decoded.questions)).toBe(true);
+  expect(decoded.questions.map(q => q.stem)).toEqual(["Stem", "Two"]);
+  expect(decoded[0]).toBeUndefined();
+});
+
+it("wraps a bare review array as reviews", () => {
+  const decoded = decodeLocalQuestionWire([{ index: 0, approved: true }]);
+  expect(decoded.reviews[0].approved).toBe(true);
+});

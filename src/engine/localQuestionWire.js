@@ -1,6 +1,14 @@
 /** Compact model transport only. Missing verdicts remain missing, never approved. */
 export function decodeLocalQuestionWire(result) {
   if (!result || typeof result !== 'object') return result;
+  // Some providers (Gemini in JSON mode) return the bare list instead of the
+  // requested { questions } / { reviews } wrapper. Spreading an array would
+  // turn it into { 0, 1, 2, ... } and lose every item, so wrap it first.
+  if (Array.isArray(result)) {
+    const looksLikeReviews = result.length > 0 && result.every(item => item && typeof item === 'object'
+      && (item.index !== undefined || item.i !== undefined) && item.stem === undefined && item.s === undefined);
+    return decodeLocalQuestionWire(looksLikeReviews ? { reviews: result } : { questions: result });
+  }
   const decoded = { ...result };
   if (Array.isArray(result.questions)) decoded.questions = result.questions.map(q => {
     if (!q || q.stem !== undefined || q.s === undefined) return q;
