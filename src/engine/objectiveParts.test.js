@@ -3,6 +3,8 @@ import {
   buildObjectivePartsPrompt, normalizeObjectiveParts, inventoryIsCurrent, partCoverage, withPartTargets,
   objectivePartsPrompt, validatedPartId, answeredForParts, nextParts, quoteSupported,
   combineInventories, sourceMatches, legacyPartsSourceVersion, partStatus, partsSummary, partsEarnedBetween,
+  validatedPartIds, withValidatedParts, partsOfEvent,
+  firstPassQuestionsRemaining, partTargetsFor,
 } from "./objectiveParts.js";
 import { generateExamQuestions } from "../shell/features/exam/generation.js";
 import { cbseProgress } from "../shell/features/cbse/cbsePrep.js";
@@ -119,6 +121,47 @@ describe("part coverage", () => {
     const rows = answeredForParts([{ id: "q1", objectiveIds: ["o115"], stem: "s", timesAnswered: 1, choices: { A: "x" }, correct: "A" }, { id: "q2", objectiveIds: ["o115"], stem: "s" }, { id: "q3", objectiveIds: ["zz"], stem: "s", timesAnswered: 2 }], [objective]);
     expect(rows).toEqual([{ questionKey: "q1", objectiveId: "o115", stem: "s", keyed: "x", facet: null }]);
   });
+});
+
+describe("comparison items", () => {
+  const cmp = (n, correct, ids) => ({ objectiveIds: ["o115"], objectivePartId: ids[0], objectivePartIds: ids, correct, at: n });
+  const one = (n, correct, id) => ({ objectiveIds: ["o115"], objectivePartId: id, correct, at: n });
+  const row = (events, id) => partCoverage(inventory, "o115", events).find(part => part.id === id);
+
+  it("credits every part a comparison item tests", () => {
+    const coverage = partCoverage(inventory, "o115", [cmp(1, true, [duration.id, schizoaffective.id])]);
+    expect(coverage.map(part => [part.attempts, part.covered])).toEqual([[1, true], [1, true], [0, false]]);
+    expect(partsSummary(coverage).attempted).toBe(2);
+    const missed = partCoverage(inventory, "o115", [cmp(1, false, [duration.id, schizoaffective.id])]);
+    expect(missed.map(part => part.struggling)).toEqual([true, true, false]);
+  });
+
+  it("earns a part only once one of its correct answers tested it alone", () => {
+    expect(row([cmp(1, true, [duration.id, catatonia.id]), cmp(2, true, [duration.id, catatonia.id])], catatonia.id)).toMatchObject({ correct: 2, earned: false });
+    expect(row([cmp(1, true, [duration.id, catatonia.id]), one(2, true, catatonia.id)], catatonia.id)).toMatchObject({ earned: true, earnedAt: 2 });
+    expect(row([one(1, true, catatonia.id), cmp(2, true, [duration.id, catatonia.id])], catatonia.id)).toMatchObject({ earned: true, earnedAt: 2 });
+  });
+
+  it("keeps only the question's own parts, at most three, primary first", () => {
+    const q = { objectiveIds: ["o115"], objectivePartIds: [schizoaffective.id, "foreign", catatonia.id] };
+    expect(validatedPartIds(q, inventory)).toEqual([schizoaffective.id, catatonia.id]);
+    expect(withValidatedParts(q, inventory)).toMatchObject({ objectivePartId: schizoaffective.id, objectivePartIds: [schizoaffective.id, catatonia.id] });
+    expect(validatedPartIds({ objectiveIds: ["o115"], objectivePartId: duration.id }, inventory)).toEqual([duration.id]);
+    expect(validatedPartIds({ objectiveIds: ["other"], objectivePartIds: [duration.id] }, inventory)).toEqual([]);
+  });
+
+  it("reads every tested part from an event, from its tags or the history mapping", () => {
+    expect(partsOfEvent(cmp(1, true, [duration.id, schizoaffective.id]), inventory)).toEqual([duration.id, schizoaffective.id]);
+    expect(partsOfEvent({ questionKey: "q-old" }, inventory)).toEqual([duration.id]);
+  });
+
+  it("plans one question per two open parts and lists every open part", () => {
+    const parts = [{ id: "p1", attempts: 1, covered: true }, { id: "p2" }, { id: "p3" }, { id: "p4" }].map(part => ({ attempts: 0, covered: false, ...part }));
+    expect(firstPassQuestionsRemaining([{ _parts: parts }, { id: "single" }], () => false)).toEqual({ questions: 3, maxQuestions: 4, parts: 3, partsTotal: 4 });
+    expect(partTargetsFor({ _parts: parts }, 2)).toEqual(["p2", "p3", "p4"]);
+    expect(objectivePartsPrompt([{ id: "o", _parts: parts, _targetPartIds: ["p2", "p3", "p4"] }])).toContain("comparison item");
+  });
+
 });
 
 describe("mastery needs every part", () => {

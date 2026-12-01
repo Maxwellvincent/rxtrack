@@ -11,6 +11,12 @@
 // after PART_EARN_CORRECT independent correct answers with the latest one
 // correct; a part whose latest answer was wrong is STRUGGLING. An objective is
 // not "Mastered" until every part is earned.
+//
+// A comparison item (one that makes the learner tell two or three parts apart)
+// tags every part it tests in objectivePartIds and counts for each of them. A
+// lucky elimination can pass a comparison while knowing one side only, so a
+// part is earned only once at least one of its correct answers came from an
+// item that tested that part alone.
 import { stableRecordId } from "./sourceUse.js";
 import { isIndependentAttempt } from "./practiceAssistance.js";
 
@@ -18,6 +24,10 @@ export const PARTS_VERSION = 1;
 export const MAX_PARTS = 8;
 /** Independent correct answers a part needs (latest one correct) to be earned. */
 export const PART_EARN_CORRECT = 2;
+/** Most parts one comparison item may claim. */
+export const MAX_PARTS_PER_ITEM = 3;
+/** First-pass planning: one item is asked to cover up to this many open parts. */
+export const FIRST_PASS_PARTS_PER_QUESTION = 2;
 const norm = (value) => String(value || "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 const objectiveKey = (objective) => String(objective?.id || objective?.code || "");
 // Same hash as stores/learnerEvidence.questionEvidenceKey (journal events carry
@@ -95,6 +105,7 @@ For EACH objective, list its PARTS: the distinct lecture elements a student must
 - An objective that names a group ("the psychotic disorders", "the feeding and eating disorders, including any subtypes", "the cranial nerves") covers each member or contrast THIS lecture teaches. One part per member or per explicitly taught contrast.
 - An objective with several clauses ("describe X, its mechanism and side effects") gets one part per clause the lecture supports.
 - A single narrow objective gets exactly one part.
+- Split only where the lecture teaches a different fact, mechanism or contrast. Two names, synonyms, abbreviations or rewordings of the same thing are ONE part (e.g. "Type 1 hypersensitivity" and "IgE-mediated reaction" are one part).
 - At most ${MAX_PARTS} parts per objective; merge the least important when there are more. Never invent a part the lecture does not teach.
 - label: 2-10 words naming what is tested (e.g. "Brief psychotic vs schizophreniform: duration").
 - quote: a short verbatim sentence or phrase (16-200 characters) copied EXACTLY from the cited page that teaches this part.
@@ -202,9 +213,25 @@ export function answeredForParts(history = [], objectives = [], keyOf = (questio
   return out;
 }
 
-/** Which part an answer event tested: its own tag first, else the history mapping. */
+/** The part ids a question or event claims, primary first, without duplicates. */
+export function partIdsOf(item) {
+  const ids = [...(Array.isArray(item?.objectivePartIds) ? item.objectivePartIds : []), item?.objectivePartId].filter(Boolean).map(String);
+  return [...new Set(ids)];
+}
+
+/** Every part an answer event tested: its own tags first, else the history mapping. */
+export function partsOfEvent(event, inventory) {
+  let ids = partIdsOf(event);
+  if (!ids.length) {
+    const mapped = inventory?.questionParts?.[evidenceKey(event?.questionKey)];
+    ids = (Array.isArray(mapped) ? mapped : [mapped]).filter(Boolean).map(String);
+  }
+  return [...new Set(ids)];
+}
+
+/** The primary part an answer event tested (first of partsOfEvent). */
 export function partOfEvent(event, inventory) {
-  return event?.objectivePartId || inventory?.questionParts?.[evidenceKey(event?.questionKey)] || null;
+  return partsOfEvent(event, inventory)[0] || null;
 }
 
 /**
@@ -216,21 +243,23 @@ export function partOfEvent(event, inventory) {
 export function partCoverage(inventory, objectiveId, journal = []) {
   const parts = inventory?.objectives?.[String(objectiveId)]?.parts || [];
   if (!parts.length) return [];
-  const byId = new Map(parts.map((part) => [part.id, { ...part, attempts: 0, correct: 0, lastAt: null, lastCorrect: null, covered: false, earned: false, struggling: false, earnedAt: null }]));
+  const byId = new Map(parts.map((part) => [part.id, { ...part, attempts: 0, correct: 0, focusedCorrect: 0, lastAt: null, lastCorrect: null, covered: false, earned: false, struggling: false, earnedAt: null }]));
   const events = journal.filter((event) => typeof event?.correct === "boolean" && (event.objectiveIds || []).map(String).includes(String(objectiveId)) && isIndependentAttempt(event))
     .map((event, index) => ({ event, index }))
     .sort((a, b) => (Number(a.event.at) || 0) - (Number(b.event.at) || 0) || a.index - b.index);
   for (const { event } of events) {
-    const row = byId.get(partOfEvent(event, inventory));
-    if (!row) continue;
-    row.attempts += 1;
-    if (event.correct) { row.correct += 1; row.covered = true; }
-    row.lastCorrect = event.correct;
-    row.lastAt = Math.max(row.lastAt || 0, Number(event.at) || 0) || null;
-    const earned = row.correct >= PART_EARN_CORRECT && event.correct;
-    if (earned && !row.earned) row.earnedAt = Number(event.at) || null;
-    if (!earned) row.earnedAt = null;
-    row.earned = earned;
+    const tested = partsOfEvent(event, inventory).filter((id) => byId.has(id));
+    for (const id of tested) {
+      const row = byId.get(id);
+      row.attempts += 1;
+      if (event.correct) { row.correct += 1; row.covered = true; if (tested.length === 1) row.focusedCorrect += 1; }
+      row.lastCorrect = event.correct;
+      row.lastAt = Math.max(row.lastAt || 0, Number(event.at) || 0) || null;
+      const earned = row.correct >= PART_EARN_CORRECT && row.focusedCorrect >= 1 && event.correct;
+      if (earned && !row.earned) row.earnedAt = Number(event.at) || null;
+      if (!earned) row.earnedAt = null;
+      row.earned = earned;
+    }
   }
   for (const row of byId.values()) row.struggling = row.lastCorrect === false;
   return [...byId.values()];
@@ -297,27 +326,34 @@ export function unattemptedParts(objective) {
   return parts.filter((part) => !(part.attempts > 0 || part.covered));
 }
 
+/** First-pass items planned for an objective with this many open parts (comparison items cover two). */
+export function firstPassSlots(openParts = 0) {
+  return Math.ceil(Math.max(0, Number(openParts) || 0) / FIRST_PASS_PARTS_PER_QUESTION);
+}
+
 /**
- * Questions still needed to finish a lecture's first pass: one per unanswered
- * part of a multi-part objective, one per objective without parts that has
- * never been answered. firstPassDone mirrors objectivePracticePlan.
+ * Questions still needed to finish a lecture's first pass. A multi-part
+ * objective needs one item per two unanswered parts (the writer pairs parts the
+ * lecture contrasts into one comparison item; maxQuestions assumes no pairing).
+ * An objective without parts that has never been answered needs one.
  */
 export function firstPassQuestionsRemaining(objectives = [], isWorked = () => false) {
-  let questions = 0, parts = 0, partsTotal = 0;
+  let questions = 0, maxQuestions = 0, parts = 0, partsTotal = 0;
   for (const objective of objectives) {
     const all = objective?._parts || [];
     if (all.length > 1) {
       const open = unattemptedParts(objective).length;
-      questions += open; parts += open; partsTotal += all.length;
-    } else if (!isWorked(objective)) questions += 1;
+      questions += firstPassSlots(open); maxQuestions += open; parts += open; partsTotal += all.length;
+    } else if (!isWorked(objective)) { questions += 1; maxQuestions += 1; }
   }
-  return { questions, parts, partsTotal };
+  return { questions, maxQuestions, parts, partsTotal };
 }
 
 /**
- * Part targets for an allocation of n questions: unanswered parts first (first
- * pass), then the usual repair order, never a part already used by an item in
- * this quiz while another part is still open.
+ * Part targets for an allocation of n questions: every unanswered part (first
+ * pass; comparison items may cover two per item), then the usual repair order,
+ * never a part already used by an item in this quiz while another part is open.
+ * Returns at least n ids, more when more parts are still unanswered.
  */
 export function partTargetsFor(objective, n = 1, usedPartIds = new Set()) {
   const parts = objective?._parts || [];
@@ -327,8 +363,9 @@ export function partTargetsFor(objective, n = 1, usedPartIds = new Set()) {
   const fallback = nextParts(parts, parts.length);
   const ordered = [...open, ...rest, ...fallback];
   const ids = [];
+  const limit = Math.max(1, n, open.length);
   for (const part of ordered) {
-    if (ids.length >= Math.max(1, n)) break;
+    if (ids.length >= limit) break;
     if (!ids.includes(part.id)) ids.push(part.id);
   }
   return ids;
@@ -342,15 +379,39 @@ export function objectivePartsPrompt(objectives = []) {
     testNext: objective._targetPartIds || [],
   }));
   if (!rows.length) return "";
-  return `OBJECTIVE PARTS (required): each objective below covers several lecture elements. Write each item on ONE part. testNext lists the parts to test, in order: the objective's first item tests testNext[0], its second item testNext[1], and so on; never write two items on the same part while a listed part is untested. Return "objectivePartId" with the exact partId the item tests; it must belong to the item's objective.\n${JSON.stringify(rows)}`;
+  return `OBJECTIVE PARTS (required): each objective below covers several lecture elements. testNext lists the parts to test, in order; it can list more parts than the objective has items. Cover as many listed parts as the items allow, in order:
+- When the lecture contrasts two (at most ${MAX_PARTS_PER_ITEM}) of the listed parts, write ONE comparison item whose correct answer requires telling those parts apart (the distractors come from the other parts), and list every part it truly tests.
+- Otherwise the item tests one part.
+- Never write an item on a part an earlier item already covered while a listed part is untested. Never claim a part the item does not require the learner to know.
+Return "objectivePartIds": the exact partIds the item tests (1-${MAX_PARTS_PER_ITEM}), and "objectivePartId": the first of them. They must belong to the item's objective.\n${JSON.stringify(rows)}`;
+}
+
+/**
+ * The part ids a returned question may claim: those belonging to its
+ * objective, at most MAX_PARTS_PER_ITEM. A comparison item keeps every
+ * valid part; an untagged item falls back to validatedPartId's facet match.
+ */
+export function validatedPartIds(question, inventory) {
+  const parts = (question?.objectiveIds || []).flatMap((objectiveId) => inventory?.objectives?.[String(objectiveId)]?.parts || []);
+  if (!parts.length) return [];
+  const claimed = partIdsOf(question);
+  if (claimed.length) return claimed.filter((id) => parts.some((part) => part.id === id)).slice(0, MAX_PARTS_PER_ITEM);
+  const one = validatedPartId(question, inventory);
+  return one ? [one] : [];
+}
+
+/** Part tags for a question: objectivePartId (primary) and objectivePartIds (all). */
+export function withValidatedParts(question, inventory) {
+  const ids = validatedPartIds(question, inventory);
+  return { ...question, objectivePartId: ids[0] || null, objectivePartIds: ids };
 }
 
 /** Keep a returned part id only when it belongs to the question's objective. */
 export function validatedPartId(question, inventory) {
   const parts = (question?.objectiveIds || []).flatMap((objectiveId) => inventory?.objectives?.[String(objectiveId)]?.parts || []);
   if (!parts.length) return null;
-  const id = question?.objectivePartId ? String(question.objectivePartId) : null;
-  if (id) return parts.some((part) => part.id === id) ? id : null;
+  const claimed = partIdsOf(question);
+  if (claimed.length) return claimed.find((id) => parts.some((part) => part.id === id)) || null;
   // A reviewer's replacement can drop the tag; recover it from the facet label
   // only when one part clearly matches (most of its words appear in the facet).
   const words = (text) => new Set(norm(text).split(/[^a-z0-9]+/).filter((word) => word.length > 3));

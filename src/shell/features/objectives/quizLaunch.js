@@ -3,7 +3,7 @@ import { sourceGapOutcome } from "../../../engine/objectiveSourceGaps.js";
 import {objectivesWithConnectionGaps} from '../../../engine/objectiveConnections.js';
 import { withSchoolEmphasis } from "../../../engine/schoolEmphasis.js";
 import { withLadderTargets } from "../../../engine/masteryLadder.js";
-import { withPartTargets, validatedPartId, objectivePartsPrompt, unattemptedParts, partTargetsFor } from "../../../engine/objectiveParts.js";
+import { withPartTargets, withValidatedParts, objectivePartsPrompt, unattemptedParts, partTargetsFor, partIdsOf, firstPassSlots } from "../../../engine/objectiveParts.js";
 import { objectiveOrderProfile as ladderOrderProfile } from "../../../engine/questionOrder.js";
 import {repairTransferPlan} from "../../../engine/repairTransfer.js";
 import { prepareLectureQuestionContext } from '../../../engine/lectureQuestionContext.js';
@@ -132,7 +132,8 @@ export function buildAdaptiveObjectivePlan(objectives, questionCount) {
     .sort((a, b) => (Number(b.objective._schoolEmphasis) || 0) - (Number(a.objective._schoolEmphasis) || 0) || a.index - b.index)
     .map(row => row.objective);
   if (openParts.length) {
-    const openCount = new Map(openParts.map(objective => [objective.id || objective.code, unattemptedParts(objective).length]));
+    // A comparison item can cover two open parts, so each objective gets one slot per two.
+    const openCount = new Map(openParts.map(objective => [objective.id || objective.code, firstPassSlots(unattemptedParts(objective).length)]));
     for (let pass = 0; remaining > 0; pass += 1) {
       const due = openParts.filter(objective => openCount.get(objective.id || objective.code) > pass);
       if (!due.length) break;
@@ -740,7 +741,7 @@ export function remainingObjectiveAllocation(plan = [], answered = [], limit = 5
     }
   }
   // Parts already written in this quiz are not targeted again while others are open.
-  const usedParts = new Set(answered.map(question => question.objectivePartId).filter(Boolean));
+  const usedParts = new Set(answered.flatMap(question => partIdsOf(question)));
   return plan.filter(objective => allocations.has(objective.id || objective.code))
     .map(objective => {
       const n = allocations.get(objective.id || objective.code);
@@ -1048,7 +1049,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
           crossObtained += 1;
         }
         seen.add(key);
-        if (partsInventory) question = { ...question, objectivePartId: validatedPartId(question, partsInventory) };
+        if (partsInventory) question = withValidatedParts(question, partsInventory);
         accepted.push(question);
         newlyAccepted.push(question);
         if (accepted.length >= requested) break;

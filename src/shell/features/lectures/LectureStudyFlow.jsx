@@ -18,7 +18,7 @@ import {StudyGuidePanel} from './StudyGuidePanel.jsx';
 import {useLectureStats} from '../../hooks/useLectureQuestionStats.js';
 import * as relationshipsStore from '../../../stores/sourceRelationships.js';
 import * as objectivePartsStore from '../../../stores/objectiveParts.js';
-import { withPartTargets, unattemptedParts, firstPassQuestionsRemaining } from '../../../engine/objectiveParts.js';
+import { withPartTargets, unattemptedParts, firstPassQuestionsRemaining, partIdsOf } from '../../../engine/objectiveParts.js';
 import { ensureObjectiveParts } from '../objectives/objectivePartsLoader.js';
 import {relationshipPages,relationshipCoverage} from '../../../engine/sourceRelationships.js';
 import {useLectureWorkspace} from "./useLectureWorkspace.js";
@@ -784,8 +784,9 @@ export function LectureStudyFlow({
         // yet answered (and not already picked), so every slot advances the pass.
         const openParts = unattemptedParts(objective);
         if (openParts.length) {
-          if (!openParts.some(part => part.id === question.objectivePartId) || reservedPartIds.has(question.objectivePartId)) return false;
-          reservedPartIds.add(question.objectivePartId);
+          const tests = partIdsOf(question).filter(id => openParts.some(part => part.id === id) && !reservedPartIds.has(id));
+          if (!tests.length) return false;
+          tests.forEach(id => reservedPartIds.add(id));
         }
         if (exceedsAnswerConcentration(question, [...seedQuestions, ...reservedForVariety], count)) return false;
         reserveCounts.set(id, used + 1);
@@ -1560,7 +1561,7 @@ export function LectureStudyFlow({
             {firstPassLeft.partsTotal > 0 && (
               <p className="text-xs text-text-2">
                 {firstPassLeft.questions > 0
-                  ? `○ First pass: ${firstPassLeft.partsTotal - firstPassLeft.parts}/${firstPassLeft.partsTotal} objective parts answered · ${firstPassLeft.questions} question${firstPassLeft.questions === 1 ? "" : "s"} left${firstPassLeft.questions > FIRST_PASS_QUIZ_MAX ? ` (${Math.ceil(firstPassLeft.questions / FIRST_PASS_QUIZ_MAX)} sittings)` : ""}`
+                  ? `○ First pass: ${firstPassLeft.partsTotal - firstPassLeft.parts}/${firstPassLeft.partsTotal} objective parts answered · ${firstPassLeft.maxQuestions > firstPassLeft.questions ? `${firstPassLeft.questions}–${firstPassLeft.maxQuestions}` : firstPassLeft.questions} question${firstPassLeft.maxQuestions === 1 ? "" : "s"} left (comparison questions cover 2 parts)${firstPassLeft.questions > FIRST_PASS_QUIZ_MAX ? ` (${Math.ceil(firstPassLeft.questions / FIRST_PASS_QUIZ_MAX)} sittings)` : ""}`
                   : `✓ First pass complete: all ${firstPassLeft.partsTotal} objective parts answered`}
               </p>
             )}

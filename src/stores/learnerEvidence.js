@@ -153,7 +153,7 @@ export function applyEvidence(model, rawEvent) {
   if (event.crossLecture) {
     const primary = new Set(event.objectiveIds || []);
     for (const id of [...new Set(event.secondaryObjectiveIds || [])].filter(id => !primary.has(id))) {
-      objectives = bumpObjective(objectives, id, { ...event, objectivePartId: null, objectiveFacetId: null, objectiveFacet: null });
+      objectives = bumpObjective(objectives, id, { ...event, objectivePartId: null, objectivePartIds: [], objectiveFacetId: null, objectiveFacet: null });
     }
   }
   const process = current.testTaking || fallback.testTaking;

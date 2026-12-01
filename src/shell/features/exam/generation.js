@@ -18,7 +18,7 @@ import { loadExamLectureEvidence } from "./lectureEvidence.js";
 import { objectiveOrderProfile } from "../../../engine/questionOrder.js";
 import { buildStyleProfile } from "../../../engine/styleProfile.js";
 import { relationshipPages } from "../../../engine/sourceRelationships.js";
-import { withPartTargets, validatedPartId } from "../../../engine/objectiveParts.js";
+import { withPartTargets, validatedPartIds } from "../../../engine/objectiveParts.js";
 import { read as readObjectiveParts } from "../../../stores/objectiveParts.js";
 import { crossLecturePartners, crossLectureCount, combinedLectureText, crossLectureFocusNotes, verifiedCrossLectureQuotes, validatedPartnerObjectiveId, CROSS_LECTURE_SHARE } from "./crossLecture.js";
 
@@ -265,7 +265,7 @@ export async function generateExamQuestions({ allocation, lecturesById, objectiv
         const stamped = { ...q, ...(crossTurn ? { crossLecture: { partnerLectureId: partner.id, partnerTitle: partner.title, ...(partnerObjectiveId ? { partnerObjectiveId } : {}) }, ...(partnerObjectiveId ? { secondaryObjectiveIds: [partnerObjectiveId] } : {}) } : {}), ...(subject ? { blueprintSlot: allocationId, blueprintSubject: subject, sourceBlockId } : {}), difficulty, questionId: crypto.randomUUID(), blockId, lectureId,
           taskType: studyMode === "repair" ? repairTaskForIndex(obtained) : (q.taskType || null),
           objectiveIds,
-          objectivePartId: partsInventory ? validatedPartId({ ...q, objectiveIds }, partsInventory) : (q.objectivePartId || null),
+          ...(() => { const ids = partsInventory ? validatedPartIds({ ...q, objectiveIds }, partsInventory) : (q.objectivePartIds || []); return { objectivePartId: partsInventory ? (ids[0] || null) : (q.objectivePartId || ids[0] || null), objectivePartIds: ids }; })(),
           fingerprint: questionFingerprint(q), schoolStyleScore: schoolStyleSimilarity(q, exemplars),
           source: exemplars.length ? "school-style generated" : "lecture generated" };
         // Reserve in this run before awaiting storage, preventing worker races.
