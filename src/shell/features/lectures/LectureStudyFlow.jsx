@@ -1612,7 +1612,7 @@ export function LectureStudyFlow({
             <span className="text-[12px] text-text-3">{images.length} figures attached</span>
           )}
           {!savedLectureQuizzes.length && recentLearningRecords.length > 0 && <details className="rounded-lg border border-border px-3 py-2 text-sm"><summary className="cursor-pointer font-semibold">Last quiz · what to repair</summary><div className="mt-2"><ObjectiveLearningReport objectives={lectureObjectives} evidence={learnerEvidence.data || {}} records={recentLearningRecords} busy={!!busy||checkpointPreparing} onRetest={({count,objectives,focusNotes})=>runQuiz(count,"medium",[],false,objectives,focusNotes)} /></div></details>}
-        </div> : <p className="text-sm text-text-3">◇ Quizzes unlock once this lecture&apos;s text is extracted.</p>)}
+        </div> : <p className="text-sm text-text-3">{stage === "loading" ? "○ Loading lecture…" : "◇ Quizzes unlock once this lecture\u2019s key facts are extracted (▸ Extract the signal)."}</p>)}
         {practiceMode === "weak" && <AnkiSearchButton userId={userId} objectives={ankiWeakObjectives} label={ankiWeakObjectives.weakOnly ? "weak objectives" : "objectives in this lecture"} />}
         {practiceMode === "weak" && (lectureWeakConcepts.length ? <div>
           <p className="text-xs text-text-3">Concepts you have missed. Four fresh correct answers in a row clears one.</p>
