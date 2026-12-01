@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildWeekCalendar, frozenDayQueue, lectureReviewNeed, planStudyLoad, weekStart, withStudiedSwaps } from "./weekCalendar.js";
+import { buildWeekCalendar, firstPassBudget, frozenDayQueue, lectureReviewNeed, planStudyLoad, weekStart, withStudiedSwaps } from "./weekCalendar.js";
 import { setStudyDayUser } from "../../../studyDay.js";
 
 const local = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
@@ -205,5 +205,17 @@ describe("withStudiedSwaps", () => {
 
   it("leaves the queue unchanged when nothing off-plan was studied", () => {
     expect(withStudiedSwaps(queue, [row("p1")]).queue).toEqual(queue);
+  });
+});
+
+describe("firstPassBudget", () => {
+  it("adds unanswered parts across lectures and spreads them over the days left", () => {
+    const rows = [
+      { firstPassLeft: { questions: 30, unmapped: false } },
+      { firstPassLeft: { questions: 5, unmapped: true } },
+      { firstPassLeft: { questions: 0, unmapped: false } },
+    ];
+    const budget = firstPassBudget(rows, new Date(2026, 11, 1), "2026-12-08");
+    expect(budget).toEqual({ questions: 35, lectures: 2, unmapped: 1, daysLeft: 7, perDay: 5 });
   });
 });

@@ -125,7 +125,12 @@ export function buildAdaptiveObjectivePlan(objectives, questionCount) {
   // First pass on multi-part objectives: one slot per part never answered,
   // spread round-robin so every objective advances. An objective with 6 open
   // parts otherwise got 1-2 slots per quiz and its first pass never finished.
-  const openParts = ordered.filter(objective => unattemptedParts(objective).length > 0);
+  // Objectives your school's questions test most often go first, so a quiz
+  // that cannot cover every open part spends its slots on the high-yield ones.
+  const openParts = ordered.filter(objective => unattemptedParts(objective).length > 0)
+    .map((objective, index) => ({ objective, index }))
+    .sort((a, b) => (Number(b.objective._schoolEmphasis) || 0) - (Number(a.objective._schoolEmphasis) || 0) || a.index - b.index)
+    .map(row => row.objective);
   if (openParts.length) {
     const openCount = new Map(openParts.map(objective => [objective.id || objective.code, unattemptedParts(objective).length]));
     for (let pass = 0; remaining > 0; pass += 1) {
@@ -807,7 +812,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
   }
   const requested = resolveQuestionCount(args.questionCount, Math.max((args.objectives || []).length, 1));
   const plannedEvidence = args.evidenceModel || readLearnerEvidence(args.userId);
-  const plannedObjectives = connectionAwareObjectives(objectivesWithConceptGaps(objectivesWithPracticeEvidence(args.objectives || [], plannedEvidence), args.atoms || [], plannedEvidence),args,plannedEvidence);
+  const plannedObjectives = withSchoolEmphasis(connectionAwareObjectives(objectivesWithConceptGaps(objectivesWithPracticeEvidence(args.objectives || [], plannedEvidence), args.atoms || [], plannedEvidence),args,plannedEvidence), args.exemplars || []);
   let allocationPlan = buildAdaptiveObjectivePlan(plannedObjectives, args.plannedCount || requested);
   // Kept for the source-gap report: what this run set out to cover.
   const initialPlan = allocationPlan;

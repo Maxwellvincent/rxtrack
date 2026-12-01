@@ -1226,3 +1226,12 @@ describe("first pass over objective parts", () => {
     expect(batch[0]._targetPartIds).toEqual(["a2", "a3"]);
   });
 });
+
+it("spends first-pass slots on objectives the school tests most when they cannot all fit", () => {
+  const part = (id) => ({ id, label: id, attempts: 0, covered: false });
+  const plan = buildAdaptiveObjectivePlan([
+    { id: "low", status: "untested", _parts: [part("l1"), part("l2")] },
+    { id: "high", status: "untested", _schoolEmphasis: 4, _parts: [part("h1"), part("h2")] },
+  ], 1);
+  expect(plan.map(row => row.id)).toEqual(["high"]);
+});

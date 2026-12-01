@@ -1130,7 +1130,7 @@ export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, o
         <div hidden={todayView !== "plan"} className="flex flex-col gap-3">
           {daily?.reviewsSuspended && <div className="today-note" role="status">Routine reviews paused: this block has ended. History and manual review remain available, along with comprehensive/CBSE practice.</div>}
           {logFeedback && <div className="today-feedback" role="status">{logFeedback}</div>}
-          <TodayPlan queue={todayQueue} bumped={todaySwaps.bumped} extra={todaySwaps.extra} cap={dailyLimit} unscheduled={todayCal?.unscheduled || []} doneIds={checkedForToday} onStudy={onStudy} onReview={onReview} onSkim={onSkim} busy={quizBusyLectureId} />
+          <TodayPlan queue={todayQueue} bumped={todaySwaps.bumped} extra={todaySwaps.extra} cap={dailyLimit} unscheduled={todayCal?.unscheduled || []} budget={todayCal?.firstPassBudget || null} doneIds={checkedForToday} onStudy={onStudy} onReview={onReview} onSkim={onSkim} busy={quizBusyLectureId} />
 
           <WorkAheadSection
         workAhead={workAhead}

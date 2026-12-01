@@ -7,7 +7,7 @@ const shortTitle = (row) => String(row.title || "").replace(/^(NB\s+)?(DLA\s+)?\
  * passes, then reviews as 10-question quizzes on weak objectives. Start /
  * Continue opens the first item not done yet; come back here for the next one.
  */
-export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unscheduled = [], doneIds, onStudy, onReview, onSkim, busy = null }) {
+export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unscheduled = [], budget = null, doneIds, onStudy, onReview, onSkim, busy = null }) {
   // A first pass finished earlier today counts as done even without a check.
   const isDone = (item) => queueItemDone(item, doneIds);
   const done = queue.filter(isDone).length;
@@ -45,6 +45,11 @@ export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unschedule
     {(bumped.length > 0 || extra.length > 0) && <p className="text-xs text-text-3">
       {bumped.length > 0 && <>↪ Carried over to the next plan to make room: {bumped.map(label).join(", ")}. </>}
       {extra.length > 0 && <>+ Also studied today (no planned slot left): {extra.map(label).join(", ")}.</>}
+    </p>}
+    {budget?.lectures > 0 && <p className="text-xs text-text-2">
+      ○ First pass: {budget.unmapped ? "at least " : ""}{budget.questions} question{budget.questions === 1 ? "" : "s"} left across {budget.lectures} lecture{budget.lectures === 1 ? "" : "s"}
+      {budget.perDay ? ` · about ${budget.perDay} a day for ${budget.daysLeft} day${budget.daysLeft === 1 ? "" : "s"} to finish before the exam` : ""}
+      {budget.unmapped ? ` · ${budget.unmapped} lecture${budget.unmapped === 1 ? " has" : "s have"} no part map yet (built on its first quiz), so the real number is higher` : ""}
     </p>}
     {unscheduled.length > 0 && <div className="rounded-lg border border-border p-3 text-sm">
       <p className="font-semibold">⚠ {unscheduled.length} first pass{unscheduled.length === 1 ? "" : "es"} won&apos;t fit before the exam</p>

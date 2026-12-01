@@ -47,6 +47,7 @@ import { objectivesForWeakConcept, weakConceptsForLectureView } from "./lectureW
  */
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../../ui/Button.jsx";
+import { AnkiSearchButton } from "../anki/AnkiSearchButton.jsx";
 import { callAIJSON } from "../../../aiClient.js";
 import { withDeadline } from "../../../asyncDeadline.js";
 import { questionPreparationDeps, questionPreparationStatus, questionPreparationBudget } from "../../../questionPreparation.js";
@@ -195,6 +196,16 @@ export function LectureStudyFlow({
     () => objectivePracticePlan(lectureObjectives, learnerEvidence.data),
     [lectureObjectives, learnerEvidence.data]
   );
+  // Anki cards to review alongside: objectives struggling here (or with a
+  // missed part, or linked to a weak concept); else the whole lecture.
+  const ankiWeakObjectives = useMemo(() => {
+    const weakIds = new Set([
+      ...objectivePractice.rows.filter(row => row.state === "struggling" || row.parts?.some(part => part.struggling)).map(row => row.id),
+      ...lectureWeakConcepts.flatMap(concept => objectivesForWeakConcept(concept, lectureObjectives)).map(objective => objective.id),
+    ]);
+    const weak = lectureObjectives.filter(objective => weakIds.has(objective.id));
+    return Object.assign(weak.length ? weak : [...lectureObjectives], { weakOnly: weak.length > 0 });
+  }, [objectivePractice, lectureWeakConcepts, lectureObjectives]);
   // First pass needs every part of a multi-part objective answered once; this
   // sizes a quiz to exactly what is left (engine/objectiveParts.js).
   const firstPassLeft = useMemo(() => {
@@ -1601,6 +1612,7 @@ export function LectureStudyFlow({
           )}
           {!savedLectureQuizzes.length && recentLearningRecords.length > 0 && <details className="rounded-lg border border-border px-3 py-2 text-sm"><summary className="cursor-pointer font-semibold">Last quiz · what to repair</summary><div className="mt-2"><ObjectiveLearningReport objectives={lectureObjectives} evidence={learnerEvidence.data || {}} records={recentLearningRecords} busy={!!busy||checkpointPreparing} onRetest={({count,objectives,focusNotes})=>runQuiz(count,"medium",[],false,objectives,focusNotes)} /></div></details>}
         </div> : <p className="text-sm text-text-3">◇ Quizzes unlock once this lecture&apos;s text is extracted.</p>)}
+        {practiceMode === "weak" && <AnkiSearchButton userId={userId} objectives={ankiWeakObjectives} label={ankiWeakObjectives.weakOnly ? "weak objectives" : "objectives in this lecture"} />}
         {practiceMode === "weak" && (lectureWeakConcepts.length ? <div>
           <p className="text-xs text-text-3">Concepts you have missed. Four fresh correct answers in a row clears one.</p>
           <ul className="mb-1 mt-1 divide-y divide-border">

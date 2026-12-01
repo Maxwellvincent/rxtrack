@@ -3,6 +3,7 @@ import { studyDayDate, studyDayKey } from "../../../studyDay.js";
 import { lectureCompletion } from "../../../engine/lectureCompletion.js";
 import { objectivePracticePlan, OBJECTIVE_MIN_ACCURACY } from "../../../engine/objectivePractice.js";
 import { lectureSourceGaps } from "../../../engine/objectiveSourceGaps.js";
+import { firstPassQuestionsRemaining } from "../../../engine/objectiveParts.js";
 
 /**
  * How much a lecture still needs review, from independent answers on its objectives.
@@ -134,7 +135,12 @@ export function buildWeekCalendar({ lecScores = [], completion = {}, blockId, no
     const objectives = objectivesFor(lec.id);
     const firstPass = lectureCompletion(objectives, evidence);
     const strength = lectureReviewNeed(objectives, evidence, firstPass);
+    const worked = new Set(objectivePracticePlan(objectives, evidence).rows.filter((plan) => plan.worked).map((plan) => plan.id));
+    const left = firstPass.complete ? { questions: 0, parts: 0, partsTotal: 0 } : firstPassQuestionsRemaining(objectives, (objective) => worked.has(objective.id));
     return {
+      // Questions still needed to finish this lecture's first pass (one per
+      // unanswered part); unmapped = no part map yet, so the count is a floor.
+      firstPassLeft: { ...left, unmapped: !firstPass.complete && !objectives.some((objective) => (objective._parts || []).length > 1) },
       id: lec.id,
       lec,
       title: lec.lectureTitle || lec.fileName || lec.filename || "Lecture",
@@ -168,7 +174,21 @@ export function buildWeekCalendar({ lecScores = [], completion = {}, blockId, no
       .sort((a, b) => (a.number ?? 999) - (b.number ?? 999) || a.title.localeCompare(b.title));
     return { key, date, isToday: key === todayKey, isPast: key < todayKey, isExam: key === examKey, isWeekend: i >= 5, given, catchUp, reviews, studied, load };
   });
-  return { start, days, rows, cap: plan.cap, behind: plan.behind, secure: plan.secure, skipped: plan.skipped.length, unscheduled: plan.unscheduled, label: `${days[0].date.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${days[6].date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}` };
+  return { start, days, rows, firstPassBudget: firstPassBudget(rows, studyNow, examKey), cap: plan.cap, behind: plan.behind, secure: plan.secure, skipped: plan.skipped.length, unscheduled: plan.unscheduled, label: `${days[0].date.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${days[6].date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}` };
+}
+
+/**
+ * Block-wide first-pass workload against the exam: questions left (one per
+ * unanswered objective part), lectures still in first pass, and questions per
+ * day needed to finish before the exam day. Lectures without a part map count
+ * one per unanswered objective, so the total is a floor until their first quiz.
+ */
+export function firstPassBudget(rows = [], today = new Date(), examKey = null) {
+  const open = rows.filter((row) => row.firstPassLeft?.questions > 0);
+  const questions = open.reduce((sum, row) => sum + row.firstPassLeft.questions, 0);
+  const unmapped = open.filter((row) => row.firstPassLeft.unmapped).length;
+  const daysLeft = examKey ? Math.max(0, Math.round((keyToDate(examKey) - keyToDate(dateKey(today))) / 86_400_000)) : null;
+  return { questions, lectures: open.length, unmapped, daysLeft, perDay: daysLeft ? Math.ceil(questions / daysLeft) : null };
 }
 
 /**
