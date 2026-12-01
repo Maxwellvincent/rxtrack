@@ -860,6 +860,9 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
     // parser error must not discard the remaining preparation budget.
     if (/invalid json|not valid or repairable json|malformed.*json/i.test(String(message))) return false;
     if (/claimed approvals.*unverifiable|claimed approvals could not be grounded/i.test(String(message))) return false;
+    // A reply that skipped an item (or came back empty) is a model response
+    // problem; the next round retries it. Only an unreachable provider stops.
+    if (/no review returned for question/i.test(String(message))) return false;
     return /provider\s+(?:unavailable|failure|error)|bridge|quota|rate limit|timed out|timeout|network|unavailable|not enough lecture|no quiz source|no quiz source material/i.test(String(message));
   };
 

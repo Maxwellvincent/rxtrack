@@ -58,3 +58,19 @@ it("re-files a question the reviewer assigns to another objective in the same qu
   const explicit = { ...review, objectiveAligned: false };
   expect(refileToReviewedObjective(explicit, drafted, strict).question.objectiveIds).toEqual(["diff"]);
 });
+
+it("accepts an objective clause quoted with an ellipsis gap, in order", () => {
+  const mood = { id: "mood", code: "SOM.MK.I.BPM2.4.NB.4.BEHS.0092", objective: "Apply the diagnostic specifiers for mood disorders, including melancholic features, psychotic features and rapid cycling" };
+  const neighbor = { code: "SOM.MK.I.BPM2.4.NB.4.BEHS.0093", objective: "Describe the epidemiology of bipolar disorders in adults" };
+  const strict = { objectives: [mood], requireReasoningAudit: true, requireDiscriminationAudit: true,
+    lectureText: `Learning Objectives\n${mood.code} ${mood.objective}\n${neighbor.code} ${neighbor.objective}` };
+  const drafted = { objectiveIds: ["mood"] };
+  const alignment = { objectiveId: "mood", objectiveClause: "Apply the diagnostic specifiers for mood disorders, including... psychotic features", testedRelationship: "Pick the specifier", bestSourceObjectiveCode: mood.code, whyAssignedOverNeighbor: "Specifier task" };
+  const review = { approved: true, objectiveAligned: true, objectiveAlignment: alignment };
+  expect(objectiveAlignmentIssue(review, drafted, strict)).toBeNull();
+  // The reviewer naming the assigned objective by its ID is the same choice.
+  expect(objectiveAlignmentIssue({ ...review, objectiveAlignment: { ...alignment, bestSourceObjectiveCode: "mood" } }, drafted, strict)).toBeNull();
+  // Fragments out of order, or one not in the objective, still fail.
+  expect(objectiveAlignmentIssue({ ...review, objectiveAlignment: { ...alignment, objectiveClause: "psychotic features ... Apply the diagnostic specifiers" } }, drafted, strict)).toBe("unverified_objective_alignment");
+  expect(objectiveAlignmentIssue({ ...review, objectiveAlignment: { ...alignment, objectiveClause: "Apply the diagnostic specifiers ... catatonic features" } }, drafted, strict)).toBe("unverified_objective_alignment");
+});

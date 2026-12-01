@@ -257,6 +257,14 @@ objective chart ("Parts x/y") apply the same rule; exam generation (`generation.
 lecture's inventory when it is missing, steers each lecture batch to untested parts and tags
 accepted questions.
 
+**Reviewer quote checks:** the deterministic audit checks that the reviewer's quoted stem clue
+(`clueQuotedFromStem` in `engine/questionDiscrimination.js`) and objective clause
+(`objectiveAlignmentIssue` in `engine/objectiveOwnership.js`) are verbatim. A quote elided with
+"..." passes only when every fragment (8+ characters) appears verbatim and in order. A reviewer
+naming the assigned objective by its app ID instead of its code counts as the same choice. A review
+reply that skips an item is retried in the next round rather than treated as a provider outage
+(`isProviderFailure` in `quizLaunch.js`).
+
 **Lecture-text gaps:** some uploads cannot support questions for every objective (content in
 slide images, missing pages). Each finished quiz preparation reports the objectives it targeted
 but ended with no question (`sourceGapOutcome` in `engine/objectiveSourceGaps.js`; provider

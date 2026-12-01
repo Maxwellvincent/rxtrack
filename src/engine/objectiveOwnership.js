@@ -1,4 +1,5 @@
 import { lectureSourceObjectives } from "./sourceObjectiveScope.js";
+import { clueQuotedFromStem } from "./questionDiscrimination.js";
 
 const normalize = value => String(value || "").toLowerCase().replace(/\s+/g, " ").trim();
 
@@ -37,7 +38,8 @@ export function objectiveAlignmentIssue(review, question, cfg = {}) {
     if(source.length>1 && expected && source.some(o=>String(o.code).toUpperCase()===expected)){
       const chosen=String(claim?.bestSourceObjectiveCode || "").replace(/\s/g,"").toUpperCase();
       if(!chosen || !String(claim?.whyAssignedOverNeighbor || "").trim())return "unverified_objective_alignment";
-      if(chosen!==expected)return "objective_mismatch";
+      // Naming the assigned objective by its app ID is the same choice as its code.
+      if(chosen!==expected && chosen!==codeKey(assigned?.id))return "objective_mismatch";
     }
   }
   if (!claim) return null; // Older reviewers retain their explicit aligned verdict.
@@ -49,7 +51,9 @@ export function objectiveAlignmentIssue(review, question, cfg = {}) {
   const target = normalize(objective?.objective || objective?.text);
   const clause = normalize(claim.objectiveClause);
   if (!objective || String(claim.objectiveId) !== String(ids[0]) || !target || clause.length < Math.min(16, target.length)
-    || !target.includes(clause) || !String(claim.testedRelationship || "").trim()) return "unverified_objective_alignment";
+    // Reviewers often elide the middle of a long objective with "..."; each
+    // fragment must still be verbatim and in order.
+    || !(target.includes(clause) || clueQuotedFromStem(claim.objectiveClause, target)) || !String(claim.testedRelationship || "").trim()) return "unverified_objective_alignment";
   return null;
 }
 

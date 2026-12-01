@@ -1,6 +1,19 @@
 // Reject an editorial non-explanation; this is not a medical correctness classifier.
 const sourceSilence = /(?:lecture|source|excerpt|evidence)\s+(?:(?:does|do)\s+not|doesn't|doesn’t)\s+(?:support|mention|describe|establish)|(?:not|isn't|isn’t)\s+(?:supported|mentioned|described|established)\s+(?:by|in)\s+(?:the\s+)?(?:lecture|source|excerpt)/i;
 const norm = value => String(value || '').toLowerCase().replace(/\s+/g, ' ').trim();
+/**
+ * True when the clue is an exact stem quote. Reviewers (Gemini especially)
+ * join two decisive fragments with "..." or "…"; that clue is accepted when
+ * every fragment is an exact stem quote of 8+ characters, in stem order.
+ */
+export function clueQuotedFromStem(clue, stem) {
+ const text = norm(stem);
+ const parts = norm(clue).split(/\s*(?:\.{3}|…)\s*/).map(part => part.replace(/^[\s"'“”‘’]+|[\s"'“”‘’]+$/g, '')).filter(Boolean);
+ if (!parts.length || parts.some(part => part.length < 8)) return false;
+ let from = 0;
+ for (const part of parts) { const at = text.indexOf(part, from); if (at < 0) return false; from = at + part.length; }
+ return true;
+}
 
 /** Validate review evidence placement, not medical truth or a keyword-based diagnosis. */
 export function verifiedDiscrimination(claim, question = {}) {
@@ -10,7 +23,7 @@ export function verifiedDiscrimination(claim, question = {}) {
  if(claim.alternativeText!=null&&norm(claim.alternativeText)!==norm(choices[alternative]))return null;
  const clue=String(claim.stemClue || '').trim();
  const rationale=String(claim.whyAlternativeFails || '').trim();
- if(!choices[alternative] || alternative===question.correct || clue.length<8 || !norm(question.stem).includes(norm(clue)) || rationale.length<12 || sourceSilence.test(rationale)) return null;
+ if(!choices[alternative] || alternative===question.correct || clue.length<8 || !clueQuotedFromStem(clue, question.stem) || rationale.length<12 || sourceSilence.test(rationale)) return null;
  return {closestAlternative:alternative,...(claim.alternativeText!=null?{alternativeText:String(claim.alternativeText)}:{}),stemClue:clue.slice(0,1200),whyAlternativeFails:rationale.slice(0,1200),keyUniquelySupported:true,alternativeAlsoCorrect:false};
 }
 export function discriminationIssue(review, question, cfg={}) {

@@ -35,3 +35,17 @@ describe("discriminationSetField", () => {
     expect(discriminationSetField({ choices, correct: "B", discriminationSet: ["A", "C", "D"] })).toEqual({});
   });
 });
+
+describe("stem clues joined with an ellipsis", () => {
+  const question = { stem: "She believes her internal organs are rotting as a punishment for a minor lie. She hears a voice telling her she is a worthless sinner. Which specifier applies?", choices: { C: "With mood-incongruent psychotic features", D: "With mood-congruent psychotic features" }, correct: "D" };
+  const claim = (stemClue) => ({ closestAlternative: "C", stemClue, whyAlternativeFails: "Guilt and punishment themes match a depressive mood, so they are congruent.", keyUniquelySupported: true, alternativeAlsoCorrect: false });
+  it("accepts exact stem fragments joined by an ellipsis, in stem order", () => {
+    expect(verifiedDiscrimination(claim("organs are rotting as a punishment... a voice telling her she is a worthless sinner"), question)).toBeTruthy();
+    expect(verifiedDiscrimination(claim("organs are rotting as a punishment … worthless sinner"), question)).toBeTruthy();
+  });
+  it("still rejects a fragment that is not in the stem, a too-short fragment, or fragments out of order", () => {
+    expect(verifiedDiscrimination(claim("organs are rotting as a punishment... she hears commands to harm others"), question)).toBeNull();
+    expect(verifiedDiscrimination(claim("organs are rotting as a punishment... lie"), question)).toBeNull();
+    expect(verifiedDiscrimination(claim("a voice telling her she is a worthless sinner... organs are rotting as a punishment"), question)).toBeNull();
+  });
+});

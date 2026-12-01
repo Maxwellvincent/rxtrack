@@ -748,6 +748,14 @@ describe("prepareObjectiveQuiz", () => {
     expect(result.questions).toHaveLength(0);
   });
 
+  it("treats a review reply missing an item as retryable, not a provider outage", async () => {
+    const q = { stem: "A patient's aqueduct is narrowed while cerebrospinal fluid production continues. Imaging demonstrates upstream pressure. Which ventricular change is expected?", choices: { A: "Upstream expansion", B: "Upstream collapse", C: "No change", D: "Isolated fourth ventricle expansion" }, correct: "A", objectiveIds: ["o1"] };
+    const callAIJSON = vi.fn(async (_system, prompt) => prompt.startsWith("Independently audit") ? { reviews: [] } : { questions: [q] });
+    await prepareObjectiveQuiz({ objectives: [{ id: "o1", objective: "Analyze CSF obstruction" }], atoms: [{ term: "Aqueduct", content: "Aqueduct obstruction prevents passage into the fourth ventricle." }], questionCount: 3, generationVersion: "v2" }, { callAIJSON, maxPrepareAttempts: 2 });
+    const drafts = callAIJSON.mock.calls.map(c => c[1]).filter(p => !p.startsWith("Independently audit") && !p.startsWith("Repair every"));
+    expect(drafts.length).toBeGreaterThanOrEqual(2);
+  });
+
   it("stops after three empty replacement rounds instead of grinding through every retry", async () => {
     const callAIJSON = vi.fn().mockResolvedValue({ questions: [] });
     const result = await prepareObjectiveQuiz(
