@@ -95,9 +95,12 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
   const cloudTiers = ["quality", "routine", "escalation"].filter(tier => advertisedCloudTiers.includes(tier));
   const remoteFallbacks = [...new Set(capability?.fallbackWriters || [])]
     .filter(provider => ["openrouter", "openai"].includes(provider));
+  // Gemini (fast, paid) is tried after Ollama Cloud and before Codex, which
+  // averages ~50 seconds a call and shares the development quota.
+  const geminiAvailable = capability?.geminiWriter === "gemini-api" || (capability?.fallbackWriters || []).includes("gemini-api");
   const localAvailable = capability?.localWriter === "ollama" || capability?.writer === "ollama";
   const codexAvailable = capability?.writer === "codex" || capability?.reviewer === "codex";
-  if ((!cloudAvailable && !localAvailable && !codexAvailable) || !["codex", "ollama-cloud", "ollama"].includes(capability?.reviewer)) {
+  if ((!cloudAvailable && !localAvailable && !codexAvailable && !geminiAvailable) || !["codex", "ollama-cloud", "ollama"].includes(capability?.reviewer)) {
     throw new Error("Lecture question provider route is unavailable. Check the bridge connection and available models, then reload RXTrack.");
   }
   const gate=preparationRequestGate;
@@ -126,7 +129,8 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
         bridgePurpose: "lecture-questions",
         ...(backend === "ollama-cloud" ? { bridgeModelTier: tier } : {}),
       };
-      const model = backend === "ollama-cloud" ? capability?.cloudTiers?.find(entry => entry.tier === tier)?.model : capability?.localModel;
+      const model = backend === "ollama-cloud" ? capability?.cloudTiers?.find(entry => entry.tier === tier)?.model
+        : backend === "gemini-api" ? capability?.geminiModel : capability?.localModel;
       options.onProviderEvent?.({ provider: backend, ...(backend !== "codex" && model ? { model } : {}) });
       return callAIJSON(...args);
     }, options.signal);
@@ -135,8 +139,29 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
       failure.questionRouteExhausted=true;
       return failure;
     };
+    let geminiTried = false;
+    const geminiCall = async () => {
+      geminiTried = true;
+      const paused = cloudLimitErrors.get("gemini-api");
+      if (paused && Date.now() < paused.retryAt) throw paused;
+      try {
+        const result = await call("gemini-api");
+        cloudLimitErrors.delete("gemini-api");
+        return result;
+      } catch (error) {
+        options.signal?.throwIfAborted();
+        if (capacityKind(error)) cloudLimitErrors.set("gemini-api", Object.assign(error instanceof Error ? error : new Error(String(error)), {
+          retryAt: Math.max(Number(error?.retryAt) || 0, Date.now() + RECHECK_MS),
+        }));
+        throw error;
+      }
+    };
     const fallbackCall = async () => {
       let lastError = null;
+      if (geminiAvailable && !geminiTried) {
+        try { return await geminiCall(); }
+        catch (error) { lastError = error; }
+      }
       for (const tier of cloudAvailable ? requestCloudTiers : []) {
         const paused = cloudLimitErrors.get(tier);
         if (paused && Date.now() < paused.retryAt) { lastError = paused; continue; }
@@ -202,6 +227,12 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
     // Exam preparation can explicitly isolate the user's Codex development
     // quota. With Ollama Cloud configured, stay on its named tiers and then
     // local Ollama instead of silently consuming Codex after a cloud failure.
+    if (geminiAvailable) {
+      try { return await geminiCall(); }
+      catch (error) {
+        if (!isRetryableQuestionProviderFailure(error) && !/gemini-api HTTP/i.test(String(error?.message || error))) throw error;
+      }
+    }
     if (cloudAvailable && !allowCodexFallback) return fallbackCall();
     if (!codexAvailable || Date.now() < limitDeadline()) return fallbackCall();
     try { return await call("codex"); }
@@ -247,6 +278,7 @@ export function questionPreparationStatus(progress) {
   const stages = [drafts ? `Writing ${drafts} batch${drafts === 1 ? "" : "es"}` : "", reviews ? `Checking ${reviews} batch${reviews === 1 ? "" : "es"}` : ""].filter(Boolean);
   const activity = stages.join(" · ") || "Preparing remaining questions";
   if (running.some(call => call.provider === "ollama")) return `Local Ollama · ${activity}`;
+  if (running.some(call => call.provider === "gemini-api")) return `Gemini · ${activity}`;
   if (running.some(call => call.provider === "ollama-cloud" && /^deepseek/i.test(call.model || ""))) return `DeepSeek · ${activity}`;
   if (running.some(call => call.provider === "ollama-cloud" && /^kimi/i.test(call.model || ""))) return `Kimi · ${activity}`;
   return activity;

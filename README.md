@@ -20,7 +20,7 @@ Deployed on Vercel (project `rxtrack`). Single user/owner; Google sign-in.
 |-------|------|
 | UI | React 19, Vite 7, Tailwind 4, lucide-react |
 | Backend | Firebase — Auth (Google), Firestore, Storage, Cloud Functions (Node 22) |
-| AI — question prep | llm-bridge on `127.0.0.1:4319`: Ollama Cloud **DeepSeek** first → Codex fallback (never for exam launches) → local Ollama last. Never falls through to paid APIs. See [Question generation](#question-generation). |
+| AI — question prep | llm-bridge on `127.0.0.1:4319`: Ollama Cloud **DeepSeek** first → **Gemini 3 Flash** (bridge `gemini-api`, ~5 s a call) → Codex (never for exam launches). Local Ollama is only used when the bridge advertises it (`LLM_BRIDGE_QUESTION_LOCAL_FALLBACK=on`; off by default because it takes ~2 minutes a call). See [Question generation](#question-generation). |
 | AI — other calls | llm-bridge first, then the `aiComplete` Cloud Function (Anthropic / Gemini, keys server-side) |
 | OCR | Gemini 3 Flash (via `geminiOcr` function) → native pdftotext → local Marker server → Datalab (via `datalabConvert`) → Mistral OCR |
 | Tests | Vitest + jsdom; `@firebase/rules-unit-testing` for rules |

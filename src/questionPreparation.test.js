@@ -267,3 +267,19 @@ it('does not require an integration tier when only the quality tier is configure
  await deps.callAIJSON('system','third-order',{},2000,undefined,undefined,{preferredQuestionTier:'escalation'});
  expect(call.mock.calls[0][6].bridgeModelTier).toBe('quality');
 });
+
+it("tries Gemini after Ollama Cloud and before Codex, and never falls back to local Ollama the bridge does not offer", async () => {
+  questionPreparationCapabilities.mockResolvedValue({ writer: "codex", reviewer: "codex", fallbackWriter: "ollama-cloud", geminiWriter: "gemini-api", geminiModel: "gemini-3-flash-preview", fallbackWriters: ["ollama-cloud", "gemini-api"], cloudTiers: [{ tier: "quality" }] });
+  const backends = [];
+  const callAIJSON = vi.fn(async (...args) => {
+    const backend = args[6]?.bridgeBackend;
+    backends.push(backend);
+    if (backend === "ollama-cloud") throw Object.assign(new Error("ollama-cloud HTTP 429"), { status: 429 });
+    return { questions: [{ stem: "ok" }] };
+  });
+  const deps = await questionPreparationDeps(callAIJSON);
+  const result = await deps.callAIJSON("system", "prompt", {}, 1000, null, 0, {});
+  expect(result.questions[0].stem).toBe("ok");
+  expect(backends).toEqual(["ollama-cloud", "gemini-api"]);
+  expect(deps.localFallbackAvailable).toBe(false);
+});
