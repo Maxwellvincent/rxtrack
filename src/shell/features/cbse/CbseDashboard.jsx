@@ -60,6 +60,7 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
   const [history, setHistory] = useState({ userId: null, sessions: [], error: null });
   const [refresh, setRefresh] = useState(0), [active, setActive] = useState(null), [reviewing, setReviewing] = useState(false);
   const [count, setCount] = useState(15), [mode, setMode] = useState("balanced"), [source, setSource] = useState("all"), [term, setTerm] = useState("all");
+  const examName = block.name || "CBSE Prep";
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [chart, setChart] = useState("concepts");
   const [importBlock, setImportBlock] = useState("");
   const [examStart, setExamStart] = useState(block.examDate || "2026-12-09"), [examEnd, setExamEnd] = useState(block.examWindowEnd || "2026-12-10");
@@ -101,7 +102,7 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
   const practiceCategory = async (entry, questions, row) => {
     setError(""); setBusy(true);
     try {
-      await startSession("practice", { title: `CBSE Prep · ${entry.concept}`, sourceFile: `CBSE Prep · report target · ${entry.concept}`, questions });
+      await startSession("practice", { title: `${examName} · ${entry.concept}`, sourceFile: `${examName} · report target · ${entry.concept}`, questions });
       // Lecture-study questions are marked presented so the next set gets fresh ones.
       for (const question of questions.filter(q => q.generatedStore)) generatedStore.recordPresentation(userId, question.lectureId, question.stem);
       // Restock this category in the background when generated supply runs low.
@@ -111,7 +112,7 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
   };
   const practiceBsce = async (label, questions) => {
     setError(""); setBusy(true);
-    try { await startSession("practice", { title: `BSCE · ${label}`, sourceFile: `CBSE Prep · BSCE map · ${label}`, questions }); }
+    try { await startSession("practice", { title: `${examName} · ${label}`, sourceFile: `${examName} · BSCE map · ${label}`, questions }); }
     catch (e) { setError(e.message); } finally { setBusy(false); }
   };
   const launch = async (format, preset = null) => {
@@ -122,8 +123,8 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
       const runLabel = CBSE_SOURCE_OPTIONS.find(option => option.id === runSource)?.label || "All banks";
       const selected = selectCbseQuestions(pool.questions, { ...progress, reports: progress.reports.filter(row => !improvedReportIds.has(row.id)) }, options);
       if (selected.error) throw new Error(selected.error);
-      await startSession(format, { title: preset ? "CBSE Prep · Today's set" : runSource === "all" ? "CBSE Prep" : `CBSE Prep · ${runLabel}`,
-        sourceFile: `CBSE Prep · ${runSource === "all" ? "mixed school questions" : runLabel}${runTerm === "all" ? "" : ` · ${runTerm}`}`, questions: selected.questions });
+      await startSession(format, { title: preset ? `${examName} · Today's set` : runSource === "all" ? examName : `${examName} · ${runLabel}`,
+        sourceFile: `${examName} · ${runSource === "all" ? "mixed school questions" : runLabel}${runTerm === "all" ? "" : ` · ${runTerm}`}`, questions: selected.questions });
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
   const saveDates = async () => {
@@ -134,16 +135,16 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
       await termsStore.writeAwait(userId, current.map(term => ({ ...term, blocks: (term.blocks || []).map(item => item.id === CBSE_BLOCK_ID ? { ...item, examDate: examStart, examWindowEnd: examEnd } : item) })));
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
-  if (active) return <div className="p-5"><ExamSessionRunner sessionId={active} userId={userId} blockId={CBSE_BLOCK_ID} blockName="CBSE Prep" lectures={lectures.data || []} objectivesById={objectiveMap} lectureLabelsByLectureId={labels} onNavigateToLecture={onReviewLecture} onExit={completed} onSubmitted={reviewing ? null : completed} callAI={callAI} /></div>;
+  if (active) return <div className="p-5"><ExamSessionRunner sessionId={active} userId={userId} blockId={CBSE_BLOCK_ID} blockName={examName} lectures={lectures.data || []} objectivesById={objectiveMap} lectureLabelsByLectureId={labels} onNavigateToLecture={onReviewLecture} onExit={completed} onSubmitted={reviewing ? null : completed} callAI={callAI} /></div>;
   const focus = progress.concepts.filter(row => row.accuracy < .7).slice(0, 5);
   const originalBlocks = (terms.data || []).flatMap(term => (term.blocks || []).filter(item => item.id !== CBSE_BLOCK_ID).map(item => ({ ...item, termName: term.name })));
   const reportRows = progress.reports.filter(row => row.tags?.includes("exam-report"));
   const due = new Date(`${block.examDate || examStart}T00:00:00`), days = Math.max(0, Math.ceil((due-new Date())/86400000));
   return <div className="mx-auto max-w-6xl space-y-6 p-5 sm:p-8">
-    <header><p className="text-sm font-semibold text-accent">All terms · comprehensive practice</p><h1 className="mt-1 text-3xl font-bold">CBSE Prep</h1><p className="mt-2 text-text-2">Practice → review → repair → retest · Exam window {block.examDate || examStart} – {block.examWindowEnd || examEnd} · {days} days to the earlier date</p></header>
+    <header><p className="text-sm font-semibold text-accent">All terms · comprehensive practice</p><h1 className="mt-1 text-3xl font-bold">{examName}</h1><p className="mt-2 text-text-2">Practice → review → repair → retest · Exam window {block.examDate || examStart} – {block.examWindowEnd || examEnd} · {days} days to the earlier date</p></header>
     {loading && <p role="status">Loading school sources and performance across your terms…</p>}
     {(error || loadError) && <div role="alert" className="rounded-lg border border-bad p-3">{error || loadError}<button className="ml-3 underline" onClick={() => setRefresh(value => value+1)}>Reload results</button></div>}
-    {!loading && !loadError && pool.questions.length > 0 && <section aria-label="Today's CBSE set" className="rounded-xl border-2 border-accent p-5">
+    {!loading && !loadError && pool.questions.length > 0 && <section aria-label="Today's set" className="rounded-xl border-2 border-accent p-5">
       <h2 className="text-lg font-semibold">Today&apos;s set</h2>
       <p className="mt-1 text-sm text-text-2">{Math.min(40, pool.questions.length)} questions across every term, weak areas and missed questions first, timed at 72 seconds each. One set a day until the exam{days ? ` (${days} left)` : ""}; review the misses before the next.</p>
       <button disabled={busy} className="mt-3 rounded-lg bg-accent px-5 py-3 font-semibold text-white disabled:opacity-40" onClick={() => launch("exam", { count: Math.min(40, pool.questions.length), mode: "weak-first", source: "all", term: "all" })}>Start today&apos;s set</button>
@@ -155,12 +156,12 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
       <label className="text-sm">Term<select aria-label="Term" value={term} onChange={e => setTerm(e.target.value)} className="mt-1 block rounded border border-border bg-bg p-2"><option value="all">All terms</option>{poolTerms.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
       <button disabled={loading || !!loadError || busy || !Number.isInteger(Number(count)) || Number(count)<1 || Number(count)>80} className="rounded-lg bg-accent px-5 py-3 font-semibold text-white disabled:opacity-40" onClick={() => launch("practice")}>Practice quiz</button>
       <button disabled={loading || !!loadError || busy || !Number.isInteger(Number(count)) || Number(count)<1 || Number(count)>80} className="rounded-lg border border-accent px-5 py-3 font-semibold disabled:opacity-40" onClick={() => launch("exam")}>Timed practice exam</button>
-    </div><p className="mt-3 text-sm text-text-2">{term === "all" ? pool.questions.length : sourceCounts.all} eligible original questions{source !== "all" ? ` · ${sourceCounts[source] || 0} ${sourceLabel}` : ""} · {pool.sources} uploaded banks · timed practice uses 72 seconds per question{onUploadBanks && <> · <button type="button" className="font-semibold text-accent underline" onClick={onUploadBanks}>Upload CBSE question banks</button></>}</p></section>
+    </div><p className="mt-3 text-sm text-text-2">{term === "all" ? pool.questions.length : sourceCounts.all} eligible original questions{source !== "all" ? ` · ${sourceCounts[source] || 0} ${sourceLabel}` : ""} · {pool.sources} uploaded banks · timed practice uses 72 seconds per question{onUploadBanks && <> · <button type="button" className="font-semibold text-accent underline" onClick={onUploadBanks}>Upload {examName} question banks</button></>}</p></section>
     {!loading && !loadError && <ReportTargets userId={userId} weakConcepts={weak.data || {}} pool={pool.questions} sessions={sessions} calibration={calibration.data || {}} itemHistory={progress.itemHistory} lectureTitles={labels} blockNames={blockNames} busy={busy} refreshKey={refresh} onPractice={practiceCategory} onReviewLecture={onReviewLecture} />}
     {!loading && !loadError && <BsceMap pool={pool.questions} itemHistory={progress.itemHistory} weakConcepts={weak.data || {}} sessions={sessions} calibration={calibration.data || {}} busy={busy} onPractice={practiceBsce} />}
     {!loading && <div className="grid gap-3 sm:grid-cols-4">{[["Questions answered", progress.answered], ["Practice accuracy", percent(progress.accuracy)], ["Objectives practiced", `${progress.objectives.filter(row => row.worked).length}/${progress.objectives.length}`], ["Report weaknesses", reportRows.length]].map(([label,value]) => <div key={label} className="rounded-xl border border-border p-4"><p className="text-sm text-text-2">{label}</p><strong className="mt-2 block text-2xl">{value}</strong></div>)}</div>}
     {!!sessions.filter(s => s.blockId === CBSE_BLOCK_ID && ["in_progress", "finalizing"].includes(s.status)).length && <section className="rounded-xl border border-border p-4"><h2 className="font-semibold">Continue practice</h2>{sessions.filter(s => s.blockId === CBSE_BLOCK_ID && ["in_progress", "finalizing"].includes(s.status)).map(s => <button key={s.sessionId} className="mr-3 mt-2 rounded border border-border p-2" onClick={() => { setReviewing(false); setActive(s.sessionId); }}>Resume {s.format === "exam" ? "timed exam" : "quiz"} · {s.questions?.length} questions</button>)}</section>}
-    <section className="rounded-xl border border-border p-5"><h2 className="text-lg font-semibold">What needs work</h2><p className="mt-1 text-sm text-text-2">Practice accuracy reflects your answered attempts; it is not a predicted CBSE score.</p><div className="my-4 flex gap-2">{[["concepts","Concepts"],["objectives","Objectives"],["reports","Report categories"]].map(([id,label]) => <button key={id} aria-pressed={chart === id} className={`rounded-full border px-4 py-2 ${chart === id ? "border-accent text-accent" : "border-border"}`} onClick={() => setChart(id)}>{label}</button>)}</div>
+    <section className="rounded-xl border border-border p-5"><h2 className="text-lg font-semibold">What needs work</h2><p className="mt-1 text-sm text-text-2">Practice accuracy reflects your answered attempts; it is not a predicted exam score.</p><div className="my-4 flex gap-2">{[["concepts","Concepts"],["objectives","Objectives"],["reports","Report categories"]].map(([id,label]) => <button key={id} aria-pressed={chart === id} className={`rounded-full border px-4 py-2 ${chart === id ? "border-accent text-accent" : "border-border"}`} onClick={() => setChart(id)}>{label}</button>)}</div>
       {loading ? <p role="status">Loading performance…</p> : chart === "objectives" ? <ObjectiveProgressChart rows={progress.objectives} /> : <ConceptBars key={chart} rows={chart === "reports" ? reportRows.filter(row => row.reportScore != null).map(row => ({ id: `${row.blockId}:${row.id}`, label: row.concept, source: "report", accuracy: row.reportScore/100, answered: row.reportSampleSize || row.totalAttempts || 0, correct: null, lectureId: row.linkedLecIds?.[0] })) : progress.concepts} onReview={onReviewLecture} />}
       <p className="mt-3 text-xs text-text-3">{progress.unlinked} answered attempts lack verified objective links. They count toward practice results but cannot establish objective mastery.</p>
     </section>

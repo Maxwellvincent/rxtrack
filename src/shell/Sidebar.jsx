@@ -4,6 +4,7 @@ import { useBlocks } from "./hooks/useBlocks.js";
 import { useObjectives } from "./hooks/useObjectives.js";
 import * as termsStore from "../stores/terms.js";
 import { DeleteBlockDialog } from "./DeleteBlockDialog.jsx";
+import { RenameBlockDialog } from "./RenameBlockDialog.jsx";
 import { StatusGlyph } from "../ui/Badge.jsx";
 import {
   readCollapsedTerms,
@@ -37,6 +38,7 @@ export function Sidebar({ activeBlockId, onSelectBlock, onOpenPalette, userId = 
   const [savingGroup, setSavingGroup] = useState(false);
   const [groupError, setGroupError] = useState("");
   const [deletingBlockId, setDeletingBlockId] = useState(null);
+  const [renamingBlockId, setRenamingBlockId] = useState(null);
 
   const byTerm = useMemo(() => {
     const m = new Map();
@@ -272,6 +274,10 @@ export function Sidebar({ activeBlockId, onSelectBlock, onOpenPalette, userId = 
         setChildNames(["NB 1", "NB 2", "NB 3"]);
         setGroupError("");
       }} className="border-t border-border px-5 py-2 text-left text-xs text-text-3 hover:bg-bg-elevated hover:text-text-1">＋ Set up sub-blocks</button>}
+      {userId && activeBlockId && blocks.some((b) => b.id === activeBlockId) && <button type="button" onClick={() => setRenamingBlockId(activeBlockId)}
+        className="border-t border-border px-5 py-2 text-left text-xs text-text-3 hover:bg-bg-elevated hover:text-text-1">✎ Rename this block…</button>}
+      {renamingBlockId && <RenameBlockDialog userId={userId} blockId={renamingBlockId} currentName={blocks.find((b) => b.id === renamingBlockId)?.name || ""}
+        onClose={() => setRenamingBlockId(null)} onRenamed={() => setRenamingBlockId(null)} />}
       {userId && activeBlockId && blocks.some((b) => b.id === activeBlockId) && <button type="button" onClick={() => setDeletingBlockId(activeBlockId)}
         className="border-t border-border px-5 py-2 text-left text-xs text-text-3 hover:bg-bg-elevated hover:text-bad">✕ Delete this block…</button>}
       {deletingBlockId && <DeleteBlockDialog userId={userId} blockId={deletingBlockId} onClose={() => setDeletingBlockId(null)}

@@ -321,6 +321,12 @@ another block and skip it unless the learner explicitly includes it. The legacy 
 lectures from the local shadow copy; the cloud is authoritative for them, which is what let deleted
 blocks and objectives come back.
 
+**Rename a block** (sidebar → "✎ Rename this block…", `RenameBlockDialog.jsx` +
+`logic/renameBlock.js`): changes only the block's name in `rxt-terms`; its id, lectures, banks,
+reports and practice history stay attached. The comprehensive-prep page (block id `cbse-prep`)
+shows its block name as the heading, in session titles and on its bank-upload link, so renaming
+it (e.g. to "BSCE Prep") renames the page.
+
 **Delete a block** (sidebar → "✕ Delete this block…", `DeleteBlockDialog.jsx` +
 `shell/logic/deleteBlock.js`): shows how many lectures and objectives go (and how many objectives
 have practice on record), downloads a JSON backup (lectures with their text, facts and images, plus

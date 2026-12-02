@@ -39,7 +39,7 @@ it("offers an upload for CBSE-owned banks and practices them alongside school ba
   const host=document.createElement("div");document.body.append(host);root=createRoot(host);
   await act(async()=>root.render(<CbseDashboard userId="test" block={{examDate:"2026-12-09"}} onReviewLecture={()=>{}} onManageSources={()=>{}} onUploadBanks={onUploadBanks} />));
   expect(host.textContent).toContain("3 eligible original questions");
-  act(()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Upload CBSE question banks').click());
+  act(()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Upload CBSE Prep question banks').click());
   expect(onUploadBanks).toHaveBeenCalled();
 });
 it("practices only IMCQ questions across terms when that source is chosen", async () => {
