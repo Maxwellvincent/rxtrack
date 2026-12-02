@@ -1,3 +1,4 @@
+import { isCloudServedKey } from "./capped.js";
 import { describe, expect, it } from "vitest";
 import { applyLocalCap, capArray, capMapEntries, LOCAL_CAPS } from "./capped.js";
 
@@ -56,5 +57,16 @@ describe("applyLocalCap", () => {
   it("passes anything else through untouched", () => {
     const objectives = { b1: { extracted: [1, 2, 3] } };
     expect(applyLocalCap("rxt-block-objectives", objectives)).toBe(objectives);
+  });
+});
+
+describe("isCloudServedKey", () => {
+  it("names the per-file and per-block caches that signed-in reads take from Firestore", () => {
+    expect(isCloudServedKey("rxt-question-bank-analysis-v1:DM Madcow")).toBe(true);
+    expect(isCloudServedKey("rxt-question-bank-v2:Quiz 2")).toBe(true);
+    expect(isCloudServedKey("rxt-question-bank-index-v2")).toBe(true);
+    expect(isCloudServedKey("rxt-atom-index-block1")).toBe(true);
+    expect(isCloudServedKey("rxt-learning-profile")).toBe(false);
+    expect(isCloudServedKey("rxt-gen-questions")).toBe(false);
   });
 });

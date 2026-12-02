@@ -19,9 +19,9 @@ import { ref as storageRef, uploadBytes, getDownloadURL, deleteObject } from "fi
 import { encodeDocId, decodeDocId } from "./idCodec";
 import {writeJson} from "./stores/base.js";
 import { storeForKey } from "./stores/index.js";
-import { applyLocalCap, SKIP_ON_PULL } from "./stores/capped.js";
+import { applyLocalCap, isCloudServedKey, SKIP_ON_PULL } from "./stores/capped.js";
 import { sessionBytes, MAX_EXAM_SESSION_BYTES } from "./examSessions.js";
-import { stripLectureBodyForLocalCache } from "./shell/logic/lectureMetaCache.js";
+import { lectureMetaForCloud, stripLectureBodyForLocalCache } from "./shell/logic/lectureMetaCache.js";
 import { hasLectureMetadata } from "./shell/logic/lectureCloudRecord.js";
 import { stripUndefined } from "./stores/cloudBase.js";
 
@@ -229,7 +229,7 @@ export async function saveLectureToCloud(userId, lecture) {
   // nothing reaches the cloud. Chunks are the canonical body when present.
   if ((!chunks || !chunks.length) && fullText) rest.fullText = fullText;
   // Firestore rejects undefined outright, and one bad field kills the write.
-  const meta = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+  const meta = Object.fromEntries(Object.entries(lectureMetaForCloud(rest)).filter(([, v]) => v !== undefined));
   const payload = {
     data: meta,
     blockId: lecture.blockId ?? null,
@@ -564,7 +564,7 @@ export async function pushAllLocalDataToCloud(userId) {
     // Firestore rejects `undefined` outright — one lecture carrying an undefined
     // field (termId, in practice) aborts the whole batch and silently kills the
     // push. Drop them; an absent field reads back the same as an undefined one.
-    const meta = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+    const meta = Object.fromEntries(Object.entries(lectureMetaForCloud(rest)).filter(([, v]) => v !== undefined));
     const payload = { data: meta, blockId: l.blockId ?? null, termId: l.termId ?? null };
     // Only write chunks when we actually hold them. Omitting the field lets
     // Firestore's merge PRESERVE the existing cloud chunks — so lectures we
@@ -757,6 +757,14 @@ export async function pullUserKvFromCloud(userId) {
       const val = d.data()?.data;
       if (val == null) return;
       const key = decodeDocId(d.id);
+      if (isCloudServedKey(key)) {
+        // Signed-in reads of these keys come from Firestore only; a local copy
+        // is an older cloud snapshot that no reader uses.
+        if (snap.metadata?.fromCache === false) {
+          try { localStorage.removeItem(key); localStorage.removeItem(`rxt:${userId}:${key}`); } catch { /* best effort */ }
+        }
+        return;
+      }
       if (SKIP_ON_PULL.has(key)) {
         // Only redundant, byte-identical cloud copies can be reclaimed.
         if (snap.metadata?.fromCache === false && snap.metadata?.hasPendingWrites === false) {

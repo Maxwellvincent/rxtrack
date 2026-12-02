@@ -1,3 +1,4 @@
+import { teachingMapForMatching } from "./lectureMetaCache.js";
 import { rankLectureContent } from "./lectureContentMatch.js";
 import { alignSchoolQuestions } from "../../engine/schoolAlignment.js";
 import { normalizeQuestionOrder } from "../../engine/questionOrder.js";
@@ -55,7 +56,7 @@ function lectureSupport(question, lectures = [], linkedObjectives = []) {
   );
   const contentRanks = new Map(rankLectureContent(question, lectures).map(row => [row.lecture.id, row]));
   return lectures.map((lecture) => {
-    const map = lecture?.teachingMap || {};
+    const map = teachingMapForMatching(lecture);
     const atoms = Array.isArray(lecture?.atoms) ? lecture.atoms : [];
     const sourceChunks = Array.isArray(lecture?.chunks) ? lecture.chunks.flatMap((chunk) => [chunk?.markdown, chunk?.content, chunk?.text]) : [];
     const body = [lecture.lectureTitle, map.summary, map.clinicalHook, ...sourceChunks, ...(map.sections || []).flatMap((section) => [section.title, section.clinicalRelevance]), ...atoms.flatMap((atom) => [atom.term, atom.content, ...(atom.buzzwords || []), ...(atom.clinicalCues || [])])].join(" ");
@@ -159,7 +160,7 @@ export function buildQuestionBankAnalysis({ questions = [], objectives = [], lec
 export function buildQuestionBankCritiquePrompt(analysis, questions, objectives = [], lectures = []) {
   const source = (questions || []).slice(0, 60).map((question, index) => `Source context: ${[question.sourceFile, question.sourceTitle, question.sourceSection, question.sourceSectionTitle].filter(Boolean).join(" / ")}\n${index + 1}. [${question.id || `q${index + 1}`}] ${question.stem}\nChoices: ${Object.entries(question.choices || {}).map(([key, value]) => `${key}: ${typeof value === "object" ? JSON.stringify(value) : value}`).join(" | ")}\nKey: ${question.correct || "missing"}\nSource explanation: ${question.explanation || "missing"}`).join("\n\n");
   const curriculum = (objectives || []).slice(0, 80).map((objective) => `[${objective.id || objective.code || "objective"}] ${textOfObjective(objective)}`).join("\n");
-  const lectureText = (lectures || []).slice(0, 30).map((lecture) => `${lecture.id}: ${lecture.lectureTitle}\n${lecture.teachingMap?.summary || ""}\nClinical hook: ${lecture.teachingMap?.clinicalHook || ""}`).join("\n\n");
+  const lectureText = (lectures || []).slice(0, 30).map((lecture) => `${lecture.id}: ${lecture.lectureTitle}\n${teachingMapForMatching(lecture).summary || ""}\nClinical hook: ${teachingMapForMatching(lecture).clinicalHook || ""}`).join("\n\n");
   return `Review uploaded school or homework questions against the supplied curriculum. Never change the source answer key. Mark correctness as source-key-present-not-medically-audited unless the lecture evidence supports a concern, then use needs-review. Separate direct lecture support from candidate word overlap. Use homework section/subheading, source week and lecture sequence with clinical findings to select the primary teaching lecture when topics overlap; prefer the specific lecture teaching the relationship over a general lecture merely listing the keyed structure. Context alone is not objective evidence. Identify what each item is testing, its clinical cues/buzzwords, the matching objective and lecture, and one actionable critique. Do not import outside facts as if taught.
 
 Measure the ACTUAL shortest reasoning route to the source key, ignoring stem length and labels. first-order recognizes one supplied fact. second-order interprets a clue and applies one taught relationship. third-order integrates at least two dependent taught relationships to reach a downstream result. Return orderLevel only when the source item and supplied lecture/objective evidence establish the route. Return reasoningSteps as the shortest dependent chain and reasoningBasis as the exact decisive clue or source-supported relationship. If depth cannot be established, use null and an empty steps array; never guess from words such as patient, mechanism, or most likely.

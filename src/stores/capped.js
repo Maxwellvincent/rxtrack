@@ -104,3 +104,20 @@ export const SKIP_ON_PULL = new Set([
   "rxt-lecture-quiz-sessions", "rxt-lecture-qstats", "rxt-learner-evidence-v1",
   "rxt-question-ratings-v1", "rxt-question-style-profile-v1",
 ]);
+
+/**
+ * Per-file and per-block caches whose stores read Firestore whenever a user is
+ * signed in (stores/questionBanks.js, questionBankAnalysis.js, atomTermIndex.js).
+ * A local copy is never read back, so the sign-in pull does not restore them and
+ * drops copies an older pull left behind.
+ */
+const CLOUD_SERVED_PREFIXES = [
+  "rxt-question-bank-v2:",
+  "rxt-question-bank-index-v2",
+  "rxt-question-bank-analysis-v1:",
+  "rxt-atom-index-",
+];
+
+export function isCloudServedKey(key) {
+  return typeof key === "string" && CLOUD_SERVED_PREFIXES.some((prefix) => key === prefix || key.startsWith(prefix));
+}

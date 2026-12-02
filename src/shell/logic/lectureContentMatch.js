@@ -1,3 +1,4 @@
+import { teachingMapForMatching } from "./lectureMetaCache.js";
 import {supplementaryObjective} from './objectives.js';
 import { curriculumSourceContext } from "../../engine/curriculumMappingContext.js";
 import { cleanLectureTitle } from "../../lectureTitle.js";
@@ -23,7 +24,7 @@ export function rankLectureContent(question, lectures = [], blockId) {
   const documents = lectures.filter(l => (!blockId || !l.blockId || l.blockId === blockId) && !supplementaryObjective(l)).map(lecture => {
     const cached = documentCache.get(lecture);
     if (cached) return cached;
-    const map = lecture.teachingMap || {};
+    const map = teachingMapForMatching(lecture);
     const body = [map.summary, map.clinicalHook, ...(lecture.chunks || []).flatMap(c => [c.markdown, c.content, c.text]), lecture.extractedText, lecture.fullText, lecture.content, ...(lecture.atoms || []).flatMap(a => [a.term, a.content])].join(' ');
     const document = { lecture, title: new Set(terms([titleOf(lecture), lecture.fileName, lecture.filename, ...(lecture.sourceFiles || []).map(file => cleanLectureTitle(file.filename))].filter(Boolean).join(" "))), body: new Set(terms(body)) };
     documentCache.set(lecture, document);

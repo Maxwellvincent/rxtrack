@@ -116,7 +116,14 @@ Per user, under `users/{uid}/`:
 - exam sessions, generated questions, learner evidence, MCQ bank, images —
   sharded docs owned by their `src/stores/*` module
 
-`rxt-lec-meta` (lecture metadata cache) still lives in localStorage. Rules:
+`rxt-lec-meta` (lecture metadata cache) still lives in localStorage, metadata only
+(`stripLectureBodyForLocalCache` in `shell/logic/lectureMetaCache.js`): slide text and NotebookLM
+notes stay on the Firestore lecture document, and the teaching map is cached as
+`teachingMapIndex` (summary, clinical hook, section titles and relevance, which is all lecture
+matching reads via `teachingMapForMatching`). Lecture pushes drop `teachingMapIndex`
+(`lectureMetaForCloud`) because a merge would replace the cloud map's `sections` array. The sign-in
+`kv` pull does not restore cloud-served caches (`isCloudServedKey` in `stores/capped.js`: question
+bank shards, bank analyses, atom indexes) and removes copies an older pull left behind. Rules:
 `firestore.rules`, `storage.rules` (owner-only folders: `lecture-images/`, `question-images/`,
 `exam-sources/`, `lecture-sources/`, and the upload-only PDF inbox `users/{uid}/ocr-inbox/` the OCR
 functions read and delete); indexes: `firestore.indexes.json`. Storage
