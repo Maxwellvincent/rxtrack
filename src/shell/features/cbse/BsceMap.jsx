@@ -7,6 +7,18 @@ const pct = value => value == null ? "—" : `${Math.round(value * 100)}%`;
 const STATUS_ORDER = ["weak", "mixed", "untested", "strong", "no-questions"];
 const STATUS_CLASS = { weak: "border-bad text-bad", strong: "border-accent text-accent", mixed: "border-border text-text-1", untested: "border-border text-text-2", "no-questions": "border-border text-text-3" };
 
+/** Distinct report categories, lowest score first, at most three. */
+export function reportSummary(entries = []) {
+  const byConcept = new Map();
+  for (const entry of entries) {
+    const key = String(entry.concept || "").replace(/^\d+\s+/, "").trim();
+    const prior = byConcept.get(key);
+    if (!prior || (entry.reportScore != null && (prior.reportScore == null || entry.reportScore < prior.reportScore))) byConcept.set(key, { ...entry, concept: key });
+  }
+  return [...byConcept.values()].sort((a, b) => (a.reportScore ?? 101) - (b.reportScore ?? 101)).slice(0, 3)
+    .map(entry => `${entry.concept}${entry.reportScore != null ? ` ${Math.round(entry.reportScore)}%` : ""}`).join("; ");
+}
+
 /** "✕ Weak" — symbol and word, never color alone. */
 export function StatusChip({ status }) {
   const { symbol, label } = STATUS_LABELS[status];
@@ -61,7 +73,7 @@ export function BsceMap({ pool = [], itemHistory = new Map(), weakConcepts = {},
         const target = system.rows.filter(row => row.status !== "strong");
         return <li key={system.id} className="rounded-lg border border-border">
           <button type="button" aria-expanded={expanded} className="w-full p-3 text-left" onClick={() => setOpen(expanded ? null : system.id)}>
-            <span className="flex flex-wrap items-center justify-between gap-2"><strong>{system.label}</strong><span className="text-sm text-text-2">{system.topics} topics · {system.answered ? `${pct(system.accuracy)} on ${system.answered} answered` : "no answers yet"}{system.reports.length ? ` · report: ${system.reports.map(entry => `${entry.concept} ${entry.reportScore != null ? `${Math.round(entry.reportScore)}%` : ""}`).join("; ")}` : ""}</span></span>
+            <span className="flex flex-wrap items-center justify-between gap-2"><strong>{system.label}</strong><span className="text-sm text-text-2">{system.topics} topics · {system.answered ? `${pct(system.accuracy)} on ${system.answered} answered` : "no answers yet"}{system.reports.length ? ` · report: ${reportSummary(system.reports)}` : ""}</span></span>
             <span className="mt-2 block"><StatusBar counts={system.counts} total={system.topics} /></span>
             <span className="mt-1 block"><StatusCounts counts={system.counts} /></span>
           </button>

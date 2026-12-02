@@ -47,6 +47,7 @@ describe("systemForCategory", () => {
     expect(systemForCategory("Nervous System & Special Senses")).toBe("neu");
     expect(systemForCategory("Renal/Urinary System")).toBe("ren");
     expect(systemForCategory("Communication skills")).toBe(null);
+    expect(systemForCategory("Early detection")).toBe(null);
   });
 });
 
@@ -77,6 +78,12 @@ describe("buildBsceMap", () => {
     const map = buildBsceMap({ pool, itemHistory: history, topics });
     expect(map.systems[0].id).toBe("cvs");
     expect(map.systems[0].disciplines.map(row => row.discipline)).toEqual(["Pathology", "Embryology"]);
+  });
+
+  it("does not flag a topic from one shared generic report keyword", () => {
+    const shock = { n: 4, topic: "Hypovolemic shock", system: "cvs", discipline: "Physiology", keywords: ["hypovolemic shock", "hemorrhage", "baroreceptor"] };
+    const weakConcepts = { nb3: [{ id: "r3", concept: "Cerebrovascular disease", tags: ["exam-report"], reportScore: 50, reportTarget: { version: 1, broad: false, keywords: ["stroke", "hemorrhage", "aneurysm"], lectureIds: [], objectiveIds: [] } }] };
+    expect(buildBsceMap({ topics: [shock], weakConcepts }).topics[0].status).toBe("no-questions");
   });
 
   it("flags topics and systems from unimproved report categories", () => {

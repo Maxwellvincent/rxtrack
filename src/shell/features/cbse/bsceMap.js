@@ -64,8 +64,10 @@ export const STATUS_LABELS = {
 function reportHitsFor(topic, reports) {
   return reports.filter(report => {
     if (report.broad) return false;
-    const keywords = report.entry.reportTarget?.keywords || [];
-    if (keywords.some(keyword => topic.keywords.map(keywordNorm).includes(keywordNorm(keyword)))) return true;
+    const topicKeywords = new Set(topic.keywords.map(keywordNorm));
+    const shared = (report.entry.reportTarget?.keywords || []).map(keywordNorm).filter(keyword => topicKeywords.has(keyword));
+    // Same rule as questions: two shared keywords, or one specific one.
+    if (shared.length >= 2 || shared.some(keyword => !GENERIC.has(keyword) && (keyword.includes(" ") || keyword.length >= 9))) return true;
     return textMatchesTopic(report.entry.concept, topic);
   });
 }
@@ -73,7 +75,7 @@ function reportHitsFor(topic, reports) {
 /** Which system a broad report category ("Cardiovascular System") names. */
 export function systemForCategory(category) {
   const text = norm(category);
-  const found = Object.entries(BSCE_SYSTEM_ALIASES).find(([, aliases]) => aliases.some(alias => text.includes(` ${alias} `) || text.includes(` ${alias}`)));
+  const found = Object.entries(BSCE_SYSTEM_ALIASES).find(([, aliases]) => aliases.some(alias => text.includes(` ${alias} `)));
   return found?.[0] || null;
 }
 

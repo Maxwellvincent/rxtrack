@@ -2,7 +2,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { BsceMap } from "./BsceMap.jsx";
+import { BsceMap, reportSummary } from "./BsceMap.jsx";
 import { cbseQuestionKey } from "./cbsePrep.js";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -27,4 +27,9 @@ it("shows systems with symbol-labelled statuses and launches a system's missed q
   expect(host.textContent).toContain("Mitral stenosis: diastolic murmur");
   await act(async () => [...host.querySelectorAll("button")].find(button => button.textContent.startsWith("Practice Cardiovascular")).click());
   expect(onPractice).toHaveBeenCalledWith("Cardiovascular", expect.arrayContaining([expect.objectContaining({ questionId: "a" })]));
+});
+
+it("summarizes repeated report categories once, lowest score first", () => {
+  expect(reportSummary([{ concept: "Male Reproductive System", reportScore: 40 }, { concept: "14 Male Reproductive System" }, { concept: "Organ structure", reportScore: 20 }]))
+    .toBe("Organ structure 20%; Male Reproductive System 40%");
 });
