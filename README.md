@@ -5,7 +5,7 @@
 > updates this file in the same commit as the code. If it disagrees with the
 > tree, this file is the bug.
 >
-> Last verified against the tree: 2026-12-01
+> Last verified against the tree: 2026-12-02
 
 RXTrack is a personal medical-school study app: lectures and their learning
 objectives go in, and the app drives the study loop around them — pre-reads,
@@ -100,6 +100,19 @@ practiced category after each launch) with the objective-first lecture pipeline,
 the category's objectives on its first two lectures, and saves them to the store. A category is ✓ improved after 10+ answers on its
 material at ≥ 80% over 2+ days since the report; improved categories stop steering "weak"
 CBSE sets. Reports imported before mapping get a "Map report categories" button.
+
+**BSCE blueprint map** (CBSE Prep, `BsceMap.jsx`, `bsceMap.js`): the 180 topics of the
+"BSCE Review: 180 High Yield Topics" BlueSlides deck live in `bsceBlueprint.js`, each filed under
+one of 11 USMLE systems and a discipline (Anatomy, Physiology, Biochemistry, …) with match keywords.
+A school question (homework, IMCQ, ESoft) belongs to a topic when its stem or keyed answer names one
+specific multi-word keyword, one specific 9+-letter keyword, or any two keywords (`GENERIC` words such as
+"hemorrhage" or "preload" never count alone). Each topic is ✕ weak (under 70% on 2+ answered, or covered by
+a score-report category that is not yet improved), ✓ strong (80%+ on 3+), ~ mixed, ? not practiced, or
+○ no school questions; statuses always show a symbol and word, never color alone. Systems sort by
+weak topics, then mixed and untested ones, then broad report categories naming the system
+("Cardiovascular System"); each expands to disciplines and topics, with **Practice** for a topic or a
+whole system (up to 20 questions, missed first, then unseen). On 2026-12-02 data, 280 of 1,991
+school questions mapped to 87 of the 180 topics.
 
 Other feature dir: `features/cbse` (CBSE prep dashboard). Deep Learn and Patient Recognition
 were removed on 2026-11-24 (unused since July; their Firestore data was left in place). Admin screens (`QuestionDiagnosticsAdmin`, `SourceUseAdmin`,

@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { BSCE_SYSTEMS, BSCE_TOPICS, BSCE_DISCIPLINES } from "./bsceBlueprint.js";
+import { buildBsceMap, bsceQuestionsFor, systemForCategory, textMatchesTopic, topicStatus } from "./bsceMap.js";
+
+const q = (id, stem, sourceFile = "NB 2 ESoft Quiz 1.pdf") => ({ questionId: id, stem, choices: { A: "x", B: "y" }, correct: "A", sourceFile, sourceKind: "school" });
+
+describe("BSCE blueprint", () => {
+  it("has 180 numbered topics filed under known systems and disciplines", () => {
+    expect(BSCE_TOPICS).toHaveLength(180);
+    expect(BSCE_TOPICS.map(topic => topic.n)).toEqual(Array.from({ length: 180 }, (_, i) => i + 1));
+    const systems = new Set(BSCE_SYSTEMS.map(system => system.id));
+    for (const topic of BSCE_TOPICS) {
+      expect(systems.has(topic.system)).toBe(true);
+      expect(BSCE_DISCIPLINES).toContain(topic.discipline);
+      expect(topic.keywords.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("textMatchesTopic", () => {
+  const topic = { keywords: ["hypospadias", "epispadias", "urethral folds"] };
+  it("matches a long distinctive keyword or a multi-word keyword alone", () => {
+    expect(textMatchesTopic("A newborn has hypospadias.", topic)).toBe(true);
+    expect(textMatchesTopic("Failure of the urethral folds to fuse", topic)).toBe(true);
+  });
+  it("needs two short keywords", () => {
+    const vagus = { keywords: ["vagus", "hilum", "phrenic"] };
+    expect(textMatchesTopic("The vagus nerve", vagus)).toBe(false);
+    expect(textMatchesTopic("Posterior to the hilum runs the vagus", vagus)).toBe(true);
+  });
+});
+
+describe("topicStatus", () => {
+  it("labels weak, strong, mixed, untested", () => {
+    expect(topicStatus({ answered: 3, accuracy: 0.33, questions: 3 })).toBe("weak");
+    expect(topicStatus({ answered: 4, accuracy: 1, questions: 4 })).toBe("strong");
+    expect(topicStatus({ answered: 1, accuracy: 1, questions: 2 })).toBe("mixed");
+    expect(topicStatus({ answered: 0, questions: 2 })).toBe("untested");
+    expect(topicStatus({ answered: 0, questions: 0 })).toBe("no-questions");
+    expect(topicStatus({ answered: 0, questions: 0, reportWeak: true })).toBe("weak");
+  });
+});
+
+describe("systemForCategory", () => {
+  it("maps outline system labels", () => {
+    expect(systemForCategory("Cardiovascular System")).toBe("cvs");
+    expect(systemForCategory("Nervous System & Special Senses")).toBe("neu");
+    expect(systemForCategory("Renal/Urinary System")).toBe("ren");
+    expect(systemForCategory("Communication skills")).toBe(null);
+  });
+});
+
+describe("buildBsceMap", () => {
+  const topics = [
+    { n: 1, topic: "Hypospadias", system: "rpr", discipline: "Embryology", keywords: ["hypospadias", "epispadias"] },
+    { n: 2, topic: "Mitral stenosis", system: "cvs", discipline: "Pathology", keywords: ["mitral stenosis", "opening snap"] },
+    { n: 3, topic: "Tetralogy", system: "cvs", discipline: "Embryology", keywords: ["tetralogy of fallot"] },
+  ];
+  const pool = [
+    q("a", "Urethral opening on the ventral penis: hypospadias"),
+    q("b", "Opening snap after S2 suggests mitral stenosis", "NB IMCQ 3.pptx"),
+    q("c", "Diastolic rumble of mitral stenosis", "Week 4 homework.pdf"),
+  ];
+  const history = new Map([["b", { correct: false, at: 1 }], ["c", { correct: false, at: 2 }], ["a", { correct: true, at: 3 }]]);
+
+  it("files questions under topics with format counts and accuracy", () => {
+    const map = buildBsceMap({ pool, itemHistory: history, topics });
+    const mitral = map.topics.find(row => row.n === 2);
+    expect(mitral.questions.map(question => question.questionId)).toEqual(["b", "c"]);
+    expect(mitral.formats).toMatchObject({ imcq: 1, homework: 1 });
+    expect(mitral.status).toBe("weak");
+    expect(map.topics.find(row => row.n === 3).status).toBe("no-questions");
+    expect(map.topics.find(row => row.n === 1).status).toBe("mixed");
+  });
+
+  it("ranks the system with weak topics first and splits by discipline", () => {
+    const map = buildBsceMap({ pool, itemHistory: history, topics });
+    expect(map.systems[0].id).toBe("cvs");
+    expect(map.systems[0].disciplines.map(row => row.discipline)).toEqual(["Pathology", "Embryology"]);
+  });
+
+  it("flags topics and systems from unimproved report categories", () => {
+    const weakConcepts = { nb2: [
+      { id: "r1", concept: "Congenital heart disease", tags: ["exam-report"], reportScore: 40, reportTarget: { version: 1, broad: false, keywords: ["tetralogy of fallot", "ventricular septal defect"], lectureIds: [], objectiveIds: [] } },
+      { id: "r2", concept: "Cardiovascular System", tags: ["exam-report"], reportScore: 55, reportTarget: { version: 1, broad: true, keywords: [], lectureIds: [], objectiveIds: [] } },
+    ] };
+    const map = buildBsceMap({ pool, itemHistory: history, topics, weakConcepts });
+    const tet = map.topics.find(row => row.n === 3);
+    expect(tet.status).toBe("weak");
+    expect(tet.reportHits.map(entry => entry.id)).toEqual(["r1"]);
+    expect(map.systems.find(row => row.id === "cvs").reports.map(entry => entry.id)).toEqual(["r2"]);
+  });
+});
+
+describe("bsceQuestionsFor", () => {
+  it("orders missed, then unseen, then answered right, without duplicates", () => {
+    const a = q("a", "x"), b = q("b", "y"), c = q("c", "z");
+    const history = new Map([["a", { correct: true }], ["b", { correct: false }]]);
+    const out = bsceQuestionsFor([{ questions: [a, b] }, { questions: [b, c] }], { itemHistory: history, random: () => 0 });
+    expect(out.map(question => question.questionId)).toEqual(["b", "c", "a"]);
+  });
+});

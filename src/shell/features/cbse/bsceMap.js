@@ -1,0 +1,145 @@
+// BSCE blueprint map: each of the 180 high-yield BSCE topics, filed by system
+// and discipline, with the evidence RxTrack already holds on it — school
+// questions (ESoft, IMCQ, homework) whose text names the topic, how the learner
+// did on them, and score-report categories that cover it. Rolled up per system
+// and per system × discipline so weak and untested areas stand out.
+
+import { BSCE_SYSTEMS, BSCE_SYSTEM_ALIASES, BSCE_TOPICS } from "./bsceBlueprint.js";
+import { questionFormat, reportEntries, targetPracticeSince } from "../../logic/reportTargets.js";
+
+export const WEAK_ACCURACY = 0.7;
+export const STRONG_ACCURACY = 0.8;
+export const MIN_ANSWERED = 2;
+export const STRONG_MIN_ANSWERED = 3;
+
+const norm = value => ` ${String(value || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim()} `;
+const keywordNorm = keyword => norm(keyword).trim();
+
+/** Topic keywords found in a text. */
+export function topicHits(text, keywords = []) {
+  const haystack = norm(text);
+  return keywords.map(keywordNorm).filter(keyword => keyword && haystack.includes(` ${keyword} `));
+}
+
+// Keywords too common in vignettes to place a question on their own; they
+// still count toward the two-keyword rule.
+const GENERIC = new Set(["splanchnic", "depolarization", "obstructive", "restrictive", "collateral", "cerebellum", "hemorrhage",
+  "bicarbonate", "testosterone", "vestibular", "contractility", "hypothalamus", "thalamus", "lymphocyte", "neutrophil", "eosinophil",
+  "superior mesenteric artery", "lymphatic drainage", "lymph node", "referred pain", "aortic arch", "glycogen storage", "stroke volume",
+  "smooth muscle", "connective tissue", "vitamin d", "fed state", "venous return", "preload", "exercise", "insulin", "cortisol",
+  "visceral afferent", "skeletal muscle blood flow", "oxygen consumption", "autosomal recessive", "allele frequency", "giant cells"]);
+
+/**
+ * A text is about a topic when it names one specific multi-word keyword, one
+ * long specific single-word keyword (9+ letters, e.g. "hypospadias"), or any
+ * two keywords.
+ */
+export function textMatchesTopic(text, topic) {
+  const hits = topicHits(text, topic.keywords);
+  return hits.length >= 2 || hits.some(hit => !GENERIC.has(hit) && (hit.includes(" ") || hit.length >= 9));
+}
+
+// What a question tests: its stem and the keyed answer (explanations and
+// distractors name too many neighbouring topics).
+const questionText = question => [question?.stem, question?.topic, question?.concept, question?.choices?.[question?.correct]].filter(Boolean).join(" ");
+
+/** Topic status from practice accuracy and report evidence. */
+export function topicStatus({ answered = 0, accuracy = null, reportWeak = false, questions = 0 } = {}) {
+  if (answered >= MIN_ANSWERED && accuracy < WEAK_ACCURACY) return "weak";
+  if (reportWeak) return "weak";
+  if (answered >= STRONG_MIN_ANSWERED && accuracy >= STRONG_ACCURACY) return "strong";
+  if (answered > 0) return "mixed";
+  return questions ? "untested" : "no-questions";
+}
+
+export const STATUS_LABELS = {
+  weak: { symbol: "✕", label: "Weak" },
+  mixed: { symbol: "~", label: "Mixed" },
+  strong: { symbol: "✓", label: "Strong" },
+  untested: { symbol: "?", label: "Not practiced" },
+  "no-questions": { symbol: "○", label: "No school questions" },
+};
+
+/** Report entries (weak categories) that cover a topic, unless practiced back up. */
+function reportHitsFor(topic, reports) {
+  return reports.filter(report => {
+    if (report.broad) return false;
+    const keywords = report.entry.reportTarget?.keywords || [];
+    if (keywords.some(keyword => topic.keywords.map(keywordNorm).includes(keywordNorm(keyword)))) return true;
+    return textMatchesTopic(report.entry.concept, topic);
+  });
+}
+
+/** Which system a broad report category ("Cardiovascular System") names. */
+export function systemForCategory(category) {
+  const text = norm(category);
+  const found = Object.entries(BSCE_SYSTEM_ALIASES).find(([, aliases]) => aliases.some(alias => text.includes(` ${alias} `) || text.includes(` ${alias}`)));
+  return found?.[0] || null;
+}
+
+/**
+ * Map every blueprint topic to school questions and report categories.
+ * `pool` = CBSE school pool, `itemHistory` = Map(cbse key -> {correct, at}),
+ * `keyOf` = the key function used for itemHistory.
+ */
+export function buildBsceMap({ pool = [], itemHistory = new Map(), keyOf = question => question.questionId, weakConcepts = {}, sessions = [], calibration = {}, topics = BSCE_TOPICS } = {}) {
+  const school = pool.filter(question => questionFormat(question) !== "generated").map(question => ({ question, text: questionText(question) }));
+  const reports = reportEntries(weakConcepts).map(entry => {
+    const practice = targetPracticeSince(entry, { sessions, calibration });
+    return { entry, broad: !!entry.reportTarget?.broad || !!systemForCategory(entry.concept) && !(entry.reportTarget?.keywords || []).length, improved: practice.improved };
+  }).filter(report => !report.improved);
+
+  const topicRows = topics.map(topic => {
+    const questions = school.filter(item => textMatchesTopic(item.text, topic)).map(item => item.question);
+    const formats = { esoft: 0, imcq: 0, homework: 0, other: 0 };
+    let answered = 0, correct = 0, missed = 0;
+    for (const question of questions) {
+      const format = questionFormat(question);
+      formats[format in formats ? format : "other"]++;
+      const history = itemHistory.get(keyOf(question));
+      if (!history) continue;
+      answered++; correct += Number(history.correct === true); missed += Number(history.correct === false);
+    }
+    const reportHits = reportHitsFor(topic, reports).map(report => report.entry);
+    const accuracy = answered ? correct / answered : null;
+    return { ...topic, questions, formats, answered, correct, missed, accuracy, reportHits,
+      status: topicStatus({ answered, accuracy, reportWeak: reportHits.length > 0, questions: questions.length }) };
+  });
+
+  const broadBySystem = new Map();
+  for (const report of reports.filter(report => report.broad)) {
+    const system = systemForCategory(report.entry.concept);
+    if (system) broadBySystem.set(system, [...(broadBySystem.get(system) || []), report.entry]);
+  }
+
+  const summarize = rows => {
+    const answered = rows.reduce((sum, row) => sum + row.answered, 0), correct = rows.reduce((sum, row) => sum + row.correct, 0);
+    const counts = Object.fromEntries(Object.keys(STATUS_LABELS).map(status => [status, rows.filter(row => row.status === status).length]));
+    return { topics: rows.length, answered, correct, accuracy: answered ? correct / answered : null, counts,
+      questions: new Set(rows.flatMap(row => row.questions.map(keyOf))).size };
+  };
+
+  const systems = BSCE_SYSTEMS.map(system => {
+    const rows = topicRows.filter(row => row.system === system.id);
+    const disciplines = [...new Set(rows.map(row => row.discipline))].map(discipline => {
+      const items = rows.filter(row => row.discipline === discipline);
+      return { discipline, ...summarize(items), rows: items };
+    }).sort((a, b) => b.counts.weak - a.counts.weak || b.topics - a.topics);
+    const summary = summarize(rows);
+    const reportsForSystem = broadBySystem.get(system.id) || [];
+    // Weak topics weigh most, then topics never practiced, then report flags.
+    const priority = summary.counts.weak * 3 + summary.counts.mixed + summary.counts.untested * 0.5 + reportsForSystem.length * 2;
+    return { ...system, ...summary, reports: reportsForSystem, priority, disciplines, rows };
+  }).sort((a, b) => b.priority - a.priority);
+
+  return { ...summarize(topicRows), topics: topicRows, systems };
+}
+
+/** School questions for a set of topics, missed first, then unseen, then the rest. */
+export function bsceQuestionsFor(rows = [], { count = 20, itemHistory = new Map(), keyOf = question => question.questionId, random = Math.random } = {}) {
+  const unique = new Map();
+  for (const row of rows) for (const question of row.questions) if (!unique.has(keyOf(question))) unique.set(keyOf(question), question);
+  const rank = question => { const history = itemHistory.get(keyOf(question)); return history?.correct === false ? 0 : history ? 2 : 1; };
+  return [...unique.values()].map(question => ({ question, rank: rank(question), tie: random() }))
+    .sort((a, b) => a.rank - b.rank || a.tie - b.tie).slice(0, count).map(item => item.question);
+}
