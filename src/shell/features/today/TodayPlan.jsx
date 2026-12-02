@@ -1,5 +1,14 @@
 import { queueItemDone } from "./weekCalendar.js";
 const label = (row) => `${row.type}${row.number != null ? ` ${row.number}` : ""}`;
+/** "pass 2/3 · 4 objectives left today" for a review item. */
+export const passLabel = (row) => {
+  const p = row.passes;
+  if (!p) return null;
+  // A pass finished today already counts in `done`.
+  const pass = row.plannedPass ?? (p.today?.complete ? p.done : p.done + 1);
+  const left = p.today?.remaining?.length || 0;
+  return `pass ${pass}/${p.target}${p.weak ? " ⚠ weak" : ""}${p.today?.complete ? "" : p.today?.started ? ` · ${left} objective${left === 1 ? "" : "s"} left today` : ""}`;
+};
 const shortTitle = (row) => String(row.title || "").replace(/^(NB\s+)?(DLA\s+)?\d+\s*[-–:]?\s*/i, "") || row.title;
 
 /**
@@ -7,7 +16,7 @@ const shortTitle = (row) => String(row.title || "").replace(/^(NB\s+)?(DLA\s+)?\
  * passes, then reviews as 10-question quizzes on weak objectives. Start /
  * Continue opens the first item not done yet; come back here for the next one.
  */
-export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unscheduled = [], budget = null, doneIds, onStudy, onReview, onSkim, busy = null }) {
+export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unscheduled = [], passShort = [], budget = null, doneIds, onStudy, onReview, onSkim, busy = null }) {
   // A first pass finished earlier today counts as done even without a check.
   const isDone = (item) => queueItemDone(item, doneIds);
   const done = queue.filter(isDone).length;
@@ -18,7 +27,7 @@ export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unschedule
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <p className="font-semibold text-text-1">{queue.length ? `${done} of ${queue.length} done today` : "Nothing planned today"}</p>
-        <p className="text-xs text-text-3">Up to {cap} lectures a day · first passes, then reviews as 10-question quizzes on your weakest objectives</p>
+        <p className="text-xs text-text-3">Up to {cap} lectures a day · first passes, then review passes: each objective answered right once, misses asked again</p>
       </div>
       {next && <button type="button" disabled={busy === next.row.id} onClick={() => run(next)}
         className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
@@ -35,9 +44,9 @@ export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unschedule
           <span className="w-5 shrink-0 text-xs text-text-3">{index + 1}</span>
           <span className="shrink-0 font-semibold">{label(item.row)}</span>
           <span className="min-w-0 flex-1 truncate text-text-2" title={item.row.title}>{shortTitle(item.row)}</span>
-          <span className="shrink-0 text-xs text-text-3">{item.kind === "review" ? `review${acc != null ? ` · ${Math.round(acc * 100)}%` : ""}` : item.row.sourceBlocked ? `⚠ blocked: ${item.row.sourceBlocked} objective${item.row.sourceBlocked === 1 ? "" : "s"} missing from lecture text` : item.studiedToday ? "studied today (off plan)" : "first pass"}{finished ? " · done" : ""}</span>
+          <span className="shrink-0 text-xs text-text-3">{item.kind === "review" ? (passLabel(item.row) || `review${acc != null ? ` · ${Math.round(acc * 100)}%` : ""}`) : item.row.sourceBlocked ? `⚠ blocked: ${item.row.sourceBlocked} objective${item.row.sourceBlocked === 1 ? "" : "s"} missing from lecture text` : item.studiedToday ? "studied today (off plan)" : "first pass"}{finished ? " · done" : ""}</span>
           <button type="button" disabled={busy === item.row.id} onClick={() => run(item)} className="shrink-0 rounded border border-border px-2 py-0.5 text-xs disabled:opacity-50">
-            {item.kind === "review" ? "Quiz 10" : "Study"}
+            {item.kind === "review" ? (item.row.passes?.today?.remaining?.length ? `Quiz ${Math.min(10, item.row.passes.today.remaining.length)}` : "Quiz 10") : "Study"}
           </button>
         </li>;
       })}
@@ -50,6 +59,9 @@ export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unschedule
       ○ First pass: {budget.unmapped ? "at least " : ""}{budget.questions} question{budget.questions === 1 ? "" : "s"} left across {budget.lectures} lecture{budget.lectures === 1 ? "" : "s"}
       {budget.perDay ? ` · about ${budget.perDay} a day for ${budget.daysLeft} day${budget.daysLeft === 1 ? "" : "s"} to finish before the exam` : ""}
       {budget.unmapped ? ` · ${budget.unmapped} lecture${budget.unmapped === 1 ? " has" : "s have"} no part map yet (built on its first quiz), so the real number is higher` : ""}
+    </p>}
+    {passShort.length > 0 && <p className="text-xs text-text-2">
+      ⚠ No room before the exam for a second pass of: {passShort.map(label).join(", ")}. Raise the daily limit or fit them in as extra study.
     </p>}
     {unscheduled.length > 0 && <div className="rounded-lg border border-border p-3 text-sm">
       <p className="font-semibold">⚠ {unscheduled.length} first pass{unscheduled.length === 1 ? "" : "es"} won&apos;t fit before the exam</p>

@@ -13,7 +13,7 @@ import { ExamSprintCard } from "./ExamSprintCard.jsx";
 import { WeekCalendar } from "./WeekCalendar.jsx";
 import { TodayPlan } from "./TodayPlan.jsx";
 import { ProjectedScoreCard } from "./ProjectedScoreCard.jsx";
-import { buildWeekCalendar, dayQueue, frozenDayQueue, weakFocusObjectiveIds, withStudiedSwaps, DAILY_LIMIT } from "./weekCalendar.js";
+import { buildWeekCalendar, dayQueue, frozenDayQueue, passFocusObjectiveIds, weakFocusObjectiveIds, withStudiedSwaps, DAILY_LIMIT } from "./weekCalendar.js";
 import { PracticeModeTabs } from "../lectures/PracticeModeTabs.jsx";
 import { DailyQuestionScore } from "./DailyQuestionScore.jsx";
 import { CompactQuestionProgress } from "./BlockPracticeCard.jsx";
@@ -1070,8 +1070,17 @@ export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, o
   const todaySwaps = useMemo(() => withStudiedSwaps(frozenDayQueue({ stored: activeQueue, fresh: freshQueue, rows: todayCal?.rows || [], limit: dailyLimit }), todayDay?.studied || []),
     [activeQueue, freshQueue, todayCal, dailyLimit, todayDay]);
   const todayQueue = todaySwaps.queue;
-  // A review is a short quiz aimed at the lecture's weakest objectives.
+  // A review is a pass: quiz the objectives not yet answered correctly today,
+  // weakest first, until every objective has been right once (criterion-1
+  // relearning). Lectures without a pass record fall back to a 10-question
+  // quiz on their weakest objectives.
   const onReview = useCallback((row) => {
+    const remaining = row.passes?.today?.remaining || [];
+    if (remaining.length) {
+      const focus = passFocusObjectiveIds(objectivesForTask(row.id), evidenceForPlan || {}, remaining);
+      onQuiz({ lec: row.lec, matchReason: "review", questionCount: focus.length, focusObjectiveIds: focus });
+      return;
+    }
     onQuiz({ lec: row.lec, matchReason: "review", questionCount: 10, focusObjectiveIds: weakFocusObjectiveIds(objectivesForTask(row.id), evidenceForPlan || {}) });
   }, [onQuiz, objectivesForTask, evidenceForPlan]);
   const onSkim = useCallback((row) => {
@@ -1130,7 +1139,7 @@ export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, o
         <div hidden={todayView !== "plan"} className="flex flex-col gap-3">
           {daily?.reviewsSuspended && <div className="today-note" role="status">Routine reviews paused: this block has ended. History and manual review remain available, along with comprehensive/CBSE practice.</div>}
           {logFeedback && <div className="today-feedback" role="status">{logFeedback}</div>}
-          <TodayPlan queue={todayQueue} bumped={todaySwaps.bumped} extra={todaySwaps.extra} cap={dailyLimit} unscheduled={todayCal?.unscheduled || []} budget={todayCal?.firstPassBudget || null} doneIds={checkedForToday} onStudy={onStudy} onReview={onReview} onSkim={onSkim} busy={quizBusyLectureId} />
+          <TodayPlan queue={todayQueue} bumped={todaySwaps.bumped} extra={todaySwaps.extra} cap={dailyLimit} unscheduled={todayCal?.unscheduled || []} passShort={todayCal?.passShort || []} budget={todayCal?.firstPassBudget || null} doneIds={checkedForToday} onStudy={onStudy} onReview={onReview} onSkim={onSkim} busy={quizBusyLectureId} />
 
           <WorkAheadSection
         workAhead={workAhead}

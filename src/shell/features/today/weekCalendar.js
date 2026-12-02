@@ -4,6 +4,7 @@ import { lectureCompletion } from "../../../engine/lectureCompletion.js";
 import { objectivePracticePlan, OBJECTIVE_MIN_ACCURACY } from "../../../engine/objectivePractice.js";
 import { lectureSourceGaps } from "../../../engine/objectiveSourceGaps.js";
 import { firstPassQuestionsRemaining } from "../../../engine/objectiveParts.js";
+import { lecturePasses } from "../../../engine/relearningPasses.js";
 
 /**
  * How much a lecture still needs review, from independent answers on its objectives.
@@ -48,6 +49,7 @@ export function reviewDaysFor(entry, perfNextReview, examDate) {
 const shiftKey = (key, days) => { const d = keyToDate(key); d.setDate(d.getDate() + days); return dateKey(d); };
 export const DAILY_LIMIT = 6;          // lectures per day, first passes and reviews together
 export const DAILY_FIRST_PASS_LIMIT = 3; // new material per day
+export const PASS_GAP_SHARE = 0.15;      // gap between passes: about 15% of the days left (Cepeda et al. 2008)
 
 /**
  * Plan today … the day before the exam with at most DAILY_LIMIT lectures a day.
@@ -56,21 +58,51 @@ export const DAILY_FIRST_PASS_LIMIT = 3; // new material per day
  * reviews fill the rest in order of need. A review whose window passes with no
  * room is dropped (lowest need first) instead of overloading a day; first passes
  * that cannot fit before the exam are returned as `unscheduled`.
+ *
+ * With an exam date, a lecture whose row carries `passes` (lecturePasses) is
+ * reviewed by pass budget instead of fixed review days: pass 2 is required for
+ * every lecture, pass 3 is the target (weak lectures first), pass 4 is for weak
+ * lectures only. Passes are spaced about 15% of the days left apart; pass 3 and
+ * later sit in the last days before the exam. A pass is never placed on or
+ * before the day of the pass it follows. Lectures whose pass 2 cannot fit are
+ * returned as `passShort`.
  */
 export function planStudyLoad(rows, { todayKey, examKey = null, horizonDays = 14, limit = DAILY_LIMIT, firstPassLimit = DAILY_FIRST_PASS_LIMIT }) {
   // Exam today or passed: nothing left to plan. No exam date: plan a rolling horizon.
   const lastKey = examKey ? shiftKey(examKey, -1) : shiftKey(todayKey, horizonDays - 1);
   const clamp = (key) => key < todayKey ? todayKey : key > lastKey ? lastKey : key;
-  if (lastKey < todayKey) return { byDay: new Map(), cap: limit, behind: 0, secure: 0, skipped: [], unscheduled: [], lastKey };
+  if (lastKey < todayKey) return { byDay: new Map(), cap: limit, behind: 0, secure: 0, skipped: [], unscheduled: [], passShort: [], lastKey };
   const items = [];
   let behind = 0, secure = 0;
+  const daysLeft = examKey ? Math.round((keyToDate(examKey) - keyToDate(todayKey)) / 86_400_000) : 0;
+  const passGap = Math.max(1, Math.round(PASS_GAP_SHARE * daysLeft));
   for (const row of rows) {
     const needsFirstPass = row.firstPass.total > 0 && !row.firstPass.complete && row.givenOn;
+    let firstItem = null;
     if (needsFirstPass && row.givenOn <= lastKey) {
       const late = row.givenOn < todayKey;
       if (late) behind += 1;
       const ideal = clamp(row.givenOn);
-      items.push({ row, kind: late ? "catchup" : "first", ideal, earliest: ideal, latest: lastKey });
+      firstItem = { row, kind: late ? "catchup" : "first", ideal, earliest: ideal, latest: lastKey };
+      items.push(firstItem);
+    }
+    if (examKey && row.passes) {
+      const p = row.passes;
+      if (p.done < 1 && !firstItem) continue;
+      let prev = firstItem;
+      let prevIdeal = firstItem ? firstItem.ideal : (p.lastPassDay || shiftKey(todayKey, -1));
+      const startPass = Math.max(2, p.done + 1);
+      for (let pass = startPass; pass <= p.target; pass += 1) {
+        let ideal = shiftKey(prevIdeal, passGap);
+        if (pass >= 3) { const tail = shiftKey(lastKey, -(p.target - pass) * 2); if (tail > ideal) ideal = tail; }
+        if (pass === startPass && !firstItem && p.today?.started && !p.today?.complete) ideal = todayKey;
+        ideal = clamp(ideal);
+        const tier = pass === 2 ? 0 : pass === 3 ? (p.weak ? 1 : 2) : 3;
+        const item = { row, kind: "review", pass, tier, prev, ideal, earliest: clamp(shiftKey(ideal, -2)), latest: lastKey, need: row.strength?.need ?? 1 };
+        items.push(item);
+        prev = item; prevIdeal = ideal;
+      }
+      continue;
     }
     if (row.strength?.secure) { if (row.reviews.size) secure += 1; continue; } // ≥80% and stable: no reviews
     const need = row.strength?.need ?? 1;
@@ -88,14 +120,16 @@ export function planStudyLoad(rows, { todayKey, examKey = null, horizonDays = 14
   const byDay = new Map(dayKeys.map((key) => [key, { items: [], units: 0 }]));
   const pending = new Set(items);
   const skipped = [];
+  const placedOn = new Map();
   const firstOrder = (a, b) => a.ideal.localeCompare(b.ideal) || (a.row.number ?? 999) - (b.row.number ?? 999);
-  const reviewOrder = (a, b) => b.need - a.need || a.latest.localeCompare(b.latest) || a.ideal.localeCompare(b.ideal);
+  const reviewOrder = (a, b) => (a.tier ?? 0) - (b.tier ?? 0) || b.need - a.need || a.latest.localeCompare(b.latest) || a.ideal.localeCompare(b.ideal);
   for (const key of dayKeys) {
     const day = byDay.get(key);
     const has = new Set();
     const room = () => day.items.length < limit;
-    const place = (item) => { pending.delete(item); has.add(item.row.id); day.items.push(item); day.units = day.items.length; };
-    const ready = [...pending].filter((item) => item.earliest <= key);
+    const place = (item) => { pending.delete(item); placedOn.set(item, key); has.add(item.row.id); day.items.push(item); day.units = day.items.length; };
+    // A pass waits until the pass before it has a day of its own.
+    const ready = [...pending].filter((item) => item.earliest <= key && (!item.prev || (placedOn.has(item.prev) && placedOn.get(item.prev) < key)));
     // 0. Lectures given today are today's work. The catch-up backlog flexes
     // around them; otherwise an older backlog pushes each new lecture later
     // until the exam leaves no room for it.
@@ -125,7 +159,9 @@ export function planStudyLoad(rows, { todayKey, examKey = null, horizonDays = 14
     for (const item of reviews) if (pending.has(item) && item.latest <= key) { pending.delete(item); if (!has.has(item.row.id)) skipped.push(item); }
   }
   const unscheduled = dayKeys.length ? [...pending].filter((item) => item.kind !== "review").map((item) => item.row) : [];
-  return { byDay, cap: limit, behind, secure, skipped, unscheduled, lastKey };
+  for (const item of pending) if (item.kind === "review") skipped.push(item);
+  const passShort = [...new Set(skipped.filter((item) => item.pass === 2).map((item) => item.row))];
+  return { byDay, cap: limit, behind, secure, skipped, unscheduled, passShort, lastKey };
 }
 
 /**
@@ -138,12 +174,14 @@ export function buildWeekCalendar({ lecScores = [], completion = {}, blockId, no
   const start = weekStart(studyNow, weekOffset);
   const todayKey = dateKey(studyNow);
   const examKey = examDate ? dateKey(keyToDate(String(examDate).slice(0, 10))) : null;
+  const journal = evidence?.evidenceJournal || evidence?.learningJournal || [];
   const rows = lecScores.map((row) => {
     const lec = row.lec;
     const entry = completion[`${lec.id}__${blockId}`];
     const objectives = objectivesFor(lec.id);
     const firstPass = lectureCompletion(objectives, evidence);
     const strength = lectureReviewNeed(objectives, evidence, firstPass);
+    const passes = objectives.length ? lecturePasses(objectives, journal, { firstPassComplete: firstPass.complete, todayKey }) : null;
     const worked = new Set(objectivePracticePlan(objectives, evidence).rows.filter((plan) => plan.worked).map((plan) => plan.id));
     const left = firstPass.complete ? { questions: 0, parts: 0, partsTotal: 0 } : firstPassQuestionsRemaining(objectives, (objective) => worked.has(objective.id));
     return {
@@ -159,6 +197,7 @@ export function buildWeekCalendar({ lecScores = [], completion = {}, blockId, no
       reviews: reviewDaysFor(entry, row.nextReview, examDate),
       firstPass,
       strength,
+      passes,
       // Objectives the quiz builder keeps failing to write from this lecture's text.
       sourceBlocked: firstPass.complete ? 0 : lectureSourceGaps(sourceGaps, objectives, { evidence, contentUpdatedAt: lec.contentUpdatedAt }).length,
       lastActivity: entry?.lastActivityDate || null,
@@ -175,7 +214,7 @@ export function buildWeekCalendar({ lecScores = [], completion = {}, blockId, no
     // A lecture given today on whose first pass was planned elsewhere shows only on that day.
     const given = rows.filter((row) => row.givenOn === key && (!planned || plannedHere.has(row.id) || row.firstPass.complete || !row.firstPass.total))
       .sort((a, b) => (a.number ?? 999) - (b.number ?? 999) || a.title.localeCompare(b.title));
-    const withMove = (item) => ({ ...item.row, movedFrom: item.ideal !== key ? item.ideal : null });
+    const withMove = (item) => ({ ...item.row, movedFrom: item.ideal !== key ? item.ideal : null, ...(item.pass ? { plannedPass: item.pass } : {}) });
     const reviews = planned ? planned.items.filter((item) => item.kind === "review").map(withMove) : [];
     const catchUp = planned ? planned.items.filter((item) => item.kind === "catchup" || (item.kind === "first" && item.row.givenOn !== key)).map(withMove) : [];
     const load = planned ? { lectures: planned.items.length } : null;
@@ -183,7 +222,7 @@ export function buildWeekCalendar({ lecScores = [], completion = {}, blockId, no
       .sort((a, b) => (a.number ?? 999) - (b.number ?? 999) || a.title.localeCompare(b.title));
     return { key, date, isToday: key === todayKey, isPast: key < todayKey, isExam: key === examKey, isWeekend: i >= 5, given, catchUp, reviews, studied, load };
   });
-  return { start, days, rows, firstPassBudget: firstPassBudget(rows, studyNow, examKey), cap: plan.cap, behind: plan.behind, secure: plan.secure, skipped: plan.skipped.length, unscheduled: plan.unscheduled, label: `${days[0].date.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${days[6].date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}` };
+  return { start, days, rows, firstPassBudget: firstPassBudget(rows, studyNow, examKey), cap: plan.cap, behind: plan.behind, secure: plan.secure, skipped: plan.skipped.filter((item) => !item.pass).length, extraPassesShort: plan.skipped.filter((item) => item.pass >= 3).length, unscheduled: plan.unscheduled, passShort: plan.passShort, label: `${days[0].date.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${days[6].date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}` };
 }
 
 /**
@@ -257,6 +296,8 @@ export function dayQueue(day) {
 export function queueItemDone(item, doneIds = new Set()) {
   const firstPass = item.row.firstPass;
   if (item.kind !== "review" && firstPass?.total > 0) return Boolean(firstPass.complete);
+  // A pass is done once every objective has been answered correctly today.
+  if (item.kind === "review" && item.row.passes?.today) return Boolean(item.row.passes.today.complete);
   return Boolean(doneIds?.has?.(item.row.id) || (item.kind === "first" && firstPass?.complete));
 }
 
@@ -309,4 +350,18 @@ export function weakFocusObjectiveIds(objectives = [], evidence = {}, n = 4) {
     .sort((a, b) => a.score - b.score)
     .slice(0, n)
     .map((row) => row.id);
+}
+
+/**
+ * Objectives a pass quiz should ask: only those not yet answered correctly
+ * today (the relearning criterion), weakest first, at most `n`.
+ */
+export function passFocusObjectiveIds(objectives = [], evidence = {}, remaining = [], n = 10) {
+  const owed = new Set(remaining.map(String));
+  const ranked = objectivePracticePlan(objectives, evidence).rows
+    .filter((row) => owed.has(String(row.id)))
+    .map((row) => ({ id: String(row.id), score: row.state === "struggling" ? -1 : row.accuracy == null ? 0.5 : row.accuracy }))
+    .sort((a, b) => a.score - b.score)
+    .map((row) => row.id);
+  return [...new Set([...ranked, ...owed])].slice(0, n);
 }

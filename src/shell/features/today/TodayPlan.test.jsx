@@ -30,3 +30,18 @@ it("runs the day in order: Start opens the first pass, then Continue opens the r
   expect(onSkim).toHaveBeenCalled();
   act(() => root.unmount());
 });
+
+it("shows a review as a pass: number, objectives left today, done only when all are right, and passes that won't fit", () => {
+  const host = document.createElement("div"), root = createRoot(host);
+  const passes = (today) => ({ done: 1, target: 4, weak: true, today });
+  const review = (today) => row("r", 74, { firstPass: fp(true), passes: passes(today) });
+  const render = (today) => act(() => root.render(<TodayPlan queue={[{ row: review(today), kind: "review" }]} cap={6} passShort={[row("x", 75)]} doneIds={new Set(["r"])} onStudy={() => {}} onReview={() => {}} onSkim={() => {}} />));
+  render({ started: true, complete: false, remaining: ["o1", "o2"] });
+  expect(host.textContent).toContain("pass 2/4 ⚠ weak · 2 objectives left today");
+  expect(host.textContent).toContain("Quiz 2");
+  expect(host.textContent).toContain("0 of 1 done today");
+  expect(host.textContent).toContain("⚠ No room before the exam for a second pass of: LEC 75");
+  render({ started: true, complete: true, remaining: [] });
+  expect(host.textContent).toContain("1 of 1 done today");
+  act(() => root.unmount());
+});

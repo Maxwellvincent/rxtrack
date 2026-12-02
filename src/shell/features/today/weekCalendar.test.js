@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { queueItemDone, buildWeekCalendar, firstPassBudget, frozenDayQueue, lectureReviewNeed, planStudyLoad, weekStart, withStudiedSwaps } from "./weekCalendar.js";
+import { passFocusObjectiveIds, queueItemDone, buildWeekCalendar, firstPassBudget, frozenDayQueue, lectureReviewNeed, planStudyLoad, weekStart, withStudiedSwaps } from "./weekCalendar.js";
 import { setStudyDayUser } from "../../../studyDay.js";
 
 const local = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
@@ -243,5 +243,71 @@ describe("queueItemDone", () => {
     expect(queueItemDone({ ...row({ complete: false, covered: 3, total: 6 }), kind: "review" }, studiedToday)).toBe(true);
     expect(queueItemDone({ ...row({ complete: false, covered: 0, total: 0 }), kind: "first" }, studiedToday)).toBe(true);
     expect(queueItemDone({ ...row({ complete: false, covered: 0, total: 0 }), kind: "first" })).toBe(false);
+  });
+});
+
+describe("planStudyLoad with pass budgets (successive relearning)", () => {
+  const fp = { complete: true, covered: 3, total: 3 };
+  const passes = (over = {}) => ({ done: 1, target: 3, required: 2, weak: false, lastPassDay: "2026-11-30", today: { started: false, complete: false, remaining: ["a"] }, ...over });
+  const row = (id, p = {}, extra = {}) => ({ id, givenOn: "2026-11-30", reviews: new Set(), firstPass: fp, strength: { need: 0.5 }, passes: passes(p), ...extra });
+  const placements = (plan) => [...plan.byDay.entries()].flatMap(([key, day]) => day.items.map((item) => ({ key, id: item.row.id, pass: item.pass })));
+
+  it("spaces pass 2 by about 15% of the days left and puts pass 3 in the last days before the exam", () => {
+    const plan = planStudyLoad([row("L")], { todayKey: "2026-12-01", examKey: "2026-12-21" });
+    const placed = placements(plan);
+    expect(placed).toEqual([{ key: "2026-12-03", id: "L", pass: 2 }, { key: "2026-12-20", id: "L", pass: 3 }]);
+  });
+
+  it("gives strong lectures 3 passes, even secure ones, and weak lectures a 4th", () => {
+    const plan = planStudyLoad([row("strong", {}, { strength: { need: 0, secure: true } }), row("weak", { weak: true, target: 4 })], { todayKey: "2026-12-01", examKey: "2026-12-21" });
+    const placed = placements(plan);
+    expect(placed.filter((p) => p.id === "strong").map((p) => p.pass)).toEqual([2, 3]);
+    expect(placed.filter((p) => p.id === "weak").map((p) => p.pass)).toEqual([2, 3, 4]);
+  });
+
+  it("never places a pass on or before the day of the pass it follows", () => {
+    const plan = planStudyLoad([row("L", { done: 0, lastPassDay: null }, { firstPass: { complete: false, covered: 0, total: 3 }, givenOn: "2026-12-02" })], { todayKey: "2026-12-01", examKey: "2026-12-06" });
+    const placed = placements(plan);
+    expect(placed.map((p) => p.key)).toEqual([...placed.map((p) => p.key)].sort());
+    expect(new Set(placed.map((p) => p.key)).size).toBe(placed.length);
+    expect(placed.filter((p) => p.pass).map((p) => p.pass)).toEqual([2, 3]);
+  });
+
+  it("fills pass 2 for everyone first, then pass 3 for weak lectures, then pass 3 for the rest", () => {
+    const rows = [...Array.from({ length: 4 }, (_, i) => row(`ok${i}`)), ...Array.from({ length: 2 }, (_, i) => row(`weak${i}`, { weak: true, target: 4 }))];
+    const plan = planStudyLoad(rows, { todayKey: "2026-12-01", examKey: "2026-12-04", limit: 3 });
+    const placed = placements(plan);
+    for (const r of rows) expect(placed.some((p) => p.id === r.id && p.pass === 2)).toBe(true);
+    // Last day has room for 3: both weak lectures' third pass first, then one strong one.
+    expect(placed.filter((p) => p.pass === 3).map((p) => p.id)).toEqual(["weak0", "weak1", "ok0"]);
+    expect(plan.passShort).toEqual([]);
+  });
+
+  it("reports lectures whose required second pass cannot fit before the exam", () => {
+    const rows = Array.from({ length: 5 }, (_, i) => row(`L${i}`));
+    const plan = planStudyLoad(rows, { todayKey: "2026-12-01", examKey: "2026-12-03", limit: 2 });
+    expect(plan.passShort.map((r) => r.id)).toEqual(["L4"]);
+  });
+
+  it("keeps a pass started today on today", () => {
+    const plan = planStudyLoad([row("L", { today: { started: true, complete: false, remaining: ["a"] } })], { todayKey: "2026-12-01", examKey: "2026-12-21" });
+    expect(placements(plan)[0]).toEqual({ key: "2026-12-01", id: "L", pass: 2 });
+  });
+});
+
+describe("queueItemDone for a pass", () => {
+  it("is done only when every objective has been answered correctly today", () => {
+    const row = (complete) => ({ id: "L", firstPass: { complete: true, total: 3 }, passes: { today: { started: true, complete } } });
+    expect(queueItemDone({ row: row(false), kind: "review" }, new Set(["L"]))).toBe(false);
+    expect(queueItemDone({ row: row(true), kind: "review" }, new Set())).toBe(true);
+  });
+});
+
+describe("passFocusObjectiveIds", () => {
+  it("asks only objectives not yet right today, weakest first", () => {
+    const objectives = [{ id: "a" }, { id: "b" }, { id: "c" }];
+    const evidence = { objectives: { a: { attempts: 4, correct: 1, recent: [false] }, b: { attempts: 4, correct: 4, recent: [true] }, c: { attempts: 4, correct: 3, recent: [true] } } };
+    expect(passFocusObjectiveIds(objectives, evidence, ["b", "c", "a"])).toEqual(["a", "c", "b"]);
+    expect(passFocusObjectiveIds(objectives, evidence, ["b"])).toEqual(["b"]);
   });
 });

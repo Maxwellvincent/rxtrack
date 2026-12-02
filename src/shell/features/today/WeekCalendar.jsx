@@ -11,12 +11,13 @@ const shortTitle = (row) => String(row.title || "").replace(/^(NB\s+)?(DLA\s+)?\
 function LectureRow({ row, onStudy, onReview, review = false, done = false, studied = false }) {
   const label = `${row.type}${row.number != null ? ` ${row.number}` : ""}`;
   const meta = [
-    review && row.strength?.accuracy != null ? `${Math.round(row.strength.accuracy * 100)}%${row.strength.struggling ? " ⚠" : ""}` : null,
+    review && row.passes ? `${(row.plannedPass ?? Math.min(row.passes.done + 1, row.passes.target))}/${row.passes.target}${row.passes.weak ? " ⚠" : ""}` : null,
+    review && !row.passes && row.strength?.accuracy != null ? `${Math.round(row.strength.accuracy * 100)}%${row.strength.struggling ? " ⚠" : ""}` : null,
     row.movedFrom ? `from ${shortDay(row.movedFrom)}` : null,
     !review && !studied && row.sourceBlocked && !row.firstPass?.complete ? "blocked" : null,
     studied ? `${row.answers} Q${row.answers === 1 ? "" : "s"} · ${Math.round((row.correct / row.answers) * 100)}%` : null,
   ].filter(Boolean).join(" · ");
-  const status = studied ? `studied: ${row.answers} question${row.answers === 1 ? "" : "s"} answered, ${row.correct} correct · ${passText(row.firstPass, row.sourceBlocked)}` : review ? "review" : passText(row.firstPass, row.sourceBlocked);
+  const status = studied ? `studied: ${row.answers} question${row.answers === 1 ? "" : "s"} answered, ${row.correct} correct · ${passText(row.firstPass, row.sourceBlocked)}` : review ? (row.passes ? `review pass ${(row.plannedPass ?? Math.min(row.passes.done + 1, row.passes.target))} of ${row.passes.target}${row.passes.weak ? " (weak lecture)" : ""}` : "review") : passText(row.firstPass, row.sourceBlocked);
   return <li>
     <button type="button" onClick={() => review && onReview ? onReview(row) : onStudy?.(row.id)}
       title={`${row.title} · ${status}${row.strength?.accuracy != null ? ` · ${Math.round(row.strength.accuracy * 100)}% correct` : ""}${row.movedFrom ? ` · moved from ${shortDay(row.movedFrom)} to keep the day under the limit` : ""}`}
@@ -50,6 +51,7 @@ export function WeekCalendar({ lecScores = [], completion = {}, blockId, examDat
     cal.behind ? `⚠ ${cal.behind} first pass${cal.behind === 1 ? "" : "es"} behind` : null,
     cal.secure ? `✓ ${cal.secure} at 80%+ skip review` : null,
     cal.skipped ? `${cal.skipped} low-priority review${cal.skipped === 1 ? "" : "s"} dropped` : null,
+    cal.extraPassesShort ? `○ ${cal.extraPassesShort} third/fourth pass${cal.extraPassesShort === 1 ? "" : "es"} won't fit (raise the daily limit to fit more)` : null,
   ].filter(Boolean);
 
   return <section aria-label="Week calendar" className="rounded-xl border border-border bg-bg-elevated p-3">
