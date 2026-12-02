@@ -701,6 +701,9 @@ export function parseNumberedQuestionBankText(fullText, examTitle = "", options 
     const tableChoices = /(?:^|\n)\s*Option\b[\s\S]{0,2000}(?:^|\n)\s*Answer\s+Key\s*:/im.test(body);
     let letter = null;
     let inlineCorrect = null;
+    // A check mark on a choice is the source's own key; rationale prose such as
+    // "Answer V - is seen in..." or "answers are..." must not override it.
+    let checkedCorrect = null;
     const rationaleLines = [];
     let inRationale = false;
     for (const rawLine of lines) {
@@ -713,7 +716,7 @@ export function parseNumberedQuestionBankText(fullText, examTitle = "", options 
         if (rationale[1]) rationaleLines.push(rationale[1]);
         continue;
       }
-      const inlineAnswer = line.match(/^(?:(?:The\s+)?Answer(?:\s+Key)?\s*(?:is|:)?|Correct\s*:)\s*(?:Option\s+)?([A-Z])\b[.:]?\s*(.*)$/i);
+      const inlineAnswer = line.match(/^(?:(?:The\s+)?Answer(?:\s+Key)?\b\s*(?:is|:)?|Correct\s*:)\s*(?:Option\s+)?([A-Z])\b[.:]?\s*(.*)$/i);
       if (inlineAnswer) {
         inlineCorrect = inlineAnswer[1].toUpperCase();
         inRationale = true;
@@ -731,7 +734,7 @@ export function parseNumberedQuestionBankText(fullText, examTitle = "", options 
       if (choice) {
         letter = (choice[2] || choice[3] || choice[4]).toUpperCase();
         choices[letter] = choice[5].trim();
-        if (choice[1]) inlineCorrect = letter;
+        if (choice[1]) { inlineCorrect = letter; checkedCorrect = letter; }
         if (/\b(?:yes|correct)\b/i.test(choice[5]) && !/\b(?:not correct|incorrect|no)\b/i.test(choice[5])) inlineCorrect = letter;
       } else if (letter) {
         choices[letter] = `${choices[letter]} ${line}`.trim();
@@ -789,7 +792,7 @@ export function parseNumberedQuestionBankText(fullText, examTitle = "", options 
       topic: examTitle || "Exam Review",
       stem,
       choices,
-      correct: answer?.correct || inlineCorrect || null,
+      correct: checkedCorrect || answer?.correct || inlineCorrect || null,
       explanation: answer?.explanation || rationaleLines.join(" ").replace(/\s+/g, " ").trim() || null,
       difficulty: "medium",
       choiceLayout: null,

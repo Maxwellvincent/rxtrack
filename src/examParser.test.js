@@ -593,3 +593,16 @@ it('isolates titled homework sections with repeated numbering and page-spanning 
  expect(q.every(x=>!x.sourceLectureNumbers)).toBe(true);
  expect(expectedQuestionCountFromAnswerKey(source)).toBe(2);
 });
+
+describe("ExamSoft answer exports with checked keys", () => {
+  const item = (n, key, rationale) => `Question #: ${n}\nA ${20 + n}-year-old patient has finding number ${n}. Which mechanism explains it?\n${["A", "B", "C", "D", "E"].map(letter => `${letter === key ? "✓" : ""}${letter}. Option ${letter} for ${n}`).join("\n")}\nRationale: ${rationale}\n`;
+  it("keeps the checked choice when the rationale says 'answers' or 'Answer V - is'", () => {
+    const text = [
+      item(1, "B", "Only A and B are plausible.\nanswers are concerned with repolarisation, so B is right."),
+      item(2, "C", "Bleeding time is prolonged.\nAnswer V - is seen with combined defects."),
+      item(3, "A", "Plain rationale."),
+    ].join("\n");
+    const questions = parseNumberedQuestionBankText(text, "ESoft");
+    expect(questions.map(question => question.correct)).toEqual(["B", "C", "A"]);
+  });
+});
