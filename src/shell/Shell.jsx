@@ -569,7 +569,7 @@ function ShellMain({ theme, toggle, userId }) {
           blockName={active?.name}
           defaultSourceKind={activeBlockId === CBSE_BLOCK_ID ? "supplemental" : "school"}
           lectures={(allLectures.data || []).filter((l) => l.blockId === activeBlockId)}
-          objectives={allObjectives.data?.[activeBlockId] || []}
+          objectives={selectBlockObjectives(allObjectives.data, activeBlockId)}
           userId={userId}
           onClose={() => setShowQuestionBanks(false)}
         />
