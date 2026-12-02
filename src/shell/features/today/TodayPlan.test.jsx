@@ -18,6 +18,10 @@ it("runs the day in order: Start opens the first pass, then Continue opens the r
   expect(host.textContent).toContain("0 of 2 done today");
   act(() => [...host.querySelectorAll("button")].find((b) => b.textContent.startsWith("▸ Start today")).click());
   expect(onStudy).toHaveBeenCalledWith("a");
+  // Studying it today without answering every part leaves the first pass open.
+  render(["a"]);
+  expect(host.textContent).toContain("0 of 2 done today");
+  queue[0] = { row: { ...queue[0].row, firstPass: fp(true) }, kind: "first" };
   render(["a"]);
   act(() => [...host.querySelectorAll("button")].find((b) => b.textContent.startsWith("▸ Continue")).click());
   expect(onReview).toHaveBeenCalledWith(review);

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  buildObjectivePartsPrompt, normalizeObjectiveParts, inventoryIsCurrent, partCoverage, withPartTargets,
+  missedOpenPart, buildObjectivePartsPrompt, normalizeObjectiveParts, inventoryIsCurrent, partCoverage, withPartTargets,
   objectivePartsPrompt, validatedPartId, answeredForParts, nextParts, quoteSupported,
   combineInventories, sourceMatches, legacyPartsSourceVersion, partStatus, partsSummary, partsEarnedBetween,
   validatedPartIds, withValidatedParts, partsOfEvent,
@@ -217,6 +217,22 @@ describe("quiz preparation with parts", () => {
     expect(callAIJSON.mock.calls[0][1]).toContain("OBJECTIVE PARTS (required)");
     expect(result.questions[0]?.objectivePartId).toBe(duration.id);
   });
+
+  it("does not let an item on an answered part fill a slot owed to a part never answered", async () => {
+    // LEC 74: "Finish first pass · 1 question" kept producing items on an
+    // already-answered part, so the last open part was never asked.
+    const answeredEvent = (part, at) => ({ at, correct: true, source: "quiz", objectiveIds: ["o115"], objectivePartId: part.id, objectivePartIds: [part.id], questionKey: `k${at}` });
+    const journal = [answeredEvent(duration, 1), answeredEvent(schizoaffective, 2)];
+    const onAnswered = { stem: "A 30-year-old has psychosis for 2 weeks with no mood episode during an illness that otherwise includes major depression. Which diagnosis fits best?", choices: { A: "Schizoaffective disorder", B: "Major depression with psychotic features" }, correct: "A", objectiveIds: ["o115"], objectivePartId: schizoaffective.id };
+    const onOpen = { stem: "A 40-year-old is mute, holds rigid postures for hours and does not respond to the examiner. Which feature cluster is present?", choices: { A: "Catatonia", B: "Delirium" }, correct: "A", objectiveIds: ["o115"], objectivePartId: catatonia.id };
+    const callAIJSON = vi.fn().mockResolvedValueOnce({ questions: [onAnswered] }).mockResolvedValue({ questions: [onOpen] });
+    const result = await prepareObjectiveQuiz(
+      { objectives: [objective], lectureIdHint: "L67", blockId: "b", sourcePages: pages, lectureText: pages.map(page => page.text).join("\n").repeat(4), questionCount: 1, evidenceModel: { objectives: {}, learningJournal: journal } },
+      { callAIJSON, ensureObjectiveParts: vi.fn().mockResolvedValue(inventory), prepareBatchSize: 1, reviewBatchSize: 1, maxPrepareAttempts: 3, skipQuestionAudit: true }
+    );
+    expect(result.questions.map(question => question.objectivePartId)).toEqual([catatonia.id]);
+    expect(callAIJSON.mock.calls[1][1]).toContain("Catatonia");
+  });
 });
 
 describe("parts across lectures (exam and CBSE dashboards)", () => {
@@ -263,5 +279,24 @@ describe("Today's schedule context", () => {
     const context = buildScheduleContext({ blockId: "b", terms: [{ id: "t", blocks: [{ id: "b", name: "B" }] }], lectures: [lecture], objectives: { b: [{ ...objective, linkedLecId: "L67" }] }, learnerEvidence: { learningJournal: [] }, parts: inventory });
     expect(context.objectives[0]._parts).toHaveLength(3);
     expect(objectivePracticePlan(context.objectives, {}).rows[0].missingRequirements.join(" ")).toMatch(/parts to earn/);
+  });
+});
+
+describe("missedOpenPart", () => {
+  const objective = { id: "o", _targetPartIds: ["ftd", "lewy"], _parts: [
+    { id: "lewy", label: "Lewy body: antipsychotic sensitivity", attempts: 4, covered: true },
+    { id: "ftd", label: "Frontotemporal dementia: management", attempts: 0, covered: false },
+  ] };
+  it("flags an item that tests an answered part while a targeted part is still open", () => {
+    expect(missedOpenPart({ objectiveIds: ["o"], objectivePartIds: ["lewy"] }, [objective])?.id).toBe("ftd");
+    expect(missedOpenPart({ objectiveIds: ["o"] }, [objective])?.id).toBe("ftd");
+  });
+  it("accepts an item covering the open part, and stops owing it once this quiz covers it", () => {
+    expect(missedOpenPart({ objectiveIds: ["o"], objectivePartIds: ["ftd"] }, [objective])).toBeNull();
+    expect(missedOpenPart({ objectiveIds: ["o"], objectivePartIds: ["lewy"] }, [objective], [{ objectivePartIds: ["ftd"] }])).toBeNull();
+  });
+  it("owes nothing for an objective without open targeted parts", () => {
+    expect(missedOpenPart({ objectiveIds: ["o"], objectivePartIds: ["lewy"] }, [{ ...objective, _targetPartIds: ["lewy"] }])).toBeNull();
+    expect(missedOpenPart({ objectiveIds: ["x"] }, [objective])).toBeNull();
   });
 });

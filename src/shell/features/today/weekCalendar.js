@@ -249,8 +249,15 @@ export function dayQueue(day) {
  * above the frozen cap.
  */
 /** A queue item counts as done when checked today, or a first pass that is now complete. */
+/**
+ * A first pass (new or catch-up) is done only when every objective part has
+ * been answered once; a quiz taken today does not finish it early. Reviews, and
+ * lectures with no objectives to pass, are done once studied or checked today.
+ */
 export function queueItemDone(item, doneIds = new Set()) {
-  return Boolean(doneIds?.has?.(item.row.id) || (item.kind === "first" && item.row.firstPass?.complete));
+  const firstPass = item.row.firstPass;
+  if (item.kind !== "review" && firstPass?.total > 0) return Boolean(firstPass.complete);
+  return Boolean(doneIds?.has?.(item.row.id) || (item.kind === "first" && firstPass?.complete));
 }
 
 export function frozenDayQueue({ stored, fresh = [], rows = [], limit = DAILY_LIMIT }) {

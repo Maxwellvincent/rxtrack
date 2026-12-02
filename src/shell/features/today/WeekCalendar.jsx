@@ -21,7 +21,7 @@ function LectureRow({ row, onStudy, onReview, review = false, done = false, stud
     <button type="button" onClick={() => review && onReview ? onReview(row) : onStudy?.(row.id)}
       title={`${row.title} · ${status}${row.strength?.accuracy != null ? ` · ${Math.round(row.strength.accuracy * 100)}% correct` : ""}${row.movedFrom ? ` · moved from ${shortDay(row.movedFrom)} to keep the day under the limit` : ""}`}
       className="flex w-full items-baseline gap-1.5 rounded px-1.5 py-1 text-left text-xs hover:bg-bg">
-      <span aria-hidden="true" className="w-3 shrink-0 font-mono">{done || studied ? "✓" : review ? "↻" : passMark(row.firstPass, row.sourceBlocked)}</span>
+      <span aria-hidden="true" className="w-3 shrink-0 font-mono">{done || (studied && (row.firstPass?.complete || !row.firstPass?.total)) ? "✓" : review ? "↻" : passMark(row.firstPass, row.sourceBlocked)}</span>
       <span className={`shrink-0 font-semibold ${done ? "text-text-3 line-through" : ""}`}>{label}</span>
       <span className="min-w-0 flex-1 truncate text-text-2">{shortTitle(row)}</span>
       {meta && <span className="shrink-0 text-[11px] text-text-3">{meta}</span>}

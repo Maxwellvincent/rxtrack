@@ -330,6 +330,25 @@ export function unattemptedParts(objective) {
   return parts.filter((part) => !(part.attempts > 0 || part.covered));
 }
 
+/**
+ * The open part a quiz still owes this question's objective but the question
+ * does not test. A first-pass slot is planned for a part never answered; an
+ * item on an already-answered part must not fill it, or the last open part is
+ * never asked (LEC 74 got four items on one part while another stayed open).
+ * Null when the question covers an owed part or nothing is owed.
+ */
+export function missedOpenPart(question, objectives = [], accepted = []) {
+  const covered = new Set(accepted.flatMap((item) => partIdsOf(item)));
+  const tested = partIdsOf(question);
+  for (const id of question?.objectiveIds || []) {
+    const objective = objectives.find((row) => String(row?.id || row?.code) === String(id));
+    const targets = new Set(objective?._targetPartIds || []);
+    const owed = unattemptedParts(objective).filter((part) => targets.has(part.id) && !covered.has(part.id));
+    if (owed.length && !owed.some((part) => tested.includes(part.id))) return owed[0];
+  }
+  return null;
+}
+
 /** First-pass items planned for an objective with this many open parts (comparison items cover two). */
 export function firstPassSlots(openParts = 0) {
   return Math.ceil(Math.max(0, Number(openParts) || 0) / FIRST_PASS_PARTS_PER_QUESTION);

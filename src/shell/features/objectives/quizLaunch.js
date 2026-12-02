@@ -3,7 +3,7 @@ import { sourceGapOutcome } from "../../../engine/objectiveSourceGaps.js";
 import {objectivesWithConnectionGaps} from '../../../engine/objectiveConnections.js';
 import { withSchoolEmphasis } from "../../../engine/schoolEmphasis.js";
 import { withLadderTargets } from "../../../engine/masteryLadder.js";
-import { withPartTargets, withValidatedParts, objectivePartsPrompt, unattemptedParts, partTargetsFor, partIdsOf, firstPassSlots } from "../../../engine/objectiveParts.js";
+import { withPartTargets, withValidatedParts, objectivePartsPrompt, unattemptedParts, partTargetsFor, partIdsOf, firstPassSlots, missedOpenPart } from "../../../engine/objectiveParts.js";
 import { objectiveOrderProfile as ladderOrderProfile } from "../../../engine/questionOrder.js";
 import {repairTransferPlan} from "../../../engine/repairTransfer.js";
 import { prepareLectureQuestionContext } from '../../../engine/lectureQuestionContext.js';
@@ -1051,8 +1051,17 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
           question = { ...question, crossLecture: { partnerLectureId: crossPartner.id, partnerTitle: crossPartner.title, ...(partnerObjectiveId ? { partnerObjectiveId } : {}) }, ...(partnerObjectiveId ? { secondaryObjectiveIds: [partnerObjectiveId] } : {}) };
           crossObtained += 1;
         }
+        if (partsInventory) {
+          question = withValidatedParts(question, partsInventory);
+          const owed = missedOpenPart(question, args.objectives || [], accepted);
+          if (owed) {
+            reject("missed_open_part");
+            const quote = Object.values(partsInventory.objectives || {}).flatMap(row => row.parts || []).find(part => part.id === owed.id)?.quote;
+            rejectionFeedback.push({ objectiveIds: question.objectiveIds || [], text: `FIRST PASS: this objective still has a part never answered: "${owed.label}" (objectivePartId ${owed.id})${quote ? `, taught as: "${String(quote).slice(0, 300)}"` : ""}. Write the item on that part and tag it with that objectivePartId; an item on an already-answered part cannot fill this slot.` });
+            continue;
+          }
+        }
         seen.add(key);
-        if (partsInventory) question = withValidatedParts(question, partsInventory);
         accepted.push(question);
         newlyAccepted.push(question);
         if (accepted.length >= requested) break;

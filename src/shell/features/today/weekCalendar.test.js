@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildWeekCalendar, firstPassBudget, frozenDayQueue, lectureReviewNeed, planStudyLoad, weekStart, withStudiedSwaps } from "./weekCalendar.js";
+import { queueItemDone, buildWeekCalendar, firstPassBudget, frozenDayQueue, lectureReviewNeed, planStudyLoad, weekStart, withStudiedSwaps } from "./weekCalendar.js";
 import { setStudyDayUser } from "../../../studyDay.js";
 
 const local = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
@@ -228,5 +228,20 @@ describe("firstPassBudget", () => {
     ];
     const budget = firstPassBudget(rows, new Date(2026, 11, 1), "2026-12-08");
     expect(budget).toEqual({ questions: 35, lectures: 2, unmapped: 1, daysLeft: 7, perDay: 5 });
+  });
+});
+
+describe("queueItemDone", () => {
+  const row = (firstPass) => ({ row: { id: "L74", firstPass } });
+  const studiedToday = new Set(["L74"]);
+  it("keeps a first pass open until every objective part has been answered, even after a quiz today", () => {
+    expect(queueItemDone({ ...row({ complete: false, covered: 25, total: 26 }), kind: "first" }, studiedToday)).toBe(false);
+    expect(queueItemDone({ ...row({ complete: false, covered: 25, total: 26 }), kind: "catchup" }, studiedToday)).toBe(false);
+    expect(queueItemDone({ ...row({ complete: true, covered: 26, total: 26 }), kind: "catchup" })).toBe(true);
+  });
+  it("counts a review, or a lecture with no objectives to pass, as done once studied today", () => {
+    expect(queueItemDone({ ...row({ complete: false, covered: 3, total: 6 }), kind: "review" }, studiedToday)).toBe(true);
+    expect(queueItemDone({ ...row({ complete: false, covered: 0, total: 0 }), kind: "first" }, studiedToday)).toBe(true);
+    expect(queueItemDone({ ...row({ complete: false, covered: 0, total: 0 }), kind: "first" })).toBe(false);
   });
 });

@@ -41,6 +41,10 @@ it("shows today's frozen plan with done items checked and a done/planned count",
   act(() => [...today().querySelectorAll("button")].find((b) => b.textContent.includes("Continue")).click());
   expect(onStudy).toHaveBeenCalledWith("a");
   render(new Set(["a", "c"]));
+  // "a" was studied today but its first pass is still open: not done, not struck through.
+  expect(today().textContent).toContain("2/3 done");
+  todayQueue[0] = { row: { ...todayQueue[0].row, firstPass: { complete: true, covered: 4, total: 4 } }, kind: "first" };
+  render(new Set(["a", "c"]));
   expect(today().textContent).toContain("✓ 3/3 done");
   expect(today().textContent).toContain("Today's plan is done");
   act(() => root.unmount());
