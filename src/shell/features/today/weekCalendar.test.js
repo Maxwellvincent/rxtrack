@@ -85,6 +85,17 @@ describe("planStudyLoad", () => {
     for (const day of plan.byDay.values()) expect(day.items.length).toBeLessThanOrEqual(3);
     expect(plan.unscheduled.length).toBe(30 - 3 * 6);
   });
+
+  it("puts each day's assigned lectures on that day; the catch-up backlog flexes around them", () => {
+    // A backlog large enough to fill every first-pass slot before the exam.
+    const backlog = Array.from({ length: 20 }, (_, i) => row(`old${i}`, "2026-11-20", [], fp(false)));
+    const assigned = ["73", "74", "75", "76"].map((n) => row(`LEC ${n}`, "2026-11-28", [], fp(false)));
+    const plan = planStudyLoad([...backlog, ...assigned], { todayKey: "2026-11-25", examKey: "2026-12-01" });
+    const onDay = plan.byDay.get("2026-11-28").items.map((item) => item.row.id);
+    for (const item of assigned) expect(onDay).toContain(item.id);
+    expect(plan.unscheduled.map((r) => r.id).filter((id) => id.startsWith("LEC"))).toEqual([]);
+    for (const day of plan.byDay.values()) expect(day.items.length).toBeLessThanOrEqual(6);
+  });
 });
 
 describe("review priority by mastery", () => {

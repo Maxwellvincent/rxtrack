@@ -51,7 +51,8 @@ export const DAILY_FIRST_PASS_LIMIT = 3; // new material per day
 
 /**
  * Plan today … the day before the exam with at most DAILY_LIMIT lectures a day.
- * First passes come first (oldest first, at most DAILY_FIRST_PASS_LIMIT a day);
+ * Lectures given on a day are placed on that day first; catch-up first passes
+ * follow (oldest first, at most DAILY_FIRST_PASS_LIMIT first passes a day);
  * reviews fill the rest in order of need. A review whose window passes with no
  * room is dropped (lowest need first) instead of overloading a day; first passes
  * that cannot fit before the exam are returned as `unscheduled`.
@@ -95,9 +96,17 @@ export function planStudyLoad(rows, { todayKey, examKey = null, horizonDays = 14
     const room = () => day.items.length < limit;
     const place = (item) => { pending.delete(item); has.add(item.row.id); day.items.push(item); day.units = day.items.length; };
     const ready = [...pending].filter((item) => item.earliest <= key);
-    // 1. First passes, oldest first, capped so reviews still get time.
+    // 0. Lectures given today are today's work. The catch-up backlog flexes
+    // around them; otherwise an older backlog pushes each new lecture later
+    // until the exam leaves no room for it.
     let firsts = 0;
-    for (const item of ready.filter((i) => i.kind !== "review").sort(firstOrder)) {
+    for (const item of ready.filter((i) => i.kind === "first" && i.ideal === key).sort(firstOrder)) {
+      if (!room()) break;
+      if (has.has(item.row.id)) continue;
+      place(item); firsts += 1;
+    }
+    // 1. Other first passes (catch-up), oldest first, capped so reviews still get time.
+    for (const item of ready.filter((i) => i.kind !== "review" && pending.has(i)).sort(firstOrder)) {
       if (firsts >= firstPassLimit || !room()) break;
       if (has.has(item.row.id)) continue;
       place(item); firsts += 1;

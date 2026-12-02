@@ -459,8 +459,9 @@ that day but not studied follow under "Given" with first-pass status
 anything was studied on it. From today to the
 day before the exam, `planStudyLoad` plans each day under a daily limit
 (default 6 lectures, 4–8 selectable and stored per block as
-`rxt-daily-limit:{blockId}`): first passes first, oldest first, at most half
-the limit a day; then reviews (↻) ordered by need from `lectureReviewNeed`
+`rxt-daily-limit:{blockId}`): lectures given that day go on that day first;
+catch-up first passes follow, oldest first, sharing at most half the limit a day
+with them; then reviews (↻) ordered by need from `lectureReviewNeed`
 (lower accuracy, struggling objectives and thin evidence rank higher).
 Lectures with first pass done, ≥80% independent accuracy over enough answers
 and nothing struggling get no reviews. Reviews may move two days earlier or one
