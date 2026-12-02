@@ -26,8 +26,12 @@ export const MAX_PARTS = 8;
 export const PART_EARN_CORRECT = 2;
 /** Most parts one comparison item may claim. */
 export const MAX_PARTS_PER_ITEM = 3;
-/** First-pass planning: one item is asked to cover up to this many open parts. */
-export const FIRST_PASS_PARTS_PER_QUESTION = 2;
+/**
+ * First-pass planning: one question per open part. The writer may still pair
+ * two parts into a comparison item, but sizing on that guess left parts open
+ * and forced another sitting, so a first pass is sized to finish in one go.
+ */
+export const FIRST_PASS_PARTS_PER_QUESTION = 1;
 const norm = (value) => String(value || "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 const objectiveKey = (objective) => String(objective?.id || objective?.code || "");
 // Same hash as stores/learnerEvidence.questionEvidenceKey (journal events carry
@@ -333,8 +337,7 @@ export function firstPassSlots(openParts = 0) {
 
 /**
  * Questions still needed to finish a lecture's first pass. A multi-part
- * objective needs one item per two unanswered parts (the writer pairs parts the
- * lecture contrasts into one comparison item; maxQuestions assumes no pairing).
+ * objective needs one item per unanswered part (maxQuestions is the same count).
  * An objective without parts that has never been answered needs one.
  */
 export function firstPassQuestionsRemaining(objectives = [], isWorked = () => false) {

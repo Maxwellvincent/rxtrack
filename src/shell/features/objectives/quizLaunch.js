@@ -132,7 +132,7 @@ export function buildAdaptiveObjectivePlan(objectives, questionCount) {
     .sort((a, b) => (Number(b.objective._schoolEmphasis) || 0) - (Number(a.objective._schoolEmphasis) || 0) || a.index - b.index)
     .map(row => row.objective);
   if (openParts.length) {
-    // A comparison item can cover two open parts, so each objective gets one slot per two.
+    // One slot per open part, so a first pass finishes in one sitting.
     const openCount = new Map(openParts.map(objective => [objective.id || objective.code, firstPassSlots(unattemptedParts(objective).length)]));
     for (let pass = 0; remaining > 0; pass += 1) {
       const due = openParts.filter(objective => openCount.get(objective.id || objective.code) > pass);

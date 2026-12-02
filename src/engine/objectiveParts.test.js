@@ -155,9 +155,9 @@ describe("comparison items", () => {
     expect(partsOfEvent({ questionKey: "q-old" }, inventory)).toEqual([duration.id]);
   });
 
-  it("plans one question per two open parts and lists every open part", () => {
+  it("plans one question per open part and lists every open part", () => {
     const parts = [{ id: "p1", attempts: 1, covered: true }, { id: "p2" }, { id: "p3" }, { id: "p4" }].map(part => ({ attempts: 0, covered: false, ...part }));
-    expect(firstPassQuestionsRemaining([{ _parts: parts }, { id: "single" }], () => false)).toEqual({ questions: 3, maxQuestions: 4, parts: 3, partsTotal: 4 });
+    expect(firstPassQuestionsRemaining([{ _parts: parts }, { id: "single" }], () => false)).toEqual({ questions: 4, maxQuestions: 4, parts: 3, partsTotal: 4 });
     expect(partTargetsFor({ _parts: parts }, 2)).toEqual(["p2", "p3", "p4"]);
     expect(objectivePartsPrompt([{ id: "o", _parts: parts, _targetPartIds: ["p2", "p3", "p4"] }])).toContain("comparison item");
   });

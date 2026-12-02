@@ -1561,7 +1561,7 @@ export function LectureStudyFlow({
             {firstPassLeft.partsTotal > 0 && (
               <p className="text-xs text-text-2">
                 {firstPassLeft.questions > 0
-                  ? `○ First pass: ${firstPassLeft.partsTotal - firstPassLeft.parts}/${firstPassLeft.partsTotal} objective parts answered · ${firstPassLeft.maxQuestions > firstPassLeft.questions ? `${firstPassLeft.questions}–${firstPassLeft.maxQuestions}` : firstPassLeft.questions} question${firstPassLeft.maxQuestions === 1 ? "" : "s"} left (comparison questions cover 2 parts)${firstPassLeft.questions > FIRST_PASS_QUIZ_MAX ? ` (${Math.ceil(firstPassLeft.questions / FIRST_PASS_QUIZ_MAX)} sittings)` : ""}`
+                  ? `○ First pass: ${firstPassLeft.partsTotal - firstPassLeft.parts}/${firstPassLeft.partsTotal} objective parts answered · ${firstPassLeft.questions} question${firstPassLeft.questions === 1 ? "" : "s"} left${firstPassLeft.questions > FIRST_PASS_QUIZ_MAX ? ` (${Math.ceil(firstPassLeft.questions / FIRST_PASS_QUIZ_MAX)} sittings)` : ""}`
                   : `✓ First pass complete: all ${firstPassLeft.partsTotal} objective parts answered`}
               </p>
             )}

@@ -56,6 +56,6 @@ it('separates a correct current result from historical repairs and unsampled obj
  expect(host.textContent).toContain('Historical repair queue');
  expect(host.textContent).toContain('Old pathway');
  expect(host.textContent).toContain('This exam tested 1 of 3 objectives');
- expect(host.textContent).toContain('The other 2 were not tested');
+ expect(host.textContent).toContain('The other 2 were not in this quiz');
  act(()=>root.unmount());
 });

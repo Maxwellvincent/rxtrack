@@ -1215,15 +1215,16 @@ it('keeps a selected delayed-transfer objective even when another objective is u
 
 describe("first pass over objective parts", () => {
   const part = (id, attempts = 0) => ({ id, label: id, attempts, covered: attempts > 0, earned: false, struggling: false });
-  it("gives one slot per two unanswered parts and lists every open part as a target", () => {
+  it("gives one slot per unanswered part and lists every open part as a target", () => {
     const objectives = [
       { id: "a", status: "developing", _parts: [part("a1", 1), part("a2"), part("a3"), part("a4")] },
       { id: "b", status: "developing", _parts: [part("b1", 2), part("b2")] },
       { id: "c", status: "untested" },
     ];
-    const plan = buildAdaptiveObjectivePlan(objectives, 4);
+    const plan = buildAdaptiveObjectivePlan(objectives, 5);
     const byId = Object.fromEntries(plan.map(row => [row.id, row]));
-    expect(byId.a._targetQuestionCount).toBe(2);
+    expect(byId.a._targetQuestionCount).toBe(3);
+    expect(byId.b._targetQuestionCount).toBe(1);
     expect(byId.a._targetPartIds).toEqual(["a2", "a3", "a4"]);
     expect(byId.b._targetPartIds).toEqual(["b2"]);
     expect(byId.c._targetQuestionCount).toBe(1);
