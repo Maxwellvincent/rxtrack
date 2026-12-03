@@ -115,13 +115,30 @@ export function cbseSourceCounts(pool = [], term = "all") {
   const scoped = pool.filter(question => term === "all" || question.sourceTermName === term);
   return Object.fromEntries(CBSE_SOURCE_OPTIONS.map(option => [option.id, scoped.filter(question => sourceMatches(question, option.id)).length]));
 }
-export function selectCbseQuestions(pool, progress, { count = 15, mode = "balanced", source = "all", term = "all", random = Math.random } = {}) {
+export function selectCbseQuestions(pool, progress, { count = 15, mode = "balanced", source = "all", term = "all", random = Math.random, todayStart = null } = {}) {
+  // "repair-first" (the BSCE daily set): misses from earlier days come back
+  // first (spaced re-ask until answered right), then the weak-first mix; a
+  // question missed today waits for tomorrow. A short pool yields a short set.
+  if (mode === "repair-first") {
+    const start = todayStart ?? new Date().setHours(0, 0, 0, 0);
+    const eligible = pool.filter(q => sourceMatches(q, source) && (term === "all" || q.sourceTermName === term));
+    const historyOf = q => progress.itemHistory.get(cbseQuestionKey(q));
+    const dueMisses = eligible.filter(q => { const h = historyOf(q); return h?.correct === false && h.at < start; })
+      .sort((a, b) => historyOf(a).at - historyOf(b).at);
+    const touchedToday = q => (historyOf(q)?.at || 0) >= start;
+    const rest = eligible.filter(q => !dueMisses.includes(q) && !touchedToday(q));
+    const take = Math.min(count, dueMisses.length + rest.length);
+    const fill = take - Math.min(take, dueMisses.length);
+    const mixed = fill ? selectCbseQuestions(rest, progress, { count: fill, mode: "weak-first", random }).questions || [] : [];
+    return { questions: [...dueMisses.slice(0, take), ...mixed] };
+  }
   const weakLectures = new Set(progress.reports.flatMap(row => row.linkedLecIds || []));
   const weakObjectives = new Set(progress.objectives.filter(row => row.state === "struggling").map(row => row.id));
   const eligible = pool.filter(q => sourceMatches(q, source) && (term === "all" || q.sourceTermName === term));
   const ranked = eligible.map(q => {
     const history = progress.itemHistory.get(cbseQuestionKey(q));
-    const weak = history?.correct === false || weakLectures.has(q.lectureId) || q.objectiveIds?.some(id => weakObjectives.has(id));
+    // Boolean: an unlinked question (no objectiveIds) must score 0, not NaN, or the sort breaks.
+    const weak = Boolean(history?.correct === false || weakLectures.has(q.lectureId) || q.objectiveIds?.some(id => weakObjectives.has(id)));
     // "weak-first" ranks like "weak" but backfills from the rest of the pool.
     return { q, score: mode === "weak" || mode === "weak-first" ? Number(weak) * 10 + Number(!history) : mode === "unseen" ? Number(!history) * 10 : Number(weak) * 2 + Number(!history) * 2, tie: random() };
   }).filter(item => mode !== "unseen" || !progress.itemHistory.has(cbseQuestionKey(item.q)))
@@ -132,4 +149,22 @@ export function selectCbseQuestions(pool, progress, { count = 15, mode = "balanc
   for (const { q } of ranked) { const key=q.sourceBlockId || "unassigned"; if (!queues.has(key)) queues.set(key,[]); queues.get(key).push(q); }
   while (selected.length < count) for (const queue of queues.values()) { if (queue.length && selected.length < count) selected.push(queue.shift()); }
   return { questions: selected };
+}
+
+/**
+ * BSCE date and every other block's exam date, for the BSCE daily set
+ * (`engine/bsceDaily.js`). Exam dates saved per block (rxt-exam-dates) win
+ * over the date on the block.
+ */
+export function bsceScheduleInputs(terms = [], examDates = {}) {
+  const blocks = terms.flatMap(term => term.blocks || []);
+  const dateOf = block => String(examDates?.[block.id] || block.examDate || "").slice(0, 10) || null;
+  const cbse = blocks.find(block => block.id === CBSE_BLOCK_ID);
+  // Saved dates also count for blocks not in the loaded terms; "__…" keys
+  // (e.g. "__comprehensive") are not blocks.
+  const savedOthers = Object.entries(examDates || {}).filter(([id]) => id !== CBSE_BLOCK_ID && !id.startsWith("__")).map(([, date]) => String(date || "").slice(0, 10));
+  return {
+    bsceExamDate: cbse ? dateOf(cbse) : String(examDates?.__comprehensive || "").slice(0, 10) || null,
+    otherExamDates: [...new Set([...blocks.filter(block => block.id !== CBSE_BLOCK_ID).map(dateOf), ...savedOthers].filter(Boolean))],
+  };
 }

@@ -5,6 +5,7 @@ import * as sourceGapsStore from "../../../stores/objectiveSourceGaps.js";
 import { useStoreResource } from "../../hooks/useStoreResource.js";
 import { resolveTodayQueue, sharedQueueFor, withSharedQueue } from "./todayQueueSync.js";
 import { useCallback, useState, useMemo, useEffect } from "react";
+import { useBsceToday } from "./useBsceToday.js";
 import { Button } from "../../../ui/Button.jsx";
 import { useToday } from "./useToday.js";
 import { SchoolReviewCard } from "./SchoolReviewCard.jsx";
@@ -912,9 +913,11 @@ function ExamDatePicker({ blockId, userId }) {
 
 // ─── Main Today component ─────────────────────────────────────────────────────
 
-export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, onOpenExam, quizBusyLectureId = null }) {
+export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, onOpenExam, onOpenBsce = null, quizBusyLectureId = null }) {
   const { context, daily, examDate, daysLeft, logPreRead, preReadFor, workAhead, objectivesForTask, todayKey } =
     useToday(blockId, userId);
+  // BSCE daily set beside this block's plan (engine/bsceDaily.js).
+  const bsce = useBsceToday(userId, Boolean(onOpenBsce), todayKey);
 
   const [preReadTarget, setPreReadTarget] = useState(null);
 
@@ -1132,7 +1135,7 @@ export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, o
         <div hidden={todayView !== "plan"} className="flex flex-col gap-3">
           {daily?.reviewsSuspended && <div className="today-note" role="status">Routine reviews paused: this block has ended. History and manual review remain available, along with comprehensive/CBSE practice.</div>}
           {logFeedback && <div className="today-feedback" role="status">{logFeedback}</div>}
-          <TodayPlan queue={todayQueue} bumped={todaySwaps.bumped} extra={todaySwaps.extra} cap={dailyLimit} unscheduled={todayCal?.unscheduled || []} passShort={todayCal?.passShort || []} budget={todayCal?.firstPassBudget || null} doneIds={checkedForToday} onStudy={onStudy} onReview={onReview} onSkim={onSkim} busy={quizBusyLectureId} />
+          <TodayPlan queue={todayQueue} bumped={todaySwaps.bumped} extra={todaySwaps.extra} cap={dailyLimit} unscheduled={todayCal?.unscheduled || []} passShort={todayCal?.passShort || []} budget={todayCal?.firstPassBudget || null} doneIds={checkedForToday} onStudy={onStudy} onReview={onReview} onSkim={onSkim} busy={quizBusyLectureId} bsce={bsce} onBsce={onOpenBsce} />
 
           <WorkAheadSection
         workAhead={workAhead}

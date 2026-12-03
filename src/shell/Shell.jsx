@@ -214,6 +214,9 @@ function ShellMain({ theme, toggle, userId }) {
   // next upcoming exam (NB 3 → CBSE the day after); a block picked this session stays.
   const [pickedThisSession, setPickedThisSession] = useState(false);
   const pickBlock = useCallback((id) => { setPickedThisSession(true); setSelectedBlockId(id); }, []);
+  // Today's plan "BSCE set" row opens CBSE Prep and starts today's set there.
+  const [bsceAutoStart, setBsceAutoStart] = useState(false);
+  const openBsce = useCallback(() => { setBsceAutoStart(true); pickBlock(CBSE_BLOCK_ID); }, [pickBlock]);
   const [openedOn] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
   const planningExamDates = useMemo(() => ({ ...Object.fromEntries(blocks.filter((b) => b.examDate).map((b) => [b.id, b.examDate])), ...(examDates.data || {}) }), [blocks, examDates.data]);
   const restoredExamPassed = !pickedThisSession && !!selectedBlockId && String(planningExamDates[selectedBlockId] || "9999").slice(0, 10) < openedOn;
@@ -451,7 +454,7 @@ function ShellMain({ theme, toggle, userId }) {
               />
             </div>
           ) : activeBlockId === CBSE_BLOCK_ID ? (
-            <CbseDashboard userId={userId} block={active} onReviewLecture={id => { switchTab("lectures"); onStudyLecture(id); }} onManageSources={id => { pickBlock(id); setShowQuestionBanks(true); }} onUploadBanks={() => setShowQuestionBanks(true)} />
+            <CbseDashboard userId={userId} block={active} autoStartToday={bsceAutoStart} onAutoStarted={() => setBsceAutoStart(false)} onReviewLecture={id => { switchTab("lectures"); onStudyLecture(id); }} onManageSources={id => { pickBlock(id); setShowQuestionBanks(true); }} onUploadBanks={() => setShowQuestionBanks(true)} />
           ) : tab === "lectures" && activeBlockId ? (
             <LectureList
               blockId={activeBlockId}
@@ -501,6 +504,7 @@ function ShellMain({ theme, toggle, userId }) {
                   onStudyLecture={onStudyLecture}
                   onStartObjectiveQuiz={onStartObjectiveQuiz}
                   onOpenExam={() => switchTab("exam")}
+                  onOpenBsce={blocks.some((b) => b.id === CBSE_BLOCK_ID) ? openBsce : null}
                 />
               </div>
             </div>

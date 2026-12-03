@@ -84,3 +84,34 @@ it("counts a pick recorded on an uploaded quiz review as an early attempt that l
   expect([...after.itemHistory.values()]).toEqual([{ correct: true, at: 5, value: "A" }]);
   expect(after.answered).toBe(1);
 });
+
+describe("repair-first daily set", () => {
+  const q = (id, block) => ({ questionId: id, stem: `Stem ${id} about a distinct finding`, choices: { A: `a${id}`, B: `b${id}` }, correct: "A", sourceBlockId: block });
+  it("asks misses from earlier days first, then weak and unseen, never today's misses twice", async () => {
+    const { cbseQuestionKey } = await import("./cbsePrep.js");
+    const pool = [q("old-miss", "b1"), q("today-miss", "b1"), q("right", "b2"), q("fresh1", "b2"), q("fresh2", "b1")];
+    const todayStart = 1000;
+    const itemHistory = new Map([
+      [cbseQuestionKey(pool[0]), { correct: false, at: 500 }],
+      [cbseQuestionKey(pool[1]), { correct: false, at: 1500 }],
+      [cbseQuestionKey(pool[2]), { correct: true, at: 500 }],
+    ]);
+    const progress = { reports: [], objectives: [], itemHistory };
+    const picked = selectCbseQuestions(pool, progress, { count: 3, mode: "repair-first", todayStart, random: () => .5 }).questions.map(x => x.questionId);
+    expect(picked[0]).toBe("old-miss");
+    expect(picked).not.toContain("today-miss");
+    expect(picked).toEqual(expect.arrayContaining(["fresh1", "fresh2"]));
+    // A small pool still yields a set instead of an error.
+    expect(selectCbseQuestions(pool, progress, { count: 50, mode: "repair-first", todayStart }).questions.length).toBe(4);
+  });
+});
+
+describe("bsceScheduleInputs", () => {
+  it("reads the BSCE date and the other blocks' exam dates, saved dates first", async () => {
+    const { bsceScheduleInputs } = await import("./cbsePrep.js");
+    const terms = [{ blocks: [{ id: "nb3", examDate: "2026-12-05" }, { id: "old" }] }, { blocks: [{ id: CBSE_BLOCK_ID, examDate: "2026-12-09" }] }];
+    expect(bsceScheduleInputs(terms, { nb3: "2026-12-07" })).toEqual({ bsceExamDate: "2026-12-09", otherExamDates: ["2026-12-07"] });
+    // A saved date for a block missing from the loaded terms still counts.
+    expect(bsceScheduleInputs([], { __comprehensive: "2026-12-09", "29c4": "2026-12-07" })).toEqual({ bsceExamDate: "2026-12-09", otherExamDates: ["2026-12-07"] });
+  });
+});

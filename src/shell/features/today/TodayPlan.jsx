@@ -18,11 +18,30 @@ const reviewButtonLabel = (row) => {
 const shortTitle = (row) => String(row.title || "").replace(/^(NB\s+)?(DLA\s+)?\d+\s*[-–:]?\s*/i, "") || row.title;
 
 /**
+ * The BSCE daily set beside the block plan: earlier misses first, then weak
+ * and unseen school questions. Opens CBSE Prep and starts (or resumes) it.
+ */
+export function BsceRow({ bsce, onStart }) {
+  const finished = bsce.count > 0 && bsce.done >= bsce.count;
+  const status = bsce.phase === "other-exam"
+    ? "exam day: no BSCE set planned"
+    : `${Math.min(bsce.done, bsce.count)}/${bsce.count} today · misses first${bsce.phase === "alongside" ? ` · bigger sets after ${bsce.nextOther}` : " · final push"}`;
+  return <div className={`flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm ${finished ? "opacity-60" : ""}`}>
+    <span aria-hidden="true" className="w-4 font-mono">{finished ? "✓" : "◇"}</span>
+    <span className="shrink-0 font-semibold">BSCE set</span>
+    <span className="min-w-0 flex-1 truncate text-xs text-text-3">{status}</span>
+    <button type="button" onClick={onStart} className="shrink-0 rounded border border-border px-2 py-0.5 text-xs">
+      {finished ? "More" : bsce.phase === "other-exam" ? "Optional" : bsce.done ? "Continue" : `Start ${bsce.count}`}
+    </button>
+  </div>;
+}
+
+/**
  * Today's planned lectures (the calendar's today column) as one queue: first
  * passes, then reviews as 10-question quizzes on weak objectives. Start /
  * Continue opens the first item not done yet; come back here for the next one.
  */
-export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unscheduled = [], passShort = [], budget = null, doneIds, onStudy, onReview, onSkim, busy = null }) {
+export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unscheduled = [], passShort = [], budget = null, doneIds, onStudy, onReview, onSkim, busy = null, bsce = null, onBsce = null }) {
   // A first pass finished earlier today counts as done even without a check.
   const isDone = (item) => queueItemDone(item, doneIds);
   const done = queue.filter(isDone).length;
@@ -57,6 +76,7 @@ export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unschedule
         </li>;
       })}
     </ol>}
+    {bsce && onBsce && <BsceRow bsce={bsce} onStart={onBsce} />}
     {(bumped.length > 0 || extra.length > 0) && <p className="text-xs text-text-3">
       {bumped.length > 0 && <>↪ Carried over to the next plan to make room: {bumped.map(label).join(", ")}. </>}
       {extra.length > 0 && <>+ Also studied today (no planned slot left): {extra.map(label).join(", ")}.</>}

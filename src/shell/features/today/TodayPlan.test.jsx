@@ -45,3 +45,19 @@ it("shows a review as a pass: number, objectives left today, done only when all 
   expect(host.textContent).toContain("1 of 1 done today");
   act(() => root.unmount());
 });
+
+it("shows the BSCE daily set with progress and opens it", () => {
+  const host = document.createElement("div"), root = createRoot(host);
+  const onBsce = vi.fn();
+  act(() => root.render(<TodayPlan queue={[]} cap={6} onStudy={() => {}} onReview={() => {}} onSkim={() => {}}
+    bsce={{ count: 20, done: 5, phase: "alongside", nextOther: "2026-12-07" }} onBsce={onBsce} />));
+  expect(host.textContent).toContain("BSCE set");
+  expect(host.textContent).toContain("5/20 today · misses first · bigger sets after 2026-12-07");
+  const button = [...host.querySelectorAll("button")].find((b) => b.textContent === "Continue");
+  act(() => button.click());
+  expect(onBsce).toHaveBeenCalled();
+  act(() => root.render(<TodayPlan queue={[]} cap={6} onStudy={() => {}} onReview={() => {}} onSkim={() => {}}
+    bsce={{ count: 20, done: 20, phase: "alongside", nextOther: "2026-12-07" }} onBsce={onBsce} />));
+  expect(host.textContent).toContain("✓");
+  act(() => root.unmount());
+});
