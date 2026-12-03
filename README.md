@@ -5,7 +5,7 @@
 > updates this file in the same commit as the code. If it disagrees with the
 > tree, this file is the bug.
 >
-> Last verified against the tree: 2026-12-02
+> Last verified against the tree: 2026-12-03
 
 RXTrack is a personal medical-school study app: lectures and their learning
 objectives go in, and the app drives the study loop around them — pre-reads,
@@ -235,7 +235,7 @@ Core: `src/engine/mcq.js` (prompt assembly, review, repair). Routing:
   does not gate acceptance.
 
 **Lecture evidence:** the writer, the independent reviewer and the key-blind solve receive the
-whole lecture (slide pages separated by `\f`, objective-inventory slides dropped) up to
+whole lecture (slide pages separated by `\f`, objective-inventory slides dropped: a page listing three or more objective codes, not counting a footer line of bare codes that only tags a teaching slide, `isObjectiveIndexText`) up to
 `COMPLETE_LECTURE_BUDGET` = 60,000 characters (`schoolAlignment.js`); above that they fall back
 to per-objective retrieval (~2,800 characters per objective). Lecture quizzes and exam practice
 both load page-delimited text, and exam practice fetches the lecture text even when
@@ -284,7 +284,7 @@ writer rarely paired, so first passes left parts open and needed extra sittings;
 first pass is sized to finish in one sitting. Saved
 questions are reused for a first-pass slot only when they test an open part, and a newly written
 question for an objective with an open targeted part is rejected (`missedOpenPart`, issue
-`missed_open_part`) unless it tests one, with feedback naming the part and its lecture quote; and while every remaining slot is owed to a part never answered (any such part, even one the objective's part targets skipped because a missed part took the target), an item on any other objective is rejected too (`unfilledFirstPassPart`). An objective that already counts as mastered still gets slots for its parts never answered. The lecture Practice panel
+`missed_open_part`) unless it tests one, with feedback naming the part and its lecture quote; and while every remaining slot is owed to a part never answered (any such part, even one the objective's part targets skipped because a missed part took the target), an item on any other objective is rejected too (`unfilledFirstPassPart`). The part prompt also hands the writer each targeted part's lecture quote and slide (`taughtAs`), since excerpts are chosen per objective, not per part. An objective that already counts as mastered still gets slots for its parts never answered. The lecture Practice panel
 shows "○ First pass: N/T objective parts answered · K questions left". Its quiz is one
 auto-sized button (`NextQuizButton`, `engine/nextLectureQuiz.js`) with a line saying why: while
 the first pass is open, "▸ First pass · K questions" (one per open part,

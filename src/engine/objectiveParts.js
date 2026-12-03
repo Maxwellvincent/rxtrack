@@ -319,7 +319,7 @@ export function withPartTargets(objectives = [], inventory, journal = []) {
     const coverage = partCoverage(inventory, objectiveKey(objective), journal);
     if (!coverage.length) return objective;
     const targets = nextParts(coverage, Math.max(1, Number(objective._targetQuestionCount) || 1));
-    return { ...objective, _parts: coverage.map(({ id, label, covered, earned, struggling, attempts, earnedAt }) => ({ id, label, covered, earned, struggling, attempts, earnedAt })), _targetPartIds: targets.map((part) => part.id) };
+    return { ...objective, _parts: coverage.map(({ id, label, covered, earned, struggling, attempts, earnedAt, quote, page }) => ({ id, label, covered, earned, struggling, attempts, earnedAt, ...(quote ? { quote } : {}), ...(page ? { page } : {}) })), _targetPartIds: targets.map((part) => part.id) };
   });
 }
 
@@ -420,12 +420,19 @@ export function objectivePartsPrompt(objectives = []) {
     objectiveId: objectiveKey(objective),
     parts: objective._parts.map((part) => ({ partId: part.id, label: part.label, tested: part.covered, earned: Boolean(part.earned), missedLast: Boolean(part.struggling) })),
     testNext: objective._targetPartIds || [],
+    // The lecture text each part to test was taken from. The excerpts sent with
+    // the prompt are chosen by objective, not part, and can miss the slide a
+    // part lives on; without this the writer refuses the slot as unsupported
+    // (LEC 74: FTD management on slide 9 never reached the writer).
+    taughtAs: (objective._targetPartIds || []).map((id) => objective._parts.find((part) => part.id === id))
+      .filter((part) => part?.quote).map((part) => ({ partId: part.id, ...(part.page ? { page: part.page } : {}), lectureQuote: String(part.quote).slice(0, 400) })),
   }));
   if (!rows.length) return "";
   return `OBJECTIVE PARTS (required): each objective below covers several lecture elements. testNext lists the parts to test, in order; it can list more parts than the objective has items. Cover as many listed parts as the items allow, in order:
 - When the lecture contrasts two (at most ${MAX_PARTS_PER_ITEM}) of the listed parts, write ONE comparison item whose correct answer requires telling those parts apart (the distractors come from the other parts), and list every part it truly tests.
 - Otherwise the item tests one part.
 - Never write an item on a part an earlier item already covered while a listed part is untested. Never claim a part the item does not require the learner to know.
+- taughtAs quotes the lecture text where each part to test is taught. It is lecture evidence: build the item on it (with any matching excerpt), and quote it in the reasoning audit.
 Return "objectivePartIds": the exact partIds the item tests (1-${MAX_PARTS_PER_ITEM}), and "objectivePartId": the first of them. They must belong to the item's objective.\n${JSON.stringify(rows)}`;
 }
 

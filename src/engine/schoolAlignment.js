@@ -4,6 +4,20 @@ const STOP = new Set('which following patient most likely normal shows describe 
 const tokens = (s) => new Set((String(s || '').toLowerCase().match(/[a-z][a-z0-9-]{3,}/g) || []).filter(x => !STOP.has(x)));
 const codes = (s) => (String(s || '').toUpperCase().match(/SOM\.[A-Z0-9.]+/g) || []).map(x => x.replace(/\.$/, ''));
 const textOf = (o) => o.objective || o.text || o.content || o.term || '';
+/**
+ * An objective/index slide lists three or more objective codes with their
+ * text. A content slide whose footer only tags the codes it serves (a line of
+ * bare codes, e.g. "SOM...0142; SOM...0173; SOM...0143") is teaching, not an
+ * index: LEC 74 slide 9 (FTD management) was dropped from every prompt
+ * because its footer tagged three codes.
+ */
+export function isObjectiveIndexText(text) {
+  const listed = String(text || '').split(/\n/)
+    .filter(line => !((line.match(/SOM\.[A-Z0-9.]+/g) || []).length >= 2 && /SOM\.[A-Z0-9.]+\s*[;,]/.test(line)
+      && line.replace(/SOM\.[A-Z0-9.]+/g, '').replace(/[\s;,]/g, '') === ''))
+    .join('\n');
+  return (listed.match(/SOM\.[A-Z0-9.]+/g) || []).length >= 3;
+}
 
 export function alignSchoolQuestions(examples = [], objectives = [], atoms = []) {
   const targets = [...objectives.map(o => ({ id: o.id || o.code, code: o.code, text: textOf(o), kind: 'objective' })),
@@ -47,7 +61,7 @@ export function completeLectureEvidence(text, budget = COMPLETE_LECTURE_BUDGET) 
   const pages = String(text || '').split(/\f/);
   if (pages.length < 2) return null;
   const factual = pages.map((text, index) => ({ text, index }))
-    .filter(page => (page.text.match(/SOM\.[A-Z0-9.]+/g) || []).length < 3 && page.text.trim());
+    .filter(page => !isObjectiveIndexText(page.text) && page.text.trim());
   const length = factual.reduce((sum, page) => sum + page.text.length, 0);
   if (!length || length > budget) return null;
   return factual.map(page => `[Lecture excerpt ${page.index + 1}]\n${page.text.trim()}`).join('\n\n');
@@ -58,7 +72,7 @@ export function retrieveLectureEvidence(text, objectives = [], atoms = [], budge
   // occupy the entire retrieval budget and hide the explanatory (blue) slides.
   const pages = String(text || '').split(/\f/);
   const sourcePages = pages.length > 1
-    ? pages.filter(page => (page.match(/SOM\.[A-Z0-9.]+/g) || []).length < 3)
+    ? pages.filter(page => !isObjectiveIndexText(page))
     : pages;
   // Chunk each real page independently. Joining across removed objective slides
   // creates excerpts that never occur contiguously in the original source.
@@ -68,7 +82,7 @@ export function retrieveLectureEvidence(text, objectives = [], atoms = [], budge
     for (let start = 0; start < page.length; start += 700) windows.push(page.slice(start, start + 900));
     return windows;
   }).filter(chunk => {
-    if ((chunk.match(/SOM\.[A-Z0-9.]+/g) || []).length >= 3) return false;
+    if (isObjectiveIndexText(chunk)) return false;
     const key = chunk.toLowerCase().replace(/\s+/g, ' ').trim();
     if (seen.has(key)) return false;
     seen.add(key); return true;

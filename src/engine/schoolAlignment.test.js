@@ -1,9 +1,22 @@
 import { describe,it,expect } from 'vitest';
-import { alignSchoolQuestions,retrieveLectureEvidence,schoolEvidencePrompt,completeLectureEvidence } from './schoolAlignment.js';
+import { alignSchoolQuestions,retrieveLectureEvidence,schoolEvidencePrompt,completeLectureEvidence,isObjectiveIndexText } from './schoolAlignment.js';
 import { selectStyleExemplars,buildMcqPrompt,buildSchoolTemplatePlan } from './mcq.js';
 import { numberedAuditEvidence } from './auditEvidence.js';
 const objective={id:'o1',code:'SOM.MK.ER.PHYS.1076',text:'Granulosa aromatase converts androgen substrate into estrogen'};
 const question={id:'q1',stem:'Which ovarian cells convert androgens?',choices:{A:'Granulosa cells',B:'Theca cells'},correct:'A',schoolObjectiveCode:objective.code,sourceFile:'ExamSoftPractice.pdf'};
+describe('objective index slides',()=>{
+  const index='Lecture Objectives\nSOM.MK.I.BPM2.4.NB.4.BEHS.0142 Differentiate dementias\nSOM.MK.II.BPM2.4.NB.2.BEHS.0173 Describe neuropathology\nSOM.MK.IV.BPM2.4.NB.4.BEHS.0143 Describe management';
+  const slide='Frontotemporal dementia\n- Early disinhibition and apathy\n- Management: behavioral interventions and medications for behavioral symptoms (e.g., SSRIs)\n   SOM.MK.I.BPM2.4.NB.4.BEHS.0142; SOM.MK.II.BPM2.4.NB.2.BEHS.0173; SOM.MK.IV.BPM2.4.NB.4.BEHS.0143';
+  it('keeps a teaching slide whose footer only tags three codes',()=>{
+    expect(isObjectiveIndexText(index)).toBe(true);
+    expect(isObjectiveIndexText('SOM.A.0001\nSOM.A.0002\nSOM.A.0003')).toBe(true);
+    expect(isObjectiveIndexText(slide)).toBe(false);
+    const text=[index,slide,'Alzheimer disease: donepezil and memantine for cognition'].join('\f');
+    expect(completeLectureEvidence(text)).toContain('(e.g., SSRIs)');
+    expect(retrieveLectureEvidence(text,[{id:'o',text:'Describe management of frontotemporal dementia'}],[],7000)).toContain('(e.g., SSRIs)');
+  });
+});
+
 describe('school evidence alignment',()=>{
  it('preserves source-code evidence separately from candidate word matches',()=>{
    const [linked]=alignSchoolQuestions([question],[objective]);

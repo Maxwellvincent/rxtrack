@@ -96,6 +96,15 @@ describe("part coverage", () => {
     expect(coverage.map(partStatus)).toEqual(["tested", "struggling", "untested"]);
   });
 
+  it("hands the writer the lecture quote for each part to test", () => {
+    const parts = [{ id: "p1", label: "FTD: management", quote: "Management: behavioral interventions and medications for behavioral symptoms (e.g., SSRIs).", page: 9 }, { id: "p2", label: "PD: management", quote: "Rivastigmine" }];
+    const prompt = objectivePartsPrompt([{ id: "o", _parts: parts, _targetPartIds: ["p1"] }]);
+    expect(prompt).toContain('"taughtAs":[{"partId":"p1","page":9,"lectureQuote":"Management: behavioral interventions');
+    expect(prompt).not.toContain("Rivastigmine");
+    const [targeted] = withPartTargets([objective], inventory, journal);
+    expect(targeted._parts.every((part) => part.quote === undefined || typeof part.quote === "string")).toBe(true);
+  });
+
   it("earns a part after two independent correct answers with the latest correct", () => {
     const at = (n, correct, partId = catatonia.id) => ({ objectiveIds: ["o115"], objectivePartId: partId, correct, at: n });
     const row = (events) => partCoverage(inventory, "o115", events).find(part => part.id === catatonia.id);
