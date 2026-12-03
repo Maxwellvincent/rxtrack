@@ -345,11 +345,12 @@ export function unattemptedParts(objective) {
  */
 export function unfilledFirstPassPart(question, objectives = [], accepted = [], slotsLeft = 1) {
   const covered = new Set(accepted.flatMap((item) => partIdsOf(item)));
+  // Every never-answered part is owed, targeted or not: a missed part can take
+  // an objective's target and leave the untouched one unprotected (LEC 74).
   const owed = [];
   for (const objective of objectives) {
-    const targets = new Set(objective?._targetPartIds || []);
     for (const part of unattemptedParts(objective)) {
-      if (targets.has(part.id) && !covered.has(part.id)) owed.push({ part, objectiveId: String(objective.id || objective.code) });
+      if (!covered.has(part.id)) owed.push({ part, objectiveId: String(objective.id || objective.code) });
     }
   }
   if (!owed.length || owed.length < slotsLeft) return null;

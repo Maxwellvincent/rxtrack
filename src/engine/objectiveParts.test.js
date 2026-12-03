@@ -312,6 +312,16 @@ describe("unfilledFirstPassPart", () => {
     expect(unfilledFirstPassPart(off, objectives, [], 1)).toMatchObject({ part: { id: "ftd" }, objectiveId: "management" });
     expect(unfilledFirstPassPart({ objectiveIds: ["management"], objectivePartIds: ["ftd"] }, objectives, [], 1)).toBeNull();
   });
+  it("still owes a never-answered part the targets skipped (a missed part was targeted instead)", () => {
+    // LEC 74: BEHS.0143 targeted its missed Parkinson's part, so the untouched FTD
+    // part was not protected and BEHS.0142 items took the last first-pass slot.
+    const untargeted = [
+      { id: "vascular", _parts: [part("v1", 2), part("v2", 1)] },
+      { id: "management", _parts: [{ ...part("pd", 1), struggling: true }, part("ftd", 0)], _targetPartIds: ["pd"] },
+    ];
+    const off = { objectiveIds: ["vascular"], objectivePartIds: ["v2"] };
+    expect(unfilledFirstPassPart(off, untargeted, [], 1)).toMatchObject({ part: { id: "ftd" }, objectiveId: "management" });
+  });
   it("allows other items once the open parts are covered or there are spare slots", () => {
     const off = { objectiveIds: ["vascular"], objectivePartIds: ["v1"] };
     expect(unfilledFirstPassPart(off, objectives, [{ objectivePartIds: ["ftd"] }], 1)).toBeNull();
