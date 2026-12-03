@@ -4,7 +4,7 @@
 // did on them, and score-report categories that cover it. Rolled up per system
 // and per system × discipline so weak and untested areas stand out.
 
-import { BSCE_SYSTEMS, BSCE_SYSTEM_ALIASES, BSCE_SYSTEM_TERMS, BSCE_TOPICS } from "./bsceBlueprint.js";
+import { BSCE_SUBTOPICS, BSCE_SYSTEMS, BSCE_SYSTEM_ALIASES, BSCE_SYSTEM_TERMS, BSCE_TOPICS } from "./bsceBlueprint.js";
 import { questionFormat, reportEntries, targetPracticeSince } from "../../logic/reportTargets.js";
 
 export const WEAK_ACCURACY = 0.7;
@@ -27,7 +27,9 @@ const GENERIC = new Set(["splanchnic", "depolarization", "obstructive", "restric
   "bicarbonate", "testosterone", "vestibular", "contractility", "hypothalamus", "thalamus", "lymphocyte", "neutrophil", "eosinophil",
   "superior mesenteric artery", "lymphatic drainage", "lymph node", "referred pain", "aortic arch", "glycogen storage", "stroke volume",
   "smooth muscle", "connective tissue", "vitamin d", "fed state", "venous return", "preload", "exercise", "insulin", "cortisol",
-  "visceral afferent", "skeletal muscle blood flow", "oxygen consumption", "autosomal recessive", "allele frequency", "giant cells"]);
+  "visceral afferent", "skeletal muscle blood flow", "oxygen consumption", "autosomal recessive", "allele frequency", "giant cells",
+  // Shared by several topics (MS vs Guillain-Barre, Dubin-Johnson vs obstruction, spermatogenesis vs rete testis).
+  "demyelinating", "conjugated bilirubin", "seminiferous"]);
 
 /**
  * A text is about a topic when it names one specific multi-word keyword, one
@@ -53,6 +55,26 @@ export function systemForQuestion(question, terms = BSCE_SYSTEM_TERMS) {
     if (hits > bestHits) { best = system; bestHits = hits; }
   }
   return best;
+}
+
+const stemHits = (haystack, stems) => stems.filter(stem => haystack.includes(` ${keywordNorm(stem)}`)).length;
+
+/**
+ * Board-review subtopic (system -> discipline -> subtopic) for a question.
+ * The keyed answer counts twice: it names what the item tests. Pass `system`
+ * to stay inside one system (a question already filed under a 180 topic).
+ */
+export function subtopicForQuestion(question, { system = null, subtopics = BSCE_SUBTOPICS } = {}) {
+  const text = norm(questionText(question)), key = norm(question?.choices?.[question?.correct]);
+  let best = null, bestScore = 0;
+  for (const entry of subtopics) {
+    if (system && entry.system !== system) continue;
+    const score = stemHits(text, entry.keywords) + stemHits(key, entry.keywords);
+    if (score > bestScore) { best = entry; bestScore = score; }
+  }
+  if (best) return { system: best.system, discipline: best.discipline, subtopic: best.subtopic };
+  const fallback = system || systemForQuestion(question);
+  return fallback ? { system: fallback, discipline: "Mixed", subtopic: "Other" } : null;
 }
 
 /** Topic status from practice accuracy and report evidence. */
@@ -122,11 +144,15 @@ export function buildBsceMap({ pool = [], itemHistory = new Map(), keyOf = quest
       status: topicStatus({ answered, accuracy, reportWeak: reportHits.length > 0, questions: questions.length }) };
   });
 
-  // Missed school questions no blueprint topic names are filed under the system
-  // their vocabulary points to, so every miss shows up somewhere.
-  const mapped = new Set(topicRows.flatMap(row => row.questions.map(keyOf)));
-  const unmappedMisses = school.filter(item => !mapped.has(keyOf(item.question)) && itemHistory.get(keyOf(item.question))?.correct === false)
-    .map(item => ({ question: item.question, picked: itemHistory.get(keyOf(item.question)).value || null, system: systemForQuestion(item.question) }));
+  // Every missed school question is filed system -> discipline -> subtopic.
+  // One named by a 180 topic stays in that topic's system and links back to it.
+  const topicOf = new Map();
+  for (const row of topicRows) for (const question of row.questions) if (!topicOf.has(keyOf(question))) topicOf.set(keyOf(question), row);
+  const allMisses = school.filter(item => itemHistory.get(keyOf(item.question))?.correct === false).map(item => {
+    const topic = topicOf.get(keyOf(item.question)) || null;
+    return { question: item.question, picked: itemHistory.get(keyOf(item.question)).value || null, topic: topic ? { n: topic.n, topic: topic.topic } : null,
+      ...(subtopicForQuestion(item.question, { system: topic?.system }) || { system: null, discipline: "Mixed", subtopic: "Other" }) };
+  });
 
   const broadBySystem = new Map();
   for (const report of reports.filter(report => report.broad)) {
@@ -149,15 +175,17 @@ export function buildBsceMap({ pool = [], itemHistory = new Map(), keyOf = quest
     }).sort((a, b) => b.counts.weak - a.counts.weak || b.topics - a.topics);
     const summary = summarize(rows);
     const reportsForSystem = broadBySystem.get(system.id) || [];
-    const otherMisses = unmappedMisses.filter(miss => miss.system === system.id);
-    const missed = rows.reduce((sum, row) => sum + row.misses.length, 0) + otherMisses.length;
-    // Weak topics weigh most, then report flags, misses outside the topics and
-    // topics never practiced.
-    const priority = summary.counts.weak * 3 + summary.counts.mixed + summary.counts.untested * 0.5 + reportsForSystem.length * 2 + otherMisses.length * 1.5;
-    return { ...system, ...summary, reports: reportsForSystem, priority, disciplines, rows, otherMisses, missed };
+    const misses = allMisses.filter(miss => miss.system === system.id);
+    const subtopics = [...new Set(misses.map(miss => `${miss.discipline}\u0000${miss.subtopic}`))].map(id => {
+      const [discipline, subtopic] = id.split("\u0000");
+      return { discipline, subtopic, misses: misses.filter(miss => miss.discipline === discipline && miss.subtopic === subtopic) };
+    }).sort((a, b) => b.misses.length - a.misses.length || a.discipline.localeCompare(b.discipline));
+    // Weak topics weigh most, then report flags, recent misses and topics never practiced.
+    const priority = summary.counts.weak * 3 + summary.counts.mixed + summary.counts.untested * 0.5 + reportsForSystem.length * 2 + misses.length * 1.5;
+    return { ...system, ...summary, reports: reportsForSystem, priority, disciplines, rows, missed: misses.length, subtopics };
   }).sort((a, b) => b.priority - a.priority);
 
-  return { ...summarize(topicRows), topics: topicRows, systems, unmappedMisses: unmappedMisses.filter(miss => !miss.system) };
+  return { ...summarize(topicRows), topics: topicRows, systems, unfiledMisses: allMisses.filter(miss => !miss.system) };
 }
 
 const clip = (text, max) => { const value = String(text || "").replace(/\s+/g, " ").trim(); return value.length > max ? `${value.slice(0, max - 1)}…` : value; };

@@ -115,9 +115,13 @@ status bar, missed-question count); opening one lists its topics by discipline (
 first, with **Practice** for the whole system (up to 20 questions, missed first, then unseen). Opening a
 topic shows each missed question with ✕ your pick and ✓ the key, plus review actions: **Practice**,
 **Bootcamp ↗** (Google `site:bootcamp.com` search), **AI quick review** (`callAI`, llm-bridge first;
-a 60-second consolidation that explains each wrong pick) and **Google ↗**. A missed question that names
-none of the 180 topics is filed under the system whose vocabulary it uses most (`BSCE_SYSTEM_TERMS`,
-`systemForQuestion`) and listed as "Other missed … questions" in that system. On 2026-12-02 data, 280 of
+a 60-second consolidation that explains each wrong pick) and **Google ↗**. Below the 180-topic checklist,
+**Your misses by subtopic** files every missed school question Bootcamp-style, system → discipline →
+board-review subtopic (`BSCE_SUBTOPICS`, `subtopicForQuestion`; e.g. Neuro · Pathology · Demyelinating &
+degenerative diseases holds both MS and Guillain-Barre), with the same review actions per subtopic and a
+`BSCE #n` tag when the question also names one of the 180 topics (which then fixes its system). Keywords
+shared by several topics ("demyelinating", "conjugated bilirubin", "seminiferous") are `GENERIC`, so they
+no longer place a question on a topic alone. On 2026-12-02 data, 280 of
 1,991 school questions mapped to 87 of the 180 topics.
 
 **Recorded picks from quiz reviews:** an uploaded bank whose items carry `Currently Selected: X` (or

@@ -49,15 +49,23 @@ function MissLine({ miss }) {
     <span className="block text-text-1">{clip(question.stem, 220)}</span>
     <span className="mt-1 block">{picked && picked !== question.correct && <span className="mr-3 text-bad"><span aria-hidden="true">✕</span> You: {picked}. {clip(choices[picked], 60)}</span>}
       <span className="text-accent"><span aria-hidden="true">✓</span> Key: {question.correct}. {clip(choices[question.correct], 80)}</span></span>
-    <span className="mt-0.5 block text-text-3">{question.sourceFile}</span>
+    <span className="mt-0.5 block text-text-3">{question.sourceFile}{miss.topic ? ` · BSCE #${miss.topic.n} ${miss.topic.topic}` : ""}</span>
   </li>;
 }
 
-/** A miss outside the 180 topics: the question, then review actions named after its keyed answer. */
-function OtherMiss({ miss, busy, ask }) {
-  const { question } = miss, key = question.choices?.[question.correct];
-  return <li><ul><MissLine miss={miss} /></ul>
-    <ReviewActions topic={clip(key && key.length > 3 ? `${key} ${question.stem}` : question.stem, 120)} misses={[miss]} busy={busy} ask={ask} onPractice={null} /></li>;
+/** One subtopic's misses (e.g. Neuro · Pathology · Demyelinating & degenerative diseases) with review actions. */
+function SubtopicRow({ group, systemLabel, busy, ask }) {
+  const [open, setOpen] = useState(false);
+  return <li className="border-b border-border py-2 text-sm">
+    <button type="button" aria-expanded={open} className="flex w-full items-start justify-between gap-2 text-left" onClick={() => setOpen(!open)}>
+      <span className="min-w-0 flex-1">{group.subtopic}<span className="block text-xs text-text-2">{group.discipline}{group.misses.some(miss => miss.topic) ? ` · BSCE ${[...new Set(group.misses.filter(miss => miss.topic).map(miss => `#${miss.topic.n}`))].join(", ")}` : ""}</span></span>
+      <span className="flex items-center gap-2"><span className="rounded-full border border-bad px-2 py-0.5 text-xs font-semibold text-bad"><span aria-hidden="true">✕</span> {group.misses.length} missed</span><ChevronDown size={16} aria-hidden="true" className={`text-text-3 transition-transform ${open ? "rotate-180" : ""}`} /></span>
+    </button>
+    {open && <div className="mt-2 pl-4">
+      <ul className="space-y-2">{group.misses.map(miss => <MissLine key={cbseQuestionKey(miss.question)} miss={miss} />)}</ul>
+      <ReviewActions topic={group.subtopic === "Other" ? `${systemLabel} ${group.misses[0]?.question.choices?.[group.misses[0]?.question.correct] || ""}`.trim() : `${group.subtopic} ${systemLabel}`} misses={group.misses} busy={busy} ask={ask} onPractice={null} />
+    </div>}
+  </li>;
 }
 
 /** Review actions for one topic: app practice, Bootcamp, AI summary, Google. */
@@ -138,7 +146,7 @@ export function BsceMap({ pool = [], itemHistory = new Map(), weakConcepts = {},
   return <section aria-label="BSCE blueprint map" className="rounded-xl border border-border p-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="text-lg font-semibold">BSCE blueprint map</h2>
-        <p className="mt-1 text-sm text-text-2">The 180 high-yield BSCE topics by system, scored from your ESoft, IMCQ and homework answers (including picks recorded on uploaded quiz reviews) plus score-report categories. Open a system, then a topic, to see what you missed and review it.</p>
+        <p className="mt-1 text-sm text-text-2">The 180 high-yield BSCE topics by system, scored from your ESoft, IMCQ and homework answers (including picks recorded on uploaded quiz reviews) plus score-report categories. Open a system for its 180-topic checklist, then your missed questions filed by discipline and board-review subtopic, each with review actions.</p>
         <p className="mt-1 text-xs text-text-3">✕ weak = under 70% on 2+ answers or a report category below target · ~ mixed · ✓ strong = 80%+ on 3+ answers · ? not practiced · ○ no school questions</p></div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={weakOnly} onChange={e => setWeakOnly(e.target.checked)} />Weak & untested only</label>
     </div>
@@ -160,15 +168,15 @@ export function BsceMap({ pool = [], itemHistory = new Map(), weakConcepts = {},
         <h4 className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold"><span>{group.discipline} <span className="font-normal text-text-2">· {group.topics} topics{group.answered ? ` · ${pct(group.accuracy)}` : ""}</span></span><StatusCounts counts={group.counts} /></h4>
         <ul>{[...group.rows].sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || b.misses.length - a.misses.length || a.n - b.n).map(row => <TopicRow key={row.n} row={row} busy={busy} ask={ask} onPractice={launch} />)}</ul>
       </div>)}
-      {!groups.length && !system.otherMisses.length && <p className="mt-3 text-sm text-text-2">Nothing weak or untested here.</p>}
-      {discipline === "all" && !!system.otherMisses.length && <div className="mt-5">
-        <h4 className="text-sm font-semibold"><span aria-hidden="true">✕</span> Other missed {shortLabel(system.label)} questions <span className="font-normal text-text-2">· not one of the 180 blueprint topics</span></h4>
-        <ul className="mt-2 space-y-4">{system.otherMisses.map(miss => <OtherMiss key={cbseQuestionKey(miss.question)} miss={miss} busy={busy} ask={ask} />)}</ul>
+      {!groups.length && !system.subtopics.length && <p className="mt-3 text-sm text-text-2">Nothing weak or untested here.</p>}
+      {!!system.subtopics.length && <div className="mt-6 border-t border-border pt-4">
+        <h4 className="text-sm font-semibold"><span aria-hidden="true">✕</span> Your misses by subtopic <span className="font-normal text-text-2">· {system.missed} missed {shortLabel(system.label)} {system.missed === 1 ? "question" : "questions"}, grouped by discipline and board-review subtopic</span></h4>
+        <ul className="mt-2">{system.subtopics.filter(group => discipline === "all" || group.discipline === discipline).map(group => <SubtopicRow key={`${group.discipline}:${group.subtopic}`} group={group} systemLabel={shortLabel(system.label)} busy={busy} ask={ask} />)}</ul>
       </div>}
     </div>}
-    {!!map.unmappedMisses.length && <details className="mt-4 rounded-xl border border-border p-4">
-      <summary className="cursor-pointer text-sm font-semibold"><span aria-hidden="true">✕</span> {map.unmappedMisses.length} missed questions with no clear system</summary>
-      <ul className="mt-3 space-y-4">{map.unmappedMisses.map(miss => <OtherMiss key={cbseQuestionKey(miss.question)} miss={miss} busy={busy} ask={ask} />)}</ul>
+    {!!map.unfiledMisses.length && <details className="mt-4 rounded-xl border border-border p-4">
+      <summary className="cursor-pointer text-sm font-semibold"><span aria-hidden="true">✕</span> {map.unfiledMisses.length} missed questions not yet filed to a system</summary>
+      <ul className="mt-3">{[{ discipline: "Mixed", subtopic: "Other", misses: map.unfiledMisses }].map(group => <SubtopicRow key="unfiled" group={group} systemLabel="" busy={busy} ask={ask} />)}</ul>
     </details>}
   </section>;
 }

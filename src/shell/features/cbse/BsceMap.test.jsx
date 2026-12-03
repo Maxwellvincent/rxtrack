@@ -44,6 +44,8 @@ it("opens a topic to show the missed question, the pick and the key, and runs an
   await act(async () => [...host.querySelectorAll("button[aria-expanded]")].find(button => button.textContent.includes("Mitral stenosis: diastolic murmur")).click());
   expect(host.textContent).toContain("You: B. Aortic stenosis");
   expect(host.textContent).toContain("Key: A. Mitral stenosis");
+  expect(host.textContent).toContain("Your misses by subtopic");
+  expect([...host.querySelectorAll("button[aria-expanded]")].find(button => button.textContent.includes("Valvular disease & murmurs")).textContent).toContain("✕ 1 missed");
   expect([...host.querySelectorAll("a")].map(link => link.textContent)).toEqual(expect.arrayContaining(["Bootcamp ↗", "Google ↗"]));
   await act(async () => [...host.querySelectorAll("button")].find(button => button.textContent === "AI quick review").click());
   expect(ask.mock.calls[0][1]).toContain("I chose: B. Aortic stenosis");

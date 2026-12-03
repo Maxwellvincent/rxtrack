@@ -52,6 +52,65 @@ export const BSCE_SYSTEM_TERMS = {
   end: ["thyroid", "graves", "goiter", "tsh", "trh", "adrenal", "cortisol", "insulin", "diabet", "pituitar", "parathyroid", "hormone", "thyroglobulin", "iodine", "iodotyrosine"],
 };
 
+// Board-review subtopics (Bootcamp-style): system -> discipline -> subtopic.
+// Every missed school question is filed under one, whether or not it also
+// names one of the 180 topics. Keywords are word stems, as in BSCE_SYSTEM_TERMS.
+const st = (system, discipline, subtopic, keywords) => ({ system, discipline, subtopic, keywords });
+export const BSCE_SUBTOPICS = [
+  st("neu", "Anatomy", "Spinal cord tracts & lesions", ["spinal", "white column", "grey horn", "gray horn", "corticospinal", "dorsal column", "spinothalamic", "syring", "lissauer", "dermatome", "hemisection", "brown sequard", "hyperreflexia"]),
+  st("neu", "Anatomy", "Brainstem lesions & vascular syndromes", ["medulla", "medullary", "pons", "pontine", "midbrain", "pica", "aica", "wallenberg", "lemniscus", "abducens", "cn vi", "hypoglossal", "posterior inferior cerebellar", "eye deviat", "tongue deviat", "extensor plantar"]),
+  st("neu", "Anatomy", "Cerebellum & basal ganglia", ["cerebell", "dysdiadochokinesia", "ataxia", "caudate", "putamen", "substantia nigra", "resting tremor", "clumsiness", "intention tremor"]),
+  st("neu", "Anatomy", "Cranial nerves & special senses", ["hearing", "weber", "rinne", "cn viii", "vestibulocochlear", "cochlea", "ossicle", "cranial nerve", "facial nerve", "visual field", "retina"]),
+  st("neu", "Pathology", "Demyelinating & degenerative diseases", ["demyelin", "multiple sclerosis", "optic neuritis", "oligodendro", "guillain", "als", "amyotrophic", "alzheimer", "parkinson", "huntington", "dementia", "neurodegenerat"]),
+  st("neu", "Pathology", "Stroke, hemorrhage & seizures", ["stroke", "infarct", "aneurysm", "subarachnoid", "epidural", "subdural", "seizure", "epilep"]),
+  st("neu", "Histology & Cell Biology", "Neurons & glia", ["astrocyte", "microglia", "ependymal", "glia", "neuron", "nissl"]),
+  st("neu", "Embryology", "Neural tube & brain development", ["neural tube", "spina bifida", "anencephaly", "neural crest", "chiari", "dandy walker"]),
+  st("neu", "Pharmacology", "Neuropharmacology", ["anticonvulsant", "levodopa", "carbidopa", "triptan", "opioid", "anesthetic"]),
+  st("beh", "Behavioral Science", "Psychotic & mood disorders", ["schizo", "psychos", "psychotic", "hallucinat", "delusion", "bipolar", "mania", "manic", "depress"]),
+  st("beh", "Behavioral Science", "Somatic symptom & anxiety disorders", ["somatic", "illness anxiety", "conversion", "anxiety", "panic", "phobia", "reassur", "fear", "factitious", "malingering"]),
+  st("beh", "Behavioral Science", "Personality & substance use", ["personality", "substance", "alcohol use", "withdrawal", "intoxication", "addiction"]),
+  st("beh", "Behavioral Science", "Biostatistics & ethics", ["sensitivity", "specificity", "predictive value", "ethic", "consent", "confidential", "odds ratio", "relative risk"]),
+  st("gen", "Biochemistry", "Fasting & fed-state metabolism", ["fasting", "starvation", "no food", "gluconeogen", "glycogenoly", "glycogen", "ketone", "glycoly", "fed state"]),
+  st("gen", "Biochemistry", "Amino acids & urea cycle", ["urea cycle", "ammonia", "hyperammon", "amino acid", "phenylketon", "excess nitrogen", "benzoic", "phenylacetate", "ornithine"]),
+  st("gen", "Biochemistry", "Vitamins & nutrition", ["vitamin", "thiamine", "niacin", "scurvy", "kwashiorkor", "marasmus"]),
+  st("gen", "Biochemistry", "Lysosomal & glycogen storage diseases", ["lysosom", "glycogen storage", "gaucher", "tay sachs", "niemann", "pompe", "von gierke", "mcardle"]),
+  st("gen", "Genetics", "Inheritance & population genetics", ["carrier", "autosomal", "x linked", "consanguin", "pedigree", "hardy", "homozyg", "heterozyg", "snp", "microarray", "carrier frequency", "brother", "sister", "sibling"]),
+  st("gen", "Genetics", "Mutations & genetic mechanisms", ["triplet repeat", "gain of function", "dominant negative", "gene amplification", "point mutation", "imprinting", "anticipation", "mosaicism"]),
+  st("gen", "Pharmacology", "Toxicology & poisoning", ["antifreeze", "ethylene glycol", "methanol", "formate", "oxalate", "poison", "toxic", "overdose", "drank", "ingest"]),
+  st("gen", "Histology & Cell Biology", "Cell biology", ["mitochondri", "endoplasmic reticulum", "golgi", "cell cycle", "cytoskelet", "apoptosis"]),
+  st("imm", "Pathology", "Anemias", ["anemia", "hemoglobin", "macrocytic", "microcytic", "b12", "intrinsic factor", "folate", "folic", "pernicious", "hypersegmented", "smear", "pale conjunctiva", "reticulocyte"]),
+  st("imm", "Pathology", "Bleeding & coagulation", ["bleeding", "platelet", "coagul", "von willebrand", "hemophilia", "thrombocytopen", "factor viii"]),
+  st("imm", "Pathology", "Leukemia & lymphoma", ["leukemia", "lymphoma", "myeloma", "blast"]),
+  st("imm", "Immunology", "Hypersensitivity & immunodeficiency", ["hypersensitiv", "immunodeficien", "complement", "transplant", "rejection", "anaphyla", "vaccin"]),
+  st("ren", "Physiology", "Acid-base", ["anion gap", "acidosis", "alkalosis", "bicarbonate", "arterial ph"]),
+  st("ren", "Pathology", "Kidney injury & glomerular disease", ["creatinine", "urea nitrogen", "glomerul", "nephrotic", "nephritic", "acute kidney", "tubular necrosis"]),
+  st("ren", "Physiology", "Renal physiology & diuretics", ["gfr", "filtration", "diuretic", "nephron", "collecting duct", "aldosterone", "adh"]),
+  st("gi", "Pathology", "Liver disease & metal metabolism", ["cirrhosis", "hepat", "wilson", "kayser", "copper", "ceruloplasmin", "hemochromatosis", "hfe", "shrunken liver"]),
+  st("gi", "Pathology", "Bilirubin & jaundice", ["bilirubin", "jaundice", "icterus", "dubin", "gilbert", "crigler", "rotor", "abc transporter"]),
+  st("gi", "Pathology", "Stomach & intestine", ["stomach", "ulcer", "intestin", "colon", "diarrhea", "celiac", "crohn", "colitis", "esophag"]),
+  st("gi", "Physiology", "GI secretion & digestion", ["saliva", "salivary", "secretin", "cholecystokinin", "gastrin", "pancreatic enzyme", "bile salt"]),
+  st("end", "Physiology", "Thyroid", ["thyroid", "graves", "goiter", "tsh", "trh", "iodine", "radioiodine", "thyroglobulin", "iodotyrosine", "symporter", "hashimoto"]),
+  st("end", "Physiology", "Adrenal & pituitary", ["adrenal", "cortisol", "cushing", "addison", "pituitar", "acth", "prolactin", "growth hormone"]),
+  st("end", "Physiology", "Pancreas & diabetes", ["insulin", "diabet", "glucagon", "hypoglycem"]),
+  st("end", "Physiology", "Calcium & parathyroid", ["parathyroid", "pth", "calcium", "hypercalcem", "hypocalcem"]),
+  st("rpr", "Histology & Cell Biology", "Ovary & follicles", ["ovary", "ovarian", "follic", "theca", "granulosa", "corpus luteum", "oocyte"]),
+  st("rpr", "Histology & Cell Biology", "Testis & spermatogenesis", ["testis", "testes", "sperm", "seminiferous", "sertoli", "leydig", "meiotic", "meiosis"]),
+  st("rpr", "Embryology", "Genital development", ["hypospadias", "epispadias", "mullerian", "wolffian", "urethral folds", "genital tubercle"]),
+  st("rpr", "Physiology", "Pregnancy & menstrual cycle", ["pregnan", "menstru", "placenta", "lh surge", "ovulation", "hcg"]),
+  st("cvs", "Pathology", "Valvular disease & murmurs", ["murmur", "valve", "valvular", "regurgitation", "opening snap", "mitral", "rheumatic"]),
+  st("cvs", "Pathology", "Ischemic heart disease", ["myocardial infarction", "angina", "coronary", "troponin", "ischemi"]),
+  st("cvs", "Embryology", "Congenital heart disease", ["tetralogy", "septal defect", "ductus", "transposition", "coarctation"]),
+  st("cvs", "Physiology", "Cardiac physiology", ["preload", "afterload", "cardiac output", "pressure volume", "ecg", "ekg", "stroke volume", "baroreceptor"]),
+  st("rsp", "Pathology", "Obstructive & restrictive lung disease", ["asthma", "copd", "emphysema", "pulmonary fibrosis", "restrictive", "obstructive lung", "bronchiectasis"]),
+  st("rsp", "Physiology", "Ventilation & gas exchange", ["ventilation", "perfusion", "alveol", "dead space", "compliance", "oxygen saturation", "hypoxemia"]),
+  st("rsp", "Pathology", "Pneumonia & lung infection", ["pneumon", "tuberculosis", "abscess"]),
+  st("msk", "Anatomy", "Upper limb & brachial plexus", ["brachial", "median nerve", "ulnar", "radial nerve", "rotator cuff", "axillary nerve"]),
+  st("msk", "Anatomy", "Lower limb", ["femoral", "sciatic", "tibial", "fibular", "peroneal", "obturator"]),
+  st("msk", "Pathology", "Bone & joint disease", ["osteo", "arthritis", "gout", "fracture", "rickets"]),
+  st("msk", "Pathology", "Skin disease", ["skin", "rash", "melanoma", "psoriasis", "blister", "pemphig"]),
+  st("msk", "Pathology", "Muscle & neuromuscular junction", ["myopathy", "dystrophy", "myasthenia", "rhabdo"]),
+];
+
 const t = (n, topic, system, discipline, keywords) => ({ n, topic, system, discipline, keywords });
 
 export const BSCE_TOPICS = [

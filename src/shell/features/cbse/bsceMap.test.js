@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BSCE_SYSTEMS, BSCE_TOPICS, BSCE_DISCIPLINES } from "./bsceBlueprint.js";
-import { buildBsceMap, bsceQuestionsFor, reviewLinks, systemForCategory, systemForQuestion, textMatchesTopic, topicReviewPrompt, topicStatus } from "./bsceMap.js";
+import { buildBsceMap, bsceQuestionsFor, reviewLinks, subtopicForQuestion, systemForCategory, systemForQuestion, textMatchesTopic, topicReviewPrompt, topicStatus } from "./bsceMap.js";
 
 const q = (id, stem, sourceFile = "NB 2 ESoft Quiz 1.pdf") => ({ questionId: id, stem, choices: { A: "x", B: "y" }, correct: "A", sourceFile, sourceKind: "school" });
 
@@ -114,14 +114,27 @@ describe("misses outside the blueprint topics", () => {
     expect(systemForQuestion({ stem: "Diffuse goiter and increased radioiodine uptake in Graves disease", choices: { A: "Upregulation of the Na/I symporter" }, correct: "A" })).toBe("end");
     expect(systemForQuestion({ stem: "Which of the following is true?", choices: { A: "x" }, correct: "A" })).toBe(null);
   });
-  it("lists a miss under its system with the learner's pick", () => {
-    const pool = [q("w", "Kayser-Fleischer rings, cirrhosis and behavioral change")];
-    const map = buildBsceMap({ pool, itemHistory: new Map([["w", { correct: false, at: 1, value: "B" }]]), topics: [] });
+  it("files misses by discipline and board-review subtopic", () => {
+    expect(subtopicForQuestion({ stem: "Painful eyes and an inflammatory demyelinating lesion of the optic nerve", choices: { A: "Oligodendrocytes" }, correct: "A" }))
+      .toEqual({ system: "neu", discipline: "Pathology", subtopic: "Demyelinating & degenerative diseases" });
+    expect(subtopicForQuestion({ stem: "Ascending weakness after diarrhea: Guillain-Barre syndrome", choices: { A: "Schwann cell myelin" }, correct: "A" }).subtopic).toBe("Demyelinating & degenerative diseases");
+    expect(subtopicForQuestion({ stem: "Which of the following is true?", choices: { A: "x" }, correct: "A" })).toBe(null);
+  });
+  it("groups each system's misses by subtopic and keeps a 180-topic link", () => {
+    const topics = [{ n: 7, topic: "Wilson disease", system: "gi", discipline: "Pathology", keywords: ["kayser fleischer", "wilson"] }];
+    const pool = [q("w", "Kayser-Fleischer rings, cirrhosis and behavioral change"), q("d", "Increased conjugated bilirubin with normal ALT: Dubin-Johnson")];
+    const history = new Map([["w", { correct: false, at: 1, value: "B" }], ["d", { correct: false, at: 1 }]]);
+    const map = buildBsceMap({ pool, itemHistory: history, topics });
     const gi = map.systems.find(row => row.id === "gi");
-    expect(gi.otherMisses).toMatchObject([{ picked: "B", system: "gi" }]);
-    expect(gi.missed).toBe(1);
+    expect(gi.missed).toBe(2);
+    expect(gi.subtopics.map(group => [group.discipline, group.subtopic, group.misses.map(miss => miss.topic?.n ?? null)])).toEqual(expect.arrayContaining([
+      ["Pathology", "Liver disease & metal metabolism", [7]], ["Pathology", "Bilirubin & jaundice", [null]]]));
     expect(map.systems[0].id).toBe("gi");
-    expect(map.unmappedMisses).toEqual([]);
+    expect(map.unfiledMisses).toEqual([]);
+  });
+  it("does not file multiple sclerosis under Guillain-Barre from 'demyelinating' alone", () => {
+    const gbs = { n: 161, topic: "Guillain-Barre", system: "neu", discipline: "Immunology", keywords: ["guillain barre", "campylobacter", "ascending paralysis", "demyelinating"] };
+    expect(textMatchesTopic("An inflammatory demyelinating lesion of the optic nerve", gbs)).toBe(false);
   });
 });
 
