@@ -337,6 +337,26 @@ export function unattemptedParts(objective) {
  * never asked (LEC 74 got four items on one part while another stayed open).
  * Null when the question covers an owed part or nothing is owed.
  */
+/**
+ * A first-pass slot the question would steal. While every remaining slot is
+ * owed to a planned part never answered (on any objective in the quiz), an
+ * item that tests none of them cannot be accepted, whichever objective it is
+ * filed under. Returns { part, objectiveId } for the first owed part, or null.
+ */
+export function unfilledFirstPassPart(question, objectives = [], accepted = [], slotsLeft = 1) {
+  const covered = new Set(accepted.flatMap((item) => partIdsOf(item)));
+  const owed = [];
+  for (const objective of objectives) {
+    const targets = new Set(objective?._targetPartIds || []);
+    for (const part of unattemptedParts(objective)) {
+      if (targets.has(part.id) && !covered.has(part.id)) owed.push({ part, objectiveId: String(objective.id || objective.code) });
+    }
+  }
+  if (!owed.length || owed.length < slotsLeft) return null;
+  const tested = partIdsOf(question);
+  return owed.some((row) => tested.includes(row.part.id)) ? null : owed[0];
+}
+
 export function missedOpenPart(question, objectives = [], accepted = []) {
   const covered = new Set(accepted.flatMap((item) => partIdsOf(item)));
   const tested = partIdsOf(question);

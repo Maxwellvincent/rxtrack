@@ -278,7 +278,7 @@ writer rarely paired, so first passes left parts open and needed extra sittings;
 first pass is sized to finish in one sitting. Saved
 questions are reused for a first-pass slot only when they test an open part, and a newly written
 question for an objective with an open targeted part is rejected (`missedOpenPart`, issue
-`missed_open_part`) unless it tests one, with feedback naming the part and its lecture quote. The lecture Practice panel
+`missed_open_part`) unless it tests one, with feedback naming the part and its lecture quote; and while every remaining slot is owed to a planned part never answered, an item on any other objective is rejected too (`unfilledFirstPassPart`). An objective that already counts as mastered still gets slots for its parts never answered. The lecture Practice panel
 shows "○ First pass: N/T objective parts answered · K questions left". Its quiz is one
 auto-sized button (`NextQuizButton`, `engine/nextLectureQuiz.js`) with a line saying why: while
 the first pass is open, "▸ First pass · K questions" (one per open part,

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  missedOpenPart, buildObjectivePartsPrompt, normalizeObjectiveParts, inventoryIsCurrent, partCoverage, withPartTargets,
+  missedOpenPart, unfilledFirstPassPart, buildObjectivePartsPrompt, normalizeObjectiveParts, inventoryIsCurrent, partCoverage, withPartTargets,
   objectivePartsPrompt, validatedPartId, answeredForParts, nextParts, quoteSupported,
   combineInventories, sourceMatches, legacyPartsSourceVersion, partStatus, partsSummary, partsEarnedBetween,
   validatedPartIds, withValidatedParts, partsOfEvent,
@@ -298,5 +298,23 @@ describe("missedOpenPart", () => {
   it("owes nothing for an objective without open targeted parts", () => {
     expect(missedOpenPart({ objectiveIds: ["o"], objectivePartIds: ["lewy"] }, [{ ...objective, _targetPartIds: ["lewy"] }])).toBeNull();
     expect(missedOpenPart({ objectiveIds: ["x"] }, [objective])).toBeNull();
+  });
+});
+
+describe("unfilledFirstPassPart", () => {
+  const part = (id, attempts = 0) => ({ id, label: id, attempts });
+  const objectives = [
+    { id: "vascular", _parts: [part("v1", 2), part("v2", 1)] },
+    { id: "management", _parts: [part("lewy", 4), part("ftd", 0)], _targetPartIds: ["ftd"] },
+  ];
+  it("rejects an item on another objective while every remaining slot is owed to a part never answered", () => {
+    const off = { objectiveIds: ["vascular"], objectivePartIds: ["v1"] };
+    expect(unfilledFirstPassPart(off, objectives, [], 1)).toMatchObject({ part: { id: "ftd" }, objectiveId: "management" });
+    expect(unfilledFirstPassPart({ objectiveIds: ["management"], objectivePartIds: ["ftd"] }, objectives, [], 1)).toBeNull();
+  });
+  it("allows other items once the open parts are covered or there are spare slots", () => {
+    const off = { objectiveIds: ["vascular"], objectivePartIds: ["v1"] };
+    expect(unfilledFirstPassPart(off, objectives, [{ objectivePartIds: ["ftd"] }], 1)).toBeNull();
+    expect(unfilledFirstPassPart(off, objectives, [], 3)).toBeNull();
   });
 });

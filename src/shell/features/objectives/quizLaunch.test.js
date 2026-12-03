@@ -1249,3 +1249,14 @@ it("spends first-pass slots on objectives the school tests most when they cannot
   ], 1);
   expect(plan.map(row => row.id)).toEqual(["high"]);
 });
+
+describe("first pass on an objective already at mastery", () => {
+  it("still gives a part never answered its slot, even when the objective counts as mastered", () => {
+    const part = (id, attempts) => ({ id, label: id, attempts });
+    const plan = buildAdaptiveObjectivePlan([
+      { id: "vascular", status: "struggling", _parts: [part("v1", 2), part("v2", 1)] },
+      { id: "other-dementias", status: "mastered", _parts: [part("lewy", 4), part("ftd-mgmt", 0), part("pd-mgmt", 1)] },
+    ], 1);
+    expect(plan.map((o) => [o.id, o._targetQuestionCount, o._targetPartIds])).toEqual([["other-dementias", 1, ["ftd-mgmt"]]]);
+  });
+});

@@ -3,7 +3,7 @@ import { sourceGapOutcome } from "../../../engine/objectiveSourceGaps.js";
 import {objectivesWithConnectionGaps} from '../../../engine/objectiveConnections.js';
 import { withSchoolEmphasis } from "../../../engine/schoolEmphasis.js";
 import { withLadderTargets } from "../../../engine/masteryLadder.js";
-import { withPartTargets, withValidatedParts, objectivePartsPrompt, unattemptedParts, partTargetsFor, partIdsOf, firstPassSlots, missedOpenPart } from "../../../engine/objectiveParts.js";
+import { withPartTargets, withValidatedParts, objectivePartsPrompt, unattemptedParts, partTargetsFor, partIdsOf, firstPassSlots, missedOpenPart, unfilledFirstPassPart } from "../../../engine/objectiveParts.js";
 import { objectiveOrderProfile as ladderOrderProfile } from "../../../engine/questionOrder.js";
 import {repairTransferPlan} from "../../../engine/repairTransfer.js";
 import { prepareLectureQuestionContext } from '../../../engine/lectureQuestionContext.js';
@@ -104,7 +104,8 @@ function objectiveStatus(objective) {
 export function buildAdaptiveObjectivePlan(objectives, questionCount) {
   const pool = objectives || [];
   const hasUnready = pool.some(objective => objectiveStatus(objective) !== "mastered");
-  const ordered = sortWeakestFirst(hasUnready ? pool.filter(objective => objectiveStatus(objective) !== "mastered" || objective._transferOrder) : pool);
+  // An objective at mastery still owes its first pass any part never answered.
+  const ordered = sortWeakestFirst(hasUnready ? pool.filter(objective => objectiveStatus(objective) !== "mastered" || objective._transferOrder || unattemptedParts(objective).length > 0) : pool);
   const count = Math.max(1, Number(questionCount) || 1);
   const targets = new Map();
   const addRoundRobin = (items, slots, cap) => {
@@ -1058,6 +1059,14 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
             reject("missed_open_part");
             const quote = Object.values(partsInventory.objectives || {}).flatMap(row => row.parts || []).find(part => part.id === owed.id)?.quote;
             rejectionFeedback.push({ objectiveIds: question.objectiveIds || [], text: `FIRST PASS: this objective still has a part never answered: "${owed.label}" (objectivePartId ${owed.id})${quote ? `, taught as: "${String(quote).slice(0, 300)}"` : ""}. Write the item on that part and tag it with that objectivePartId; an item on an already-answered part cannot fill this slot.` });
+            continue;
+          }
+          // Slots owed to never-answered parts cannot go to an item on another objective.
+          const stolen = unfilledFirstPassPart(question, args.objectives || [], accepted, requested - accepted.length);
+          if (stolen) {
+            reject("missed_open_part");
+            const quote = Object.values(partsInventory.objectives || {}).flatMap(row => row.parts || []).find(part => part.id === stolen.part.id)?.quote;
+            rejectionFeedback.push({ objectiveIds: [stolen.objectiveId], text: `FIRST PASS: this slot is for a part never answered: "${stolen.part.label}" (objective ${stolen.objectiveId}, objectivePartId ${stolen.part.id})${quote ? `, taught as: "${String(quote).slice(0, 300)}"` : ""}. Write the item on that part, file it under that objective, and tag it with that objectivePartId.` });
             continue;
           }
         }
