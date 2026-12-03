@@ -41,4 +41,16 @@ describe("questionBanks sharded persistence", () => {
       "users/u1/kv/rxt-question-bank-index-v2",
     ]);
   });
+
+  it("never deletes a bank a stale snapshot lacks; only removeBank deletes", async () => {
+    questionBanks.read("u1");
+    backend.emit("users/u1/kv/rxt-question-banks", { "a.pdf": [{ id: "a" }], "b.pdf": [{ id: "b" }] });
+    backend.emit("users/u1/kv/rxt-question-bank-index-v2", undefined);
+    // An import built its object before b.pdf existed in its copy.
+    await questionBanks.writeAwait("u1", { "a.pdf": questionBanks.read("u1")["a.pdf"], "c.pdf": [{ id: "c" }] });
+    const index = backend.writes.filter((write) => write.path.endsWith("rxt-question-bank-index-v2")).at(-1).value.data;
+    expect(index["b.pdf"]).toBeUndefined();
+    questionBanks.removeBank("u1", "a.pdf");
+    await vi.waitFor(() => expect(backend.writes.filter((write) => write.path.endsWith("rxt-question-bank-index-v2")).at(-1).value.data["a.pdf"]).toMatchObject({ deleted: true }));
+  });
 });

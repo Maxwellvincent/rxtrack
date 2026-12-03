@@ -16,7 +16,8 @@ import { createQuestionPool } from "../../../questionPool.js";
 import { ExamSessionRunner } from "../exam/ExamSessionRunner.jsx";
 import { examDurationMs } from "../exam/examTiming.js";
 import { callAI } from "../../../aiClient.js";
-import { CBSE_SOURCE_OPTIONS, cbseSourceCounts, CBSE_BLOCK_ID, buildCbsePool, cbseProgress, selectCbseQuestions, bsceScheduleInputs } from "./cbsePrep.js";
+import { CBSE_SOURCE_OPTIONS, cbseSourceCounts, CBSE_BLOCK_ID, buildCbsePool, cbseProgress, selectCbseQuestions, bsceScheduleInputs, esoftChecklist, cbseQuestionKey } from "./cbsePrep.js";
+import { EsoftChecklist } from "./EsoftChecklist.jsx";
 import { bsceDailyTarget, bsceAnsweredOn, BSCE_PER_DAY } from "../../../engine/bsceDaily.js";
 import { useExamDates } from "../../hooks/useExamDates.js";
 import { studyDayKey, studyDayRange } from "../../../studyDay.js";
@@ -95,6 +96,14 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
       if (row?.target && left < GENERATED_TARGET) void topUpCategoryQuestions({ userId, target: row.target, have: Math.max(0, left) }).catch(() => {});
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
+  const esoftRows = useMemo(() => esoftChecklist(pool.questions, progress.itemHistory), [pool.questions, progress.itemHistory]);
+  const esoftMissed = row => row.questions.filter(q => progress.itemHistory.get(cbseQuestionKey(q))?.correct === false);
+  const practiceEsoft = async (row, questions, missedOnly = false) => {
+    setError(""); setBusy(true);
+    const ordered = [...questions].sort((a, b) => (Number(a.sourceQuestionNumber) || 0) - (Number(b.sourceQuestionNumber) || 0));
+    try { await startSession("practice", { title: `${row.id}${missedOnly ? " · missed" : ""}`, sourceFile: `${examName} · ESoft · ${row.id}`, questions: ordered }); }
+    catch (e) { setError(e.message); } finally { setBusy(false); }
+  };
   const practiceBsce = async (label, questions) => {
     setError(""); setBusy(true);
     try { await startSession("practice", { title: `${examName} · ${label}`, sourceFile: `${examName} · BSCE map · ${label}`, questions }); }
@@ -165,6 +174,7 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
         <p className="mt-2 text-xs text-text-3">{term === "all" ? pool.questions.length : sourceCounts.all} eligible original questions{source !== "all" ? ` · ${sourceCounts[source] || 0} ${sourceLabel}` : ""} · timed at 72 s per question</p>
       </details>
     </section>}
+    {!loading && !loadError && <EsoftChecklist rows={esoftRows} busy={busy} onPractice={practiceEsoft} missedOf={esoftMissed} />}
     {!loading && !loadError && <BsceMap pool={pool.questions} itemHistory={progress.itemHistory} weakConcepts={weak.data || {}} sessions={sessions} calibration={calibration.data || {}} busy={busy} onPractice={practiceBsce} ask={callAI} />}
     {!loading && !loadError && <ReportTargets userId={userId} weakConcepts={weak.data || {}} pool={pool.questions} sessions={sessions} calibration={calibration.data || {}} itemHistory={progress.itemHistory} lectureTitles={labels} blockNames={blockNames} busy={busy} refreshKey={refresh} onPractice={practiceCategory} onReviewLecture={onReviewLecture} />}
     {!loading && <details className="rounded-xl border border-border p-5"><summary className="cursor-pointer font-semibold">History <span className="font-normal text-text-2">· {progress.history.length} attempts{grades.length ? ` · ${grades.length} school grades` : ""}</span></summary>

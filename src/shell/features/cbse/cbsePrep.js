@@ -168,3 +168,26 @@ export function bsceScheduleInputs(terms = [], examDates = {}) {
     otherExamDates: [...new Set([...blocks.filter(block => block.id !== CBSE_BLOCK_ID).map(dateOf), ...savedOthers].filter(Boolean))],
   };
 }
+
+const naturalName = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+/**
+ * One row per ESoft quiz in the pool, grouped by term then quiz name, with
+ * answered/right from the item history (any session, any tab). `status`:
+ * "done" every question answered, "started", or "new".
+ */
+export function esoftChecklist(pool = [], itemHistory = new Map()) {
+  const files = new Map();
+  for (const question of pool) {
+    if (cbseSourceGroup(question) !== "examsoft") continue;
+    const id = question.sourceFile || "ESoft quiz";
+    const row = files.get(id) || { id, term: question.sourceTermName || "Unassigned term", block: question.sourceBlockName || "", questions: [], answered: 0, correct: 0, missed: 0 };
+    row.questions.push(question);
+    const history = itemHistory.get(cbseQuestionKey(question));
+    if (history) { row.answered++; row.correct += Number(history.correct === true); row.missed += Number(history.correct === false); }
+    files.set(id, row);
+  }
+  return [...files.values()]
+    .map(row => ({ ...row, total: row.questions.length, accuracy: row.answered ? row.correct / row.answered : null,
+      status: row.answered >= row.questions.length ? "done" : row.answered ? "started" : "new" }))
+    .sort((a, b) => naturalName(a.term, b.term) || naturalName(a.block, b.block) || naturalName(a.id, b.id));
+}

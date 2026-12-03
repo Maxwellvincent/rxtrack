@@ -43,7 +43,7 @@ export function read(userId) {
   }));
 }
 
-async function persist(userId, value) {
+async function persist(userId, value, { removed = [] } = {}) {
   if (!userId) return value;
   activeUserId = userId;
   const desired = value || {};
@@ -57,10 +57,12 @@ async function persist(userId, value) {
     writes.push(writeCloudAwait(userId, shardKey(filename), questions));
     nextIndex[filename] = { updatedAt: Date.now() };
   }
-  for (const filename of Object.keys(current)) {
-    if (!Object.prototype.hasOwnProperty.call(desired, filename)) {
-      nextIndex[filename] = { deleted: true, updatedAt: Date.now() };
-    }
+  // Only an explicit removal deletes a bank. A caller's object can be a stale
+  // snapshot (an import started before another upload finished); inferring
+  // deletions from what it lacks deleted CPR 1 ESoft Quizzes 1-2 when FTM
+  // ESoft Quiz 2 was saved 8 ms after them (2026-12-02).
+  for (const filename of removed) {
+    nextIndex[filename] = { deleted: true, updatedAt: Date.now() };
   }
   await Promise.all(writes);
   await writeCloudAwait(userId, indexKey, nextIndex);
@@ -82,7 +84,7 @@ export function saveBank(userId, filename, questions) {
 export function removeBank(userId, filename) {
   const next = { ...(read(userId) || {}) };
   delete next[filename];
-  write(userId, next);
+  persist(userId, next, { removed: [filename] }).catch((error) => console.warn("question banks: remove failed", error?.message || error));
   return next;
 }
 export function merge(userId, incoming) {

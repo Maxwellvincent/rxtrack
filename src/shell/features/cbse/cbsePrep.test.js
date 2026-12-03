@@ -115,3 +115,17 @@ describe("bsceScheduleInputs", () => {
     expect(bsceScheduleInputs([], { __comprehensive: "2026-12-09", "29c4": "2026-12-07" })).toEqual({ bsceExamDate: "2026-12-09", otherExamDates: ["2026-12-07"] });
   });
 });
+
+describe("esoftChecklist", () => {
+  it("lists ESoft quizzes by term in quiz order with progress", async () => {
+    const { esoftChecklist, cbseQuestionKey } = await import("./cbsePrep.js");
+    const q = (file, term, id) => ({ questionId: id, stem: `Stem ${id} distinct`, choices: { A: `a${id}`, B: `b${id}` }, correct: "A", sourceFile: file, sourceTermName: term, sourceBlockName: "B" });
+    const pool = [q("FTM ESoft Quiz 10", "Term 1", "1"), q("FTM ESoft Quiz 2", "Term 1", "2"), q("FTM ESoft Quiz 2", "Term 1", "3"), q("BPM2 ESOFT QUIZ 1", "Term 2", "4"), { ...q("Homework 1", "Term 1", "5"), sourceFile: "Weekly practice homework" }];
+    const history = new Map([[cbseQuestionKey(pool[1]), { correct: true }], [cbseQuestionKey(pool[2]), { correct: false }], [cbseQuestionKey(pool[3]), { correct: true }]]);
+    const rows = esoftChecklist(pool, history);
+    expect(rows.map(row => row.id)).toEqual(["FTM ESoft Quiz 2", "FTM ESoft Quiz 10", "BPM2 ESOFT QUIZ 1"]);
+    expect(rows[0]).toMatchObject({ total: 2, answered: 2, correct: 1, missed: 1, status: "done", accuracy: 0.5 });
+    expect(rows[1].status).toBe("new");
+    expect(rows[2].status).toBe("done");
+  });
+});

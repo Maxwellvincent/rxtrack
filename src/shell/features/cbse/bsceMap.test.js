@@ -160,3 +160,15 @@ describe("system totals", () => {
     expect(map.unfiledMisses).toHaveLength(0);
   });
 });
+
+describe("saved system labels", () => {
+  it("files a question no keyword matches under its saved bsceSystem", () => {
+    const question = { questionId: "q1", stem: "Which stage of change is this?", choices: { A: "Preparation", B: "Action" }, correct: "A" };
+    expect(systemForQuestion(question)).toBe(null);
+    const labelled = { ...question, bsceSystem: "beh" };
+    expect(systemForQuestion(labelled)).toBe("beh");
+    const map = buildBsceMap({ pool: [labelled], itemHistory: new Map([["q1", { correct: false, at: 1 }]]) });
+    expect(map.systems.find(system => system.id === "beh").answered).toBe(1);
+    expect(map.unfiledMisses?.length || 0).toBe(0);
+  });
+});

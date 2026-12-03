@@ -77,6 +77,8 @@ const questionText = question => [question?.stem, question?.topic, question?.con
 
 /** The system whose broad vocabulary a question's stem and keyed answer use most, or null. */
 export function systemForQuestion(question, terms = BSCE_SYSTEM_TERMS) {
+  // A saved label (AI-assigned for questions no keyword files) wins.
+  if (question?.bsceSystem && terms[question.bsceSystem]) return question.bsceSystem;
   const words = norm(questionText(question)).trim().split(" ");
   const haystack = ` ${words.join(" ")} `;
   let best = null, bestHits = 0;
@@ -193,8 +195,10 @@ export function buildBsceMap({ pool = [], itemHistory = new Map(), keyOf = quest
   const filed = school.filter(item => itemHistory.has(keyOf(item.question))).map(item => {
     const history = itemHistory.get(keyOf(item.question));
     const topic = topicOf.get(keyOf(item.question)) || null;
-    let place = subtopicForQuestion(item.question, { system: topic?.system })
+    const saved = item.question.bsceSystem || null;
+    let place = subtopicForQuestion(item.question, { system: topic?.system || saved })
       || subtopicForQuestion(withExplanation(item.question))
+      || (saved ? { system: saved, discipline: "Mixed", subtopic: "Other" } : null)
       || { system: null, discipline: "Mixed", subtopic: "Other" };
     // No board subtopic fits, but a 180 topic does: file it under that topic.
     if (topic && place.subtopic === "Other") place = { system: topic.system, discipline: topic.discipline, subtopic: topic.topic };
