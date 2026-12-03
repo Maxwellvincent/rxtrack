@@ -913,7 +913,7 @@ function ExamDatePicker({ blockId, userId }) {
 
 // ─── Main Today component ─────────────────────────────────────────────────────
 
-export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, onOpenExam, onOpenBsce = null, quizBusyLectureId = null }) {
+export function Today({ blockId, userId, onStudyLecture, onOpenRecall = null, onStartObjectiveQuiz, onOpenExam, onOpenBsce = null, quizBusyLectureId = null }) {
   const { context, daily, examDate, daysLeft, logPreRead, preReadFor, workAhead, objectivesForTask, todayKey } =
     useToday(blockId, userId);
   // BSCE daily set beside this block's plan (engine/bsceDaily.js).
@@ -1135,7 +1135,7 @@ export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, o
         <div hidden={todayView !== "plan"} className="flex flex-col gap-3">
           {daily?.reviewsSuspended && <div className="today-note" role="status">Routine reviews paused: this block has ended. History and manual review remain available, along with comprehensive/CBSE practice.</div>}
           {logFeedback && <div className="today-feedback" role="status">{logFeedback}</div>}
-          <TodayPlan queue={todayQueue} bumped={todaySwaps.bumped} extra={todaySwaps.extra} cap={dailyLimit} unscheduled={todayCal?.unscheduled || []} passShort={todayCal?.passShort || []} budget={todayCal?.firstPassBudget || null} doneIds={checkedForToday} onStudy={onStudy} onReview={onReview} onSkim={onSkim} busy={quizBusyLectureId} bsce={bsce} onBsce={onOpenBsce} />
+          <TodayPlan queue={todayQueue} bumped={todaySwaps.bumped} extra={todaySwaps.extra} cap={dailyLimit} unscheduled={todayCal?.unscheduled || []} passShort={todayCal?.passShort || []} budget={todayCal?.firstPassBudget || null} doneIds={checkedForToday} onStudy={onStudy} onReview={onReview} onSkim={onSkim} busy={quizBusyLectureId} bsce={bsce} onBsce={onOpenBsce} userId={userId} onRecall={onOpenRecall} />
 
           <WorkAheadSection
         workAhead={workAhead}

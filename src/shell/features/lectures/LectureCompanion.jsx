@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { callAIJSON } from "../../../aiClient.js";
 import { useStoreResource } from "../../hooks/useStoreResource.js";
 import * as companionStore from "../../../stores/lectureCompanion.js";
+import * as recallStore from "../../../stores/recallSchedule.js";
 import { AnkiSearchButton } from "../anki/AnkiSearchButton.jsx";
 import {
   COVERAGE, COVERAGE_MARK, FRAMEWORKS, SEGMENT_SYSTEM, VERIFY_SYSTEM, currentUnitIndex, fallbackUnits, lecturePages, mergeWithNext,
   nextCoverage, normalizeUnits, scopeObjectivesToUnit, normalizeVerify, reconstructionScore, renameUnit, segmentPrompt, setUnitRange, splitUnit, unitCoverage,
-  unitMastery, unitText, verifyPrompt,
+  unitMastery, unitText, verifyPrompt, startRecall, recordRecall, countsAsRecall, recallDue, retentionStatus, formatCountdown,
+  recallIntervals, parseRecallIntervals, formatInterval, RECALL_PASS,
 } from "../../../engine/lectureCompanion.js";
 
 const MICRO_SIZES = [3, 4, 5];
@@ -20,7 +22,7 @@ const objectiveLabel = o => `${o.code ? `${o.code} ` : ""}${o.objective || o.tex
  * unit). Coverage (studied) and mastery (shown on questions) stay separate.
  */
 export function LectureCompanion({ userId, lecture, title, text, objectives = [], planRows = [], busy = false,
-  onQuiz, onOpenPractice, sourceUrl = null, onOpenSource = null, ai = callAIJSON }) {
+  onQuiz, onOpenPractice, sourceUrl = null, onOpenSource = null, ai = callAIJSON, openRecallUnitId = null, onRecallOpened = null }) {
   const lectureId = lecture?.id;
   const adapter = useMemo(() => ({
     read: id => companionStore.read(id, lectureId),
@@ -45,6 +47,12 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
     try { return await companionStore.change(userId, lectureId, update); }
     catch (e) { setError(e?.message || "Could not save your progress."); return null; }
   }, [userId, lectureId]);
+  const settingsResource = useStoreResource(recallStore.settings, userId);
+  const intervals = recallIntervals(settingsResource.data?.minutes);
+  // Keep the cross-lecture index (Today, due banner, notifications) in step with a unit's schedule.
+  const indexRecall = useCallback((u, recall) => recallStore.setEntry(userId, lectureId, u.id, recall
+    ? { unitTitle: u.title, lectureTitle: title, dueAt: recall.dueAt || null, step: recall.step || 0, done: Boolean(recall.done) } : null)
+    .catch(() => {}), [userId, lectureId, title]);
   const saveUnit = useCallback((unitId, update) => save(s => ({ progress: { ...s.progress, [unitId]: { ...(s.progress?.[unitId] || {}), ...update(s.progress?.[unitId] || {}) } } })), [save]);
 
   // ── Segmentation ──
@@ -81,6 +89,31 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
       if (spent > 5000) void saveUnit(unitId, p => ({ studyMs: (p.studyMs || 0) + spent }));
     };
   }, [stage, activeUnitId, saveUnit]);
+
+  const [now, setNow] = useState(() => Date.now());
+  const nextDue = useMemo(() => Math.min(...units.map(u => state.progress?.[u.id]?.recall?.dueAt || Infinity)), [units, state.progress]);
+  useEffect(() => {
+    if (!Number.isFinite(nextDue)) return undefined;
+    const fast = nextDue - Date.now() < 3600000;
+    const timer = setInterval(() => setNow(Date.now()), fast ? 1000 : 30000);
+    return () => clearInterval(timer);
+  }, [nextDue]);
+  const dueUnits = units.filter(u => recallDue(state.progress?.[u.id]?.recall, now));
+  const nextUnit = units.find(u => state.progress?.[u.id]?.recall?.dueAt === nextDue);
+  // Opened from a due banner, notification or Today: go straight to that unit's recall.
+  const openedRecall = useRef(null);
+  useEffect(() => {
+    if (!openRecallUnitId) { openedRecall.current = null; return; }
+    if (openedRecall.current === openRecallUnitId || !units.some(u => u.id === openRecallUnitId)) return;
+    const target = openRecallUnitId;
+    const timer = setTimeout(() => {
+      if (openedRecall.current === target) return;
+      openedRecall.current = target;
+      void save(() => ({ currentUnitId: target })).then(() => { setStage("rebuild"); onRecallOpened?.(); });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [openRecallUnitId, units, save, onRecallOpened]);
+  const recallUnit = useCallback(u => save(() => ({ currentUnitId: u.id })).then(() => setStage("rebuild")), [save]);
 
   const unitObjectives = useMemo(() => (unit ? objectives.filter(o => unit.objectiveIds.includes(o.id)) : []), [unit, objectives]);
   const coverageCounts = useMemo(() => {
@@ -142,11 +175,13 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
         <Stat label="Coverage" value={`${coverageCounts.pct}%`} sub={`${coverageCounts.covered}/${units.length} units covered`} />
         <Stat label="Mastery" value={masteryCounts.total ? `${masteryCounts.ready}/${masteryCounts.total}` : "—"} sub="objectives shown on questions" />
       </div>
+      <RecallBar dueUnits={dueUnits} nextUnit={nextUnit} nextDue={nextDue} now={now} intervals={intervals} onRecall={recallUnit}
+        onSaveIntervals={minutes => recallStore.settings.save(userId, minutes).catch(e => setError(e?.message || "Could not save the recall spacing."))} />
       {working && <p role="status" className="mt-3 text-sm text-text-2">◐ {working}</p>}
       {error && <p role="alert" className="mt-3 text-sm text-text-2">{error}</p>}
       {unit && stage === "home" && <div className="mt-3 flex flex-col gap-2">
         <Action icon="📖" label={unitCoverage(state.progress, unit.id) === "covered" ? "Study next section" : `Study "${unit.title}"`} onClick={studyNext} />
-        <Action icon="🧠" label="Test independent recall" hint="slides hidden, then checked" onClick={() => goTo(index, "rebuild")} />
+        <Action icon={recallDue(unitProgress.recall, now) ? "⏰" : "🧠"} label={recallDue(unitProgress.recall, now) ? "Recall check due · test independent recall" : "Test independent recall"} hint="slides hidden, then checked" onClick={() => goTo(index, "rebuild")} />
         <Action icon="❓" label={`Quiz current section · ${microSize} questions`} disabled={busy || !unitObjectives.length}
           hint={unitObjectives.length ? null : "link an objective to this unit under Edit units"} onClick={quizUnit}
           extra={<select aria-label="Micro quiz size" value={microSize} onChange={e => setMicroSize(Number(e.target.value))} onClick={e => e.stopPropagation()} className="rounded border border-border bg-panel px-1 text-xs">
@@ -164,17 +199,30 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
     {unit && stage === "read" && <ReadUnit unit={unit} pages={pages} progress={unitProgress} objectives={unitObjectives} sourceUrl={sourceUrl} onOpenSource={onOpenSource}
       onSlide={n => saveUnit(unit.id, () => ({ lastSlide: n }))} onDone={() => setStage("rebuild")} />}
     {unit && stage === "rebuild" && <RebuildUnit unit={unit} pages={pages} objectives={objectives} progress={unitProgress} ai={ai}
+      dueNow={countsAsRecall(unitProgress.recall, now)}
       onChecked={async (explanation, result) => {
-        const score = reconstructionScore(result);
-        await saveUnit(unit.id, p => ({ reconstruction: { explanation: explanation.slice(0, 4000), result, score, at: Date.now() },
-          attempts: (p.attempts || 0) + 1, coverage: nextCoverage(p.coverage, "studied") }));
+        const score = reconstructionScore(result) ?? 0, at = Date.now();
+        let recall = null;
+        await saveUnit(unit.id, p => {
+          // A due check is graded and moves the schedule; any other rebuild starts it if needed.
+          recall = countsAsRecall(p.recall, at) ? recordRecall(p.recall, { score, at }, intervals) : startRecall(p.recall, at, intervals);
+          return { reconstruction: { explanation: explanation.slice(0, 4000), result, score, at, recallCheck: countsAsRecall(p.recall, at) },
+            attempts: (p.attempts || 0) + 1, coverage: nextCoverage(p.coverage, "studied"), recall };
+        });
+        if (recall) await indexRecall(unit, recall);
         setStage("verify");
       }} />}
-    {unit && stage === "verify" && <VerifyUnit unit={unit} pages={pages} progress={unitProgress} busy={busy} canQuiz={unitObjectives.length > 0}
+    {unit && stage === "verify" && <VerifyUnit unit={unit} pages={pages} progress={unitProgress} now={now} busy={busy} canQuiz={unitObjectives.length > 0}
       onRetry={() => setStage("rebuild")} onReread={() => setStage("read")}
-      onCovered={() => saveUnit(unit.id, () => ({ coverage: "covered" })).then(() => setStage("home"))} onQuiz={quizUnit} />}
+      onCovered={async () => {
+        let recall = null;
+        await saveUnit(unit.id, p => { recall = startRecall(p.recall, Date.now(), intervals); return { coverage: "covered", recall }; });
+        if (recall) await indexRecall(unit, recall);
+        setStage("home");
+      }} onQuiz={quizUnit} />}
     {stage === "edit" && <EditUnits units={units} pages={pages} objectives={objectives} onSave={next => save(s => ({ units: next, source: "manual",
-      currentUnitId: next.some(u => u.id === s.currentUnitId) ? s.currentUnitId : next[0]?.id || null }))} onResegment={segment} working={!!working} />}
+      currentUnitId: next.some(u => u.id === s.currentUnitId) ? s.currentUnitId : next[0]?.id || null }))
+      .then(() => recallStore.pruneLecture(userId, lectureId, next.map(u => u.id)).catch(() => {}))} onResegment={segment} working={!!working} />}
     {stage === "audit" && <AuditCoverage units={units} objectives={objectives} planRows={planRows} progress={state.progress} />}
 
     {units.length > 0 && <div className="rounded-xl border border-border bg-panel p-4">
@@ -186,12 +234,49 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
             <span className="min-w-0 flex-1"><span className="font-medium text-text-1">{i === index ? "▸ " : ""}{u.title}</span> <span className="text-xs text-text-3">slides {u.start}–{u.end}</span></span>
             <span className="text-xs text-text-2">{COVERAGE_MARK[coverage]} {COVERAGE[coverage]}</span>
             <span className="text-xs text-text-2">{mastery.mark} {mastery.label}</span>
+            <RecallChip recall={state.progress?.[u.id]?.recall} now={now} intervals={intervals} onRecall={() => recallUnit(u)} />
             <button type="button" className="rounded border border-border px-2 py-0.5 text-xs" onClick={() => goTo(i, "read")}>{coverage === "unstudied" ? "Study" : "Open"}</button>
           </li>;
         })}
       </ol>
     </div>}
   </section>;
+}
+
+function RecallChip({ recall, now, intervals, onRecall }) {
+  const retention = retentionStatus(recall, intervals);
+  if (!recall) return <span className="text-xs text-text-3">{retention.mark} {retention.label}</span>;
+  if (recall.done) return <span className="text-xs text-text-2">{retention.mark} {retention.label}</span>;
+  const due = recallDue(recall, now);
+  return <span className="flex items-center gap-1 text-xs text-text-2">
+    <span>{retention.mark} {retention.label}</span>
+    {due ? <button type="button" onClick={onRecall} className="rounded border border-accent px-2 py-0.5 font-semibold text-accent">⏰ Recall due</button>
+      : <span title="Next closed-book recall check">⏱ {formatCountdown(recall.dueAt - now)}</span>}
+  </span>;
+}
+
+function RecallBar({ dueUnits, nextUnit, nextDue, now, intervals, onRecall, onSaveIntervals }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [bad, setBad] = useState(false);
+  const canNotify = typeof Notification !== "undefined";
+  const [permission, setPermission] = useState(() => (canNotify ? Notification.permission : "unsupported"));
+  return <div className="mt-3 rounded-lg border border-border p-3 text-sm">
+    {dueUnits.length > 0 ? <div role="alert" className="flex flex-wrap items-center gap-2">
+      <strong>⏰ Recall due:</strong>{dueUnits.map(u => <button key={u.id} type="button" onClick={() => onRecall(u)} className="rounded border border-accent px-2 py-0.5 font-semibold text-accent">{u.title}</button>)}
+    </div> : Number.isFinite(nextDue) && nextUnit ? <div>⏱ Next recall: <strong>{nextUnit.title}</strong> in <span className="font-mono">{formatCountdown(nextDue - now)}</span></div>
+      : <div className="text-text-3">○ Recall checks start when you rebuild a unit or mark it covered.</div>}
+    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-text-3">
+      <span>Spacing: {intervals.map(formatInterval).join(" → ")}</span>
+      {!editing && <button type="button" className="underline" onClick={() => { setDraft(intervals.map(formatInterval).join(", ")); setEditing(true); }}>Change</button>}
+      {editing && <><input aria-label="Recall spacing" value={draft} onChange={e => { setDraft(e.target.value); setBad(false); }} className="w-56 rounded border border-border bg-bg px-2 py-0.5 text-text-1" />
+        <button type="button" className="underline" onClick={() => { const parsed = parseRecallIntervals(draft); if (!parsed) { setBad(true); return; } onSaveIntervals(parsed); setEditing(false); }}>Save</button>
+        {bad && <span role="alert">✕ Use numbers with min, h, d or w, e.g. 5, 15, 1d, 3d</span>}</>}
+      {canNotify && permission === "default" && <button type="button" className="underline" onClick={() => Notification.requestPermission().then(setPermission)}>🔔 Turn on recall notifications</button>}
+      {permission === "granted" && <span>🔔 notifications on</span>}
+      {permission === "denied" && <span>🔕 notifications blocked in browser settings</span>}
+    </div>
+  </div>;
 }
 
 function statusLabel(coverage, progress) {
@@ -238,7 +323,7 @@ function ReadUnit({ unit, pages, progress, objectives, sourceUrl, onOpenSource, 
   </div>;
 }
 
-function RebuildUnit({ unit, pages, objectives, progress, ai, onChecked }) {
+function RebuildUnit({ unit, pages, objectives, progress, ai, onChecked, dueNow = false }) {
   const [explanation, setExplanation] = useState("");
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
@@ -254,7 +339,8 @@ function RebuildUnit({ unit, pages, objectives, progress, ai, onChecked }) {
     finally { setChecking(false); }
   };
   return <div className="rounded-xl border border-border bg-panel p-4">
-    <h3 className="text-base font-semibold text-text-1">Rebuild from memory · {unit.title}</h3>
+    <h3 className="text-base font-semibold text-text-1">{dueNow ? "⏰ Recall check" : "Rebuild from memory"} · {unit.title}</h3>
+    {dueNow && <p className="mt-1 text-sm text-text-2">Closed book. This attempt is scored against the slides and moves your recall schedule (pass at 70%).</p>}
     <p className="mt-1 text-sm text-text-2">Slides are hidden. Explain the unit in your own words: what it is, how the pieces connect, the mechanism, and how it shows up clinically.</p>
     {frame && <p className="mt-2 text-xs text-text-3">Structure: {frame.join(" → ")}</p>}
     {progress.reconstruction && <p className="mt-2 text-xs text-text-3">Last attempt: {Math.round((progress.reconstruction.score ?? 0) * 100)}% of checked points right.</p>}
@@ -267,7 +353,7 @@ function RebuildUnit({ unit, pages, objectives, progress, ai, onChecked }) {
   </div>;
 }
 
-function VerifyUnit({ unit, pages, progress, busy, canQuiz, onRetry, onReread, onCovered, onQuiz }) {
+function VerifyUnit({ unit, pages, progress, now, busy, canQuiz, onRetry, onReread, onCovered, onQuiz }) {
   const r = progress.reconstruction?.result;
   const [open, setOpen] = useState(null);
   if (!r) return null;
@@ -277,6 +363,8 @@ function VerifyUnit({ unit, pages, progress, busy, canQuiz, onRetry, onReread, o
   return <div className="rounded-xl border border-border bg-panel p-4">
     <h3 className="text-base font-semibold text-text-1">Checked against slides {unit.start}–{unit.end}</h3>
     <p className="mt-1 text-sm text-text-2">{score == null ? "" : `${Math.round(score * 100)}% of checked points right. `}{r.summary}</p>
+    {progress.reconstruction.recallCheck && <p className="mt-1 text-sm font-semibold text-text-1">{progress.reconstruction.score >= RECALL_PASS ? "✓ Recall check passed" : "✕ Recall check below 70%"}{progress.recall?.done ? " · retention verified" : progress.recall?.dueAt ? ` · next check in ${formatCountdown(progress.recall.dueAt - now)}` : ""}</p>}
+    {!progress.reconstruction.recallCheck && progress.recall?.dueAt && <p className="mt-1 text-xs text-text-3">⏱ First recall check in {formatCountdown(progress.recall.dueAt - now)}.</p>}
     <Group title="✓ Correct" items={r.correct.map((t, i) => <li key={i}>{t}</li>)} />
     <Group title="○ Missing" items={r.missing.map((m, i) => <li key={i}>{m.point}{slide(m.slide)}</li>)} />
     <Group title="✕ Incorrect" items={r.incorrect.map((m, i) => <li key={i}><span className="line-through">{m.claim}</span> → {m.fix}{slide(m.slide)}</li>)} />

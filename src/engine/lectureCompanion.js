@@ -243,3 +243,72 @@ export function scopeObjectivesToUnit(objectives = [], unit) {
   const scoped = linked.filter(o => !o._parts?.some(p => p.page) || o._parts.some(inUnit));
   return (scoped.length ? scoped : linked).map(o => ({ ...o, _pageRange: [unit.start, unit.end] }));
 }
+
+// ── Spaced recall per unit ──
+// After a unit is first rebuilt or marked covered, closed-book recall checks
+// come due at growing intervals (minutes). Passing moves the unit one step out;
+// missing moves it one step back, so the next check comes sooner.
+export const DEFAULT_RECALL_MINUTES = [5, 15, 1440, 4320, 10080, 20160];
+export const RECALL_PASS = 0.7;
+const MIN = 60000;
+
+export function recallIntervals(value) {
+  const list = (Array.isArray(value) ? value : []).map(Number).filter(n => Number.isFinite(n) && n > 0);
+  return list.length ? list : DEFAULT_RECALL_MINUTES;
+}
+
+/** Parse "5, 15, 1d, 3d, 7 d, 2w" style input into minutes. */
+export function parseRecallIntervals(text) {
+  const unit = { m: 1, min: 1, h: 60, d: 1440, w: 10080 };
+  const out = String(text || "").split(/[,;\s]+(?=\d)/).map(s => s.trim()).filter(Boolean).map(s => {
+    const m = s.match(/^(\d+(?:\.\d+)?)\s*(min|m|h|d|w)?$/i);
+    return m ? Math.round(Number(m[1]) * unit[(m[2] || "m").toLowerCase()]) : NaN;
+  });
+  return out.length && out.every(n => n > 0) ? out : null;
+}
+
+export function formatInterval(minutes) {
+  if (minutes % 10080 === 0) return `${minutes / 10080} w`;
+  if (minutes % 1440 === 0) return `${minutes / 1440} d`;
+  if (minutes % 60 === 0) return `${minutes / 60} h`;
+  return `${minutes} min`;
+}
+
+/** Start a unit's schedule if it has none: the first check is due one interval from now. */
+export function startRecall(recall, now, minutes = DEFAULT_RECALL_MINUTES) {
+  if (recall?.dueAt || recall?.done) return recall;
+  return { step: 0, dueAt: now + recallIntervals(minutes)[0] * MIN, history: recall?.history || [], startedAt: now };
+}
+
+/** Whether an attempt now counts as the scheduled check (due, or within a minute of due). */
+export const countsAsRecall = (recall, now) => Boolean(recall?.dueAt) && now >= recall.dueAt - MIN;
+export const recallDue = (recall, now) => Boolean(recall?.dueAt) && now >= recall.dueAt;
+
+/** Record a recall check (score 0–1) and move the schedule up or down. */
+export function recordRecall(recall, { score, at, mode = "write-up" }, minutes = DEFAULT_RECALL_MINUTES) {
+  const list = recallIntervals(minutes);
+  const current = recall || { step: 0, history: [] };
+  const passed = Number(score) >= RECALL_PASS;
+  const history = [...(current.history || []), { at, score: Number(score) || 0, passed, mode, step: current.step || 0, independent: true }].slice(-20);
+  const step = passed ? (current.step || 0) + 1 : Math.max(0, (current.step || 0) - 1);
+  if (passed && step >= list.length) return { ...current, step, history, dueAt: null, done: true, doneAt: at };
+  return { ...current, step, history, dueAt: at + list[Math.min(step, list.length - 1)] * MIN, done: false };
+}
+
+/** Retention for a unit from its recall checks (separate from coverage and question mastery). */
+export function retentionStatus(recall, minutes = DEFAULT_RECALL_MINUTES) {
+  const total = recallIntervals(minutes).length;
+  if (!recall) return { mark: "○", label: "No recall yet", key: "none" };
+  if (recall.done) return { mark: "✓", label: "Retention verified", key: "verified" };
+  const last = recall.history?.at(-1);
+  if (last && !last.passed) return { mark: "⚠", label: `Slipping · step ${recall.step}/${total}`, key: "slipping" };
+  return { mark: "◐", label: `Recall ${recall.step}/${total}`, key: "building" };
+}
+
+export function formatCountdown(ms) {
+  if (ms <= 0) return "due now";
+  const s = Math.ceil(ms / 1000);
+  if (s < 3600) return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+  return `${Math.round(s / 86400)} d`;
+}

@@ -50,6 +50,7 @@ import { selectBlockObjectives, setStatus } from "./logic/objectives.js";
 import { useLectures } from "./hooks/useLectures.js";
 import { useObjectives } from "./hooks/useObjectives.js";
 import { BackgroundJobCenter } from "./BackgroundJobCenter.jsx";
+import { RecallDueBanner } from "./features/lectures/RecallDueBanner.jsx";
 import { formatLectureLabel } from "../lectureTitle.js";
 const QuestionDiagnosticsAdmin=lazy(()=>import("./QuestionDiagnosticsAdmin.jsx").then(m=>({default:m.QuestionDiagnosticsAdmin})));
 
@@ -262,6 +263,7 @@ function ShellMain({ theme, toggle, userId }) {
   const [pendingAutoQuiz, setPendingAutoQuiz] = useState(null); // null | { focusObjectiveIds }
   const [studyFocusObjectiveIds, setStudyFocusObjectiveIds] = useState(null);
   const [examRepairContext, setExamRepairContext] = useState(null);
+  const [companionRecallUnitId, setCompanionRecallUnitId] = useState(null);
   // LectureList unmounts every time a lecture is opened (or the tab is left)
   // and remounts fresh on return, dropping scroll position. `main` itself
   // never unmounts, so its scrollTop is saved here and restored once the
@@ -354,8 +356,13 @@ function ShellMain({ theme, toggle, userId }) {
     setStudyLecture(lecture);
     setStudyFocusObjectiveIds(opts.focusObjectiveIds || null);
     setExamRepairContext(opts.repairContext || null);
+    setCompanionRecallUnitId(opts.recallUnitId || null);
     setPendingAutoQuiz(opts.autoQuiz ? { focusObjectiveIds: opts.focusObjectiveIds || null, questionCount: opts.questionCount, autoSize: Boolean(opts.autoSize) } : null);
   }, [userId, pickBlock]);
+
+  // Spaced recall checks (Lecture Companion): banner, browser notification, Today rows.
+  const openRecall = useCallback((entry) => { switchTab("lectures"); onStudyLecture(entry.lectureId, { recallUnitId: entry.unitId }); }, [switchTab, onStudyLecture]);
+  const clearCompanionRecall = useCallback(() => setCompanionRecallUnitId(null), []);
 
   // Every "Quiz" button used to call this directly (objectives, lectureTitle, blockId, extraMeta)
   // to launch Shell's OWN generation + a separate top-level AtomQuiz overlay — a second runner
@@ -409,6 +416,7 @@ function ShellMain({ theme, toggle, userId }) {
         {blocks.length > 0 && !studyLecture && activeBlockId !== CBSE_BLOCK_ID && (
           <TabBar active={tab} onChange={switchTab} />
         )}
+        {userId && <RecallDueBanner userId={userId} onOpen={openRecall} />}
         <main id="study-content" tabIndex={-1} ref={mainRef} onScroll={onMainScroll} className="desk-content flex-1 overflow-y-auto">
           {cbseSetupError && <div role="alert" className="m-4 rounded border border-bad p-3">CBSE Prep setup: {cbseSetupError}<button className="ml-3 underline" onClick={() => termsStore.writeAwait(userId, termsStore.read(userId)).then(() => setCbseSetupError(null)).catch(error => setCbseSetupError(error.message))}>Retry</button></div>}
           <StudyViewErrorBoundary
@@ -450,6 +458,8 @@ function ShellMain({ theme, toggle, userId }) {
                 autoSizeQuiz={!!pendingAutoQuiz?.autoSize}
                 focusObjectiveIds={studyFocusObjectiveIds || pendingAutoQuiz?.focusObjectiveIds}
                 examRepairContext={examRepairContext}
+                companionRecallUnitId={companionRecallUnitId}
+                onCompanionRecallOpened={clearCompanionRecall}
                 onOpenExamSession={(sessionId) => { setStudyLecture(null); setPendingAutoQuiz(null); setStudyFocusObjectiveIds(null); setExamRepairContext(null); setOpenExamSessionId(sessionId); switchTab("exam"); }}
               />
             </div>
@@ -502,6 +512,7 @@ function ShellMain({ theme, toggle, userId }) {
                   blockId={activeBlockId}
                   userId={userId}
                   onStudyLecture={onStudyLecture}
+                  onOpenRecall={openRecall}
                   onStartObjectiveQuiz={onStartObjectiveQuiz}
                   onOpenExam={() => switchTab("exam")}
                   onOpenBsce={blocks.some((b) => b.id === CBSE_BLOCK_ID) ? openBsce : null}

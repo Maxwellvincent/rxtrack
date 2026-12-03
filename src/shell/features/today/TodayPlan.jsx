@@ -1,5 +1,6 @@
 import { queueItemDone } from "./weekCalendar.js";
 import { PASS_QUIZ_MAX } from "../../../engine/nextLectureQuiz.js";
+import { RecallTodayRows } from "../lectures/RecallDueBanner.jsx";
 const label = (row) => `${row.type}${row.number != null ? ` ${row.number}` : ""}`;
 /** "pass 2/3 · 4 objectives left today" for a review item. */
 export const passLabel = (row) => {
@@ -41,7 +42,7 @@ export function BsceRow({ bsce, onStart }) {
  * passes, then reviews as 10-question quizzes on weak objectives. Start /
  * Continue opens the first item not done yet; come back here for the next one.
  */
-export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unscheduled = [], passShort = [], budget = null, doneIds, onStudy, onReview, onSkim, busy = null, bsce = null, onBsce = null }) {
+export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unscheduled = [], passShort = [], budget = null, doneIds, onStudy, onReview, onSkim, busy = null, bsce = null, onBsce = null, userId = null, onRecall = null }) {
   // A first pass finished earlier today counts as done even without a check.
   const isDone = (item) => queueItemDone(item, doneIds);
   const done = queue.filter(isDone).length;
@@ -77,6 +78,7 @@ export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unschedule
       })}
     </ol>}
     {bsce && onBsce && <BsceRow bsce={bsce} onStart={onBsce} />}
+    {userId && onRecall && <RecallTodayRows userId={userId} onOpen={onRecall} />}
     {(bumped.length > 0 || extra.length > 0) && <p className="text-xs text-text-3">
       {bumped.length > 0 && <>↪ Carried over to the next plan to make room: {bumped.map(label).join(", ")}. </>}
       {extra.length > 0 && <>+ Also studied today (no planned slot left): {extra.map(label).join(", ")}.</>}

@@ -165,9 +165,15 @@ export function LectureStudyFlow({
   examRepairContext = null,
   // Opens a started exam-format session in the Exam tab (school questions).
   onOpenExamSession = null,
+  // A due recall check (Today, banner, notification): open Companion on that unit's recall.
+  companionRecallUnitId = null,
+  onCompanionRecallOpened = null,
 }) {
   // Companion reopens where it was left; quiz launches from Today and repair links still land on Practice.
-  const [workspace,setWorkspace,visitedWorkspaces]=useLectureWorkspace(autoOpenQuiz||autoSizeQuiz||examRepairContext?'practice':readLastWorkspace());
+  const [workspace,setWorkspace,visitedWorkspaces]=useLectureWorkspace(companionRecallUnitId?'companion':autoOpenQuiz||autoSizeQuiz||examRepairContext?'practice':readLastWorkspace());
+  // Already open on this lecture when a recall comes due: jump to the Companion.
+  const forcedRecall=useRef(null);
+  useEffect(()=>{if(!companionRecallUnitId||forcedRecall.current===companionRecallUnitId)return;const id=companionRecallUnitId;const t=setTimeout(()=>{forcedRecall.current=id;setWorkspace('companion');},0);return()=>clearTimeout(t);},[companionRecallUnitId,setWorkspace]);
   useEffect(()=>{ if(['companion','practice'].includes(workspace)) writeLastWorkspace(workspace); },[workspace]);
   const [practiceMode,setPracticeMode]=useState(()=>examRepairContext?.weakConcept?'weak':'quiz');
   const [learnMode,setLearnMode]=useState('connections');
@@ -1425,7 +1431,8 @@ export function LectureStudyFlow({
           onQuiz={(count, objectives, note) => { setWorkspace('practice'); setPracticeMode('quiz'); runQuiz(count, resolveDefaultDifficulty(qStats.accuracy), [], false, objectives, note); }}
           onOpenPractice={mode => { setWorkspace('practice'); setPracticeMode(mode); }}
           sourceUrl={lecture?.sourceFiles?.length === 1 ? sourceUrls[lecture.sourceFiles[0].filename] || null : null}
-          onOpenSource={lecture?.sourceFiles?.length === 1 && lecture.sourceFiles[0].storagePath ? () => openOriginalSource(lecture.sourceFiles[0]) : null} />
+          onOpenSource={lecture?.sourceFiles?.length === 1 && lecture.sourceFiles[0].storagePath ? () => openOriginalSource(lecture.sourceFiles[0]) : null}
+          openRecallUnitId={companionRecallUnitId} onRecallOpened={onCompanionRecallOpened} />
       </LecturePanel>
       <LecturePanel name="progress" workspace={workspace} visited={visitedWorkspaces} aria-label="Lecture review progress">
       <PartsProgressLine objectives={lectureObjectives} />

@@ -55,3 +55,51 @@ it("segments the lecture, walks read → rebuild → check, and launches a unit 
   expect(host.textContent).toContain("✓ Covered");
   act(() => root.unmount());
 });
+
+it("schedules spaced recall after a rebuild, alerts when due, and a passed check moves to the 15-minute interval", async () => {
+  const recallStore = await import("../../../stores/recallSchedule.js");
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const T0 = new Date("2026-12-03T10:00:00Z").getTime();
+  vi.setSystemTime(T0);
+  memory.clear();
+  const ai = vi.fn(async (system) => system.includes("conceptual study units")
+    ? { units: [{ title: "Narcolepsy", start: 1, end: 4, objectiveIds: ["o1"] }, { title: "Obstructive sleep apnea", start: 5, end: 6, objectiveIds: ["o2"] }] }
+    : { correct: ["orexin loss", "cataplexy", "sleep attacks"], missing: [], incorrect: [], incomplete: [], unsupported: [], summary: "Solid." });
+  const mount = async () => {
+    const host = document.createElement("div"), root = createRoot(host);
+    const render = () => root.render(<LectureCompanion userId={null} lecture={{ id: "L63" }} title="NB 62 Sleep-Wake" text={text} objectives={objectives} planRows={[]} onQuiz={vi.fn()} ai={ai} />);
+    await act(async () => render()); await flush(); await flush(); await act(async () => render());
+    return { host, root, render };
+  };
+  const write = async (host) => {
+    const box = host.querySelector('textarea[aria-label="Your reconstruction"]');
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(box, "Narcolepsy: orexin neuron loss, cataplexy with emotion, sleep attacks and sleep paralysis."); box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(host, "Check against the slides");
+    await flush();
+  };
+
+  let { host, root, render } = await mount();
+  await click(host, "Test independent recall");
+  await write(host);
+  await act(async () => render());
+  expect(host.textContent).toContain("⏱ First recall check in 5:00");
+  const unitId = companionStore.read(null, "L63").units[0].id;
+  expect(companionStore.read(null, "L63").progress[unitId].recall).toMatchObject({ step: 0, dueAt: T0 + 5 * 60000 });
+  expect(recallStore.read(null).entries[`L63:${unitId}`]).toMatchObject({ unitTitle: "Narcolepsy", lectureTitle: "NB 62 Sleep-Wake", dueAt: T0 + 5 * 60000, step: 0 });
+  act(() => root.unmount());
+
+  vi.setSystemTime(T0 + 6 * 60000);
+  ({ host, root, render } = await mount());
+  expect(host.textContent).toContain("⏰ Recall due:");
+  await click(host, "⏰ Recall due");
+  expect(host.textContent).toContain("⏰ Recall check · Narcolepsy");
+  await write(host);
+  await act(async () => render());
+  expect(host.textContent).toContain("✓ Recall check passed");
+  const recall = companionStore.read(null, "L63").progress[unitId].recall;
+  expect(recall).toMatchObject({ step: 1, dueAt: T0 + 6 * 60000 + 15 * 60000 });
+  expect(recall.history.at(-1)).toMatchObject({ passed: true, independent: true, score: 1 });
+  expect(recallStore.read(null).entries[`L63:${unitId}`].step).toBe(1);
+  act(() => root.unmount());
+  vi.useRealTimers();
+});
