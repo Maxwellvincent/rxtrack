@@ -40,16 +40,16 @@ export function buildCbsePool(banks = {}, metadata = {}, lectures = [], terms = 
 export function uniqueSessions(sessions = []) {
   return [...new Map(sessions.filter(s => s?.sessionId || s?.id).map(s => [s.sessionId || s.id, s])).values()];
 }
-export function cbseProgress({ sessions = [], calibration = {}, weakConcepts = {}, objectives = {}, evidence = {}, lectures = [], parts = null } = {}) {
+export function cbseProgress({ sessions = [], calibration = {}, weakConcepts = {}, objectives = {}, evidence = {}, lectures = [], parts = null, pool = [] } = {}) {
   const lectureMap = new Map(lectures.map(lecture => [lecture.id, lecture]));
   const rows = new Map(), history = [], itemHistory = new Map();
   let answered = 0, correct = 0, unlinked = 0;
-  const record = (rowId, label, blockId, lectureId, isCorrect, at, questionKey, objectiveIds = []) => {
+  const record = (rowId, label, blockId, lectureId, isCorrect, at, questionKey, objectiveIds = [], value = null) => {
     answered++; correct += Number(isCorrect); if (!objectiveIds.length) unlinked++;
     const row = rows.get(rowId) || { id: rowId, label, blockId, lectureId, answered: 0, correct: 0 };
     row.answered++; row.correct += Number(isCorrect); rows.set(rowId, row);
     const prior = itemHistory.get(questionKey);
-    if (!prior || at >= prior.at) itemHistory.set(questionKey, { correct: isCorrect, at });
+    if (!prior || at >= prior.at) itemHistory.set(questionKey, { correct: isCorrect, at, ...(value ? { value } : {}) });
   };
   for (const session of uniqueSessions(sessions).filter(s => s.status === "submitted")) {
     const answers = new Map((session.answers || []).map(answer => [answer.questionId, answer]));
@@ -60,7 +60,7 @@ export function cbseProgress({ sessions = [], calibration = {}, weakConcepts = {
       const lecture = lectureMap.get(question.lectureId), blockId = question.sourceBlockId || question.blockId || lecture?.blockId || session.blockId;
       const label = question.topic || question.concept || question.sourceSectionTitle || lecture?.lectureTitle || question.sourceFile || "Unlinked school question";
       const isCorrect = answer.value === question.correct;
-      record(`${blockId}:${normalize(label)}`, label, blockId, question.lectureId, isCorrect, time(answer.answeredAt || session.submittedAt), cbseQuestionKey(question), question.objectiveIds);
+      record(`${blockId}:${normalize(label)}`, label, blockId, question.lectureId, isCorrect, time(answer.answeredAt || session.submittedAt), cbseQuestionKey(question), question.objectiveIds, answer.value);
       total++; right += Number(isCorrect);
     }
     if (total) history.push({ id: session.sessionId, label: session.title || session.sourceFile || "Practice exam", at: time(session.submittedAt), answered: total, correct: right, cbse: session.blockId === CBSE_BLOCK_ID });
@@ -71,6 +71,17 @@ export function cbseProgress({ sessions = [], calibration = {}, weakConcepts = {
     if (seen.has(key) || typeof answer.correct !== "boolean" || !answer.concept) continue;
     seen.add(key);
     record(`${blockId}:${normalize(answer.concept)}`, answer.concept, blockId, answer.lectureId || null, answer.correct, time(answer.ts), answer.questionKey || key, answer.objectiveIds);
+  }
+  // A school review export can carry the learner's own pick ("Currently
+  // Selected: F"). It counts as one early attempt, so any later practice in the
+  // app replaces it.
+  for (const question of pool) {
+    const picked = question?.learnerAnswer;
+    if (!picked || !question.correct || !Object.hasOwn(question.choices || {}, picked)) continue;
+    const key = cbseQuestionKey(question);
+    if (itemHistory.has(key)) continue;
+    const label = question.sourceFile || "School quiz";
+    record(`${question.sourceBlockId}:${normalize(label)}`, label, question.sourceBlockId, question.lectureId, picked === question.correct, 1, key, question.objectiveIds, picked);
   }
   const concepts = [...rows.values()].map(row => ({ ...row, accuracy: row.correct / row.answered })).sort((a,b) => a.accuracy - b.accuracy || b.answered - a.answered);
   const reports = Object.entries(weakConcepts).flatMap(([blockId, entries]) => (Array.isArray(entries) ? entries : []).map(entry => ({ ...entry, blockId }))).filter(entry => entry.masteryLevel !== "mastered").sort((a,b) => (b.reportGap || b.missCount || 0) - (a.reportGap || a.missCount || 0));

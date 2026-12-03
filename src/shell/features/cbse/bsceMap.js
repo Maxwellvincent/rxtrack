@@ -4,7 +4,7 @@
 // did on them, and score-report categories that cover it. Rolled up per system
 // and per system × discipline so weak and untested areas stand out.
 
-import { BSCE_SYSTEMS, BSCE_SYSTEM_ALIASES, BSCE_TOPICS } from "./bsceBlueprint.js";
+import { BSCE_SYSTEMS, BSCE_SYSTEM_ALIASES, BSCE_SYSTEM_TERMS, BSCE_TOPICS } from "./bsceBlueprint.js";
 import { questionFormat, reportEntries, targetPracticeSince } from "../../logic/reportTargets.js";
 
 export const WEAK_ACCURACY = 0.7;
@@ -42,6 +42,18 @@ export function textMatchesTopic(text, topic) {
 // What a question tests: its stem and the keyed answer (explanations and
 // distractors name too many neighbouring topics).
 const questionText = question => [question?.stem, question?.topic, question?.concept, question?.choices?.[question?.correct]].filter(Boolean).join(" ");
+
+/** The system whose broad vocabulary a question's stem and keyed answer use most, or null. */
+export function systemForQuestion(question, terms = BSCE_SYSTEM_TERMS) {
+  const words = norm(questionText(question)).trim().split(" ");
+  const haystack = ` ${words.join(" ")} `;
+  let best = null, bestHits = 0;
+  for (const [system, stems] of Object.entries(terms)) {
+    const hits = stems.filter(stem => haystack.includes(` ${keywordNorm(stem)}`)).length;
+    if (hits > bestHits) { best = system; bestHits = hits; }
+  }
+  return best;
+}
 
 /** Topic status from practice accuracy and report evidence. */
 export function topicStatus({ answered = 0, accuracy = null, reportWeak = false, questions = 0 } = {}) {
@@ -95,18 +107,26 @@ export function buildBsceMap({ pool = [], itemHistory = new Map(), keyOf = quest
     const questions = school.filter(item => textMatchesTopic(item.text, topic)).map(item => item.question);
     const formats = { esoft: 0, imcq: 0, homework: 0, other: 0 };
     let answered = 0, correct = 0, missed = 0;
+    const misses = [];
     for (const question of questions) {
       const format = questionFormat(question);
       formats[format in formats ? format : "other"]++;
       const history = itemHistory.get(keyOf(question));
       if (!history) continue;
       answered++; correct += Number(history.correct === true); missed += Number(history.correct === false);
+      if (history.correct === false) misses.push({ question, picked: history.value || null });
     }
     const reportHits = reportHitsFor(topic, reports).map(report => report.entry);
     const accuracy = answered ? correct / answered : null;
-    return { ...topic, questions, formats, answered, correct, missed, accuracy, reportHits,
+    return { ...topic, questions, formats, answered, correct, missed, misses, accuracy, reportHits,
       status: topicStatus({ answered, accuracy, reportWeak: reportHits.length > 0, questions: questions.length }) };
   });
+
+  // Missed school questions no blueprint topic names are filed under the system
+  // their vocabulary points to, so every miss shows up somewhere.
+  const mapped = new Set(topicRows.flatMap(row => row.questions.map(keyOf)));
+  const unmappedMisses = school.filter(item => !mapped.has(keyOf(item.question)) && itemHistory.get(keyOf(item.question))?.correct === false)
+    .map(item => ({ question: item.question, picked: itemHistory.get(keyOf(item.question)).value || null, system: systemForQuestion(item.question) }));
 
   const broadBySystem = new Map();
   for (const report of reports.filter(report => report.broad)) {
@@ -129,12 +149,38 @@ export function buildBsceMap({ pool = [], itemHistory = new Map(), keyOf = quest
     }).sort((a, b) => b.counts.weak - a.counts.weak || b.topics - a.topics);
     const summary = summarize(rows);
     const reportsForSystem = broadBySystem.get(system.id) || [];
-    // Weak topics weigh most, then topics never practiced, then report flags.
-    const priority = summary.counts.weak * 3 + summary.counts.mixed + summary.counts.untested * 0.5 + reportsForSystem.length * 2;
-    return { ...system, ...summary, reports: reportsForSystem, priority, disciplines, rows };
+    const otherMisses = unmappedMisses.filter(miss => miss.system === system.id);
+    const missed = rows.reduce((sum, row) => sum + row.misses.length, 0) + otherMisses.length;
+    // Weak topics weigh most, then report flags, misses outside the topics and
+    // topics never practiced.
+    const priority = summary.counts.weak * 3 + summary.counts.mixed + summary.counts.untested * 0.5 + reportsForSystem.length * 2 + otherMisses.length * 1.5;
+    return { ...system, ...summary, reports: reportsForSystem, priority, disciplines, rows, otherMisses, missed };
   }).sort((a, b) => b.priority - a.priority);
 
-  return { ...summarize(topicRows), topics: topicRows, systems };
+  return { ...summarize(topicRows), topics: topicRows, systems, unmappedMisses: unmappedMisses.filter(miss => !miss.system) };
+}
+
+const clip = (text, max) => { const value = String(text || "").replace(/\s+/g, " ").trim(); return value.length > max ? `${value.slice(0, max - 1)}…` : value; };
+
+/** Prompt for a quick AI consolidation of one topic, grounded in the learner's misses. */
+export function topicReviewPrompt(topic, misses = []) {
+  const system = "You are a concise USMLE Step 1 / BSCE tutor. Write plain text, no markdown headings, at most 180 words.";
+  const missed = misses.slice(0, 4).map(({ question, picked }, index) => {
+    const key = question.correct, choices = question.choices || {};
+    return `${index + 1}. ${clip(question.stem, 400)}\n   Keyed answer: ${key}. ${clip(choices[key], 120)}${picked && picked !== key ? `\n   I chose: ${picked}. ${clip(choices[picked], 120)}` : ""}`;
+  }).join("\n");
+  const user = `Give me a 60-second review of this BSCE topic: "${topic}".
+1) The core concept in 3-5 bullets ("- ").
+2) The one clue that separates it from its usual distractors.
+${missed ? `3) For each question I missed below, one line on why my choice was wrong.\n\n${missed}` : "3) One classic exam vignette in one line."}`;
+  return { system, user };
+}
+
+/** External review links: Google, and Bootcamp through a Google site search. */
+export function reviewLinks(topic) {
+  const query = String(topic || "").replace(/\s+/g, " ").trim();
+  const google = q => `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+  return { google: google(`${query} USMLE step 1`), bootcamp: google(`site:bootcamp.com ${query}`) };
 }
 
 /** School questions for a set of topics, missed first, then unseen, then the rest. */

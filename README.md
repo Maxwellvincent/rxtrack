@@ -110,9 +110,21 @@ specific multi-word keyword, one specific 9+-letter keyword, or any two keywords
 a score-report category that is not yet improved), ✓ strong (80%+ on 3+), ~ mixed, ? not practiced, or
 ○ no school questions; statuses always show a symbol and word, never color alone. Systems sort by
 weak topics, then mixed and untested ones, then broad report categories naming the system
-("Cardiovascular System"); each expands to disciplines and topics, with **Practice** for a topic or a
-whole system (up to 20 questions, missed first, then unseen). On 2026-12-02 data, 280 of 1,991
-school questions mapped to 87 of the 180 topics.
+("Cardiovascular System") and missed questions. The systems show as a grid of icon cards (accuracy,
+status bar, missed-question count); opening one lists its topics by discipline (filter chips), weakest
+first, with **Practice** for the whole system (up to 20 questions, missed first, then unseen). Opening a
+topic shows each missed question with ✕ your pick and ✓ the key, plus review actions: **Practice**,
+**Bootcamp ↗** (Google `site:bootcamp.com` search), **AI quick review** (`callAI`, llm-bridge first;
+a 60-second consolidation that explains each wrong pick) and **Google ↗**. A missed question that names
+none of the 180 topics is filed under the system whose vocabulary it uses most (`BSCE_SYSTEM_TERMS`,
+`systemForQuestion`) and listed as "Other missed … questions" in that system. On 2026-12-02 data, 280 of
+1,991 school questions mapped to 87 of the 180 topics.
+
+**Recorded picks from quiz reviews:** an uploaded bank whose items carry `Currently Selected: X` (or
+`Your answer: X`) keeps it as `learnerAnswer`. `cbseProgress({ pool })` counts that pick as one early
+attempt (`at: 1`), so CBSE stats and the BSCE map see the miss, and any later practice of the question
+replaces it. The ExamSoft text form needs `Question #: 1..N` numbered in order and a ✓ before the keyed
+choice.
 
 Other feature dir: `features/cbse` (CBSE prep dashboard). Deep Learn and Patient Recognition
 were removed on 2026-11-24 (unused since July; their Firestore data was left in place). Admin screens (`QuestionDiagnosticsAdmin`, `SourceUseAdmin`,

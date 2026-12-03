@@ -33,3 +33,19 @@ it("summarizes repeated report categories once, lowest score first", () => {
   expect(reportSummary([{ concept: "Male Reproductive System", reportScore: 40 }, { concept: "14 Male Reproductive System" }, { concept: "Organ structure", reportScore: 20 }]))
     .toBe("Organ structure 20%; Male Reproductive System 40%");
 });
+
+it("opens a topic to show the missed question, the pick and the key, and runs an AI review", async () => {
+  const pool = [{ questionId: "a", stem: "Opening snap and diastolic rumble: mitral stenosis", choices: { A: "Mitral stenosis", B: "Aortic stenosis" }, correct: "A", sourceFile: "NB ESoft Quiz 10B.txt", sourceKind: "school" }];
+  const itemHistory = new Map([[cbseQuestionKey(pool[0]), { correct: false, at: 1, value: "B" }]]);
+  const ask = vi.fn().mockResolvedValue("- MS: opening snap");
+  const host = document.createElement("div"); document.body.append(host); root = createRoot(host);
+  await act(async () => root.render(<BsceMap pool={pool} itemHistory={itemHistory} onPractice={vi.fn()} ask={ask} />));
+  await act(async () => [...host.querySelectorAll("button[aria-expanded]")].find(button => button.textContent.includes("Cardiovascular")).click());
+  await act(async () => [...host.querySelectorAll("button[aria-expanded]")].find(button => button.textContent.includes("Mitral stenosis: diastolic murmur")).click());
+  expect(host.textContent).toContain("You: B. Aortic stenosis");
+  expect(host.textContent).toContain("Key: A. Mitral stenosis");
+  expect([...host.querySelectorAll("a")].map(link => link.textContent)).toEqual(expect.arrayContaining(["Bootcamp ↗", "Google ↗"]));
+  await act(async () => [...host.querySelectorAll("button")].find(button => button.textContent === "AI quick review").click());
+  expect(ask.mock.calls[0][1]).toContain("I chose: B. Aortic stenosis");
+  expect(host.textContent).toContain("- MS: opening snap");
+});

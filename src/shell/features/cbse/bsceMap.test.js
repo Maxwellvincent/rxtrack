@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BSCE_SYSTEMS, BSCE_TOPICS, BSCE_DISCIPLINES } from "./bsceBlueprint.js";
-import { buildBsceMap, bsceQuestionsFor, systemForCategory, textMatchesTopic, topicStatus } from "./bsceMap.js";
+import { buildBsceMap, bsceQuestionsFor, reviewLinks, systemForCategory, systemForQuestion, textMatchesTopic, topicReviewPrompt, topicStatus } from "./bsceMap.js";
 
 const q = (id, stem, sourceFile = "NB 2 ESoft Quiz 1.pdf") => ({ questionId: id, stem, choices: { A: "x", B: "y" }, correct: "A", sourceFile, sourceKind: "school" });
 
@@ -105,5 +105,30 @@ describe("bsceQuestionsFor", () => {
     const history = new Map([["a", { correct: true }], ["b", { correct: false }]]);
     const out = bsceQuestionsFor([{ questions: [a, b] }, { questions: [b, c] }], { itemHistory: history, random: () => 0 });
     expect(out.map(question => question.questionId)).toEqual(["b", "c", "a"]);
+  });
+});
+
+describe("misses outside the blueprint topics", () => {
+  it("files a missed question by its system vocabulary", () => {
+    expect(systemForQuestion({ stem: "Weber lateralizes right and Rinne shows AC > BC. Which structure is lesioned?", choices: { A: "Left CN VIII" }, correct: "A" })).toBe("neu");
+    expect(systemForQuestion({ stem: "Diffuse goiter and increased radioiodine uptake in Graves disease", choices: { A: "Upregulation of the Na/I symporter" }, correct: "A" })).toBe("end");
+    expect(systemForQuestion({ stem: "Which of the following is true?", choices: { A: "x" }, correct: "A" })).toBe(null);
+  });
+  it("lists a miss under its system with the learner's pick", () => {
+    const pool = [q("w", "Kayser-Fleischer rings, cirrhosis and behavioral change")];
+    const map = buildBsceMap({ pool, itemHistory: new Map([["w", { correct: false, at: 1, value: "B" }]]), topics: [] });
+    const gi = map.systems.find(row => row.id === "gi");
+    expect(gi.otherMisses).toMatchObject([{ picked: "B", system: "gi" }]);
+    expect(gi.missed).toBe(1);
+    expect(map.systems[0].id).toBe("gi");
+    expect(map.unmappedMisses).toEqual([]);
+  });
+});
+
+describe("review helpers", () => {
+  it("builds search links and an AI prompt grounded in the misses", () => {
+    expect(reviewLinks("Wilson disease").bootcamp).toBe("https://www.google.com/search?q=site%3Abootcamp.com%20Wilson%20disease");
+    const { user } = topicReviewPrompt("Wilson disease", [{ question: { stem: "KF rings", choices: { A: "Biliary copper excretion defect", F: "More ceruloplasmin copper" }, correct: "A" }, picked: "F" }]);
+    expect(user).toContain("I chose: F. More ceruloplasmin copper");
   });
 });

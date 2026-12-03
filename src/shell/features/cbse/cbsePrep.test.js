@@ -74,3 +74,13 @@ describe("CBSE source groups", () => {
     expect(selectCbseQuestions(pool, progress, { count: 2, source: "examsoft", term: "Term 1" }).error).toMatch(/Only 1/);
   });
 });
+it("counts a pick recorded on an uploaded quiz review as an early attempt that later practice replaces", () => {
+  const pool = buildCbsePool({ "Quiz 10B.txt": [q("A reviewed quiz item", { learnerAnswer: "B" })] }, { one: { filename: "Quiz 10B.txt", blockId: "b2" } }, [], terms).questions;
+  const before = cbseProgress({ pool });
+  expect([...before.itemHistory.values()]).toEqual([{ correct: false, at: 1, value: "B" }]);
+  expect(before.answered).toBe(1);
+  const session = { sessionId: "s", status: "submitted", submittedAt: 5, questions: [pool[0]], answers: [{ questionId: pool[0].questionId, value: "A", answeredAt: 5 }] };
+  const after = cbseProgress({ pool, sessions: [session] });
+  expect([...after.itemHistory.values()]).toEqual([{ correct: true, at: 5, value: "A" }]);
+  expect(after.answered).toBe(1);
+});

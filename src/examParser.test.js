@@ -605,4 +605,10 @@ describe("ExamSoft answer exports with checked keys", () => {
     const questions = parseNumberedQuestionBankText(text, "ESoft");
     expect(questions.map(question => question.correct)).toEqual(["B", "C", "A"]);
   });
+  it("keeps the learner's own pick from a review export", () => {
+    const text = [1, 2, 3].map(n => item(n, "B", "Plain.").replace("Rationale:", `Currently Selected: ${n === 3 ? "B" : "D"}\nRationale:`)).join("\n");
+    const questions = parseNumberedQuestionBankText(text, "ESoft");
+    expect(questions.map(question => [question.correct, question.learnerAnswer])).toEqual([["B", "D"], ["B", "D"], ["B", "B"]]);
+    expect(questions[0].stem).not.toMatch(/Currently Selected/);
+  });
 });

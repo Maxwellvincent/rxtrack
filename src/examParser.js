@@ -704,6 +704,8 @@ export function parseNumberedQuestionBankText(fullText, examTitle = "", options 
     // A check mark on a choice is the source's own key; rationale prose such as
     // "Answer V - is seen in..." or "answers are..." must not override it.
     let checkedCorrect = null;
+    // Exam review exports print the learner's own pick ("Currently Selected: F").
+    let learnerAnswer = null;
     const rationaleLines = [];
     let inRationale = false;
     for (const rawLine of lines) {
@@ -716,6 +718,8 @@ export function parseNumberedQuestionBankText(fullText, examTitle = "", options 
         if (rationale[1]) rationaleLines.push(rationale[1]);
         continue;
       }
+      const selected = line.match(/^(?:Currently\s+Selected|Your\s+(?:answer|response)|Selected\s+answer)\s*:\s*([A-Z])\b/i);
+      if (selected) { learnerAnswer = selected[1].toUpperCase(); continue; }
       const inlineAnswer = line.match(/^(?:(?:The\s+)?Answer(?:\s+Key)?\b\s*(?:is|:)?|Correct\s*:)\s*(?:Option\s+)?([A-Z])\b[.:]?\s*(.*)$/i);
       if (inlineAnswer) {
         inlineCorrect = inlineAnswer[1].toUpperCase();
@@ -799,6 +803,7 @@ export function parseNumberedQuestionBankText(fullText, examTitle = "", options 
       choiceColumns: null,
       hasImage: visualOnly || questionReferencesVisual(stem) || /\b(?:figure|image|micrograph|photomicrograph|graph|pathway)\b/i.test(stem),
       sourcePage,
+      ...(learnerAnswer && choices[learnerAnswer] ? { learnerAnswer } : {}),
     };
   }).filter((q, index, all) => q.stem.length > 20 && Object.keys(q.choices).length >= 2
     && all.findIndex((candidate) => candidate.num === q.num && candidate.stem.length > 20 && Object.keys(candidate.choices).length >= 2) === index);

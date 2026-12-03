@@ -34,6 +34,24 @@ export const BSCE_SYSTEM_ALIASES = {
   end: ["endocrine"],
 };
 
+// Broad vocabulary per system, used to file a missed question that names none
+// of the 180 topics. Word stems match the start of a word ("hepat" matches
+// "hepatic"). Vital signs and generic words appear in every vignette, so they
+// are left out.
+export const BSCE_SYSTEM_TERMS = {
+  gen: ["enzyme", "metabol", "gluconeogen", "glycogen", "glycoly", "inborn error", "consanguin", "autosomal", "x linked", "mutation", "genetic", "carrier", "urea cycle", "ammonia", "fasting", "fast", "vitamin", "mitochondri", "dna", "rna", "lysosom", "homozyg", "heterozyg", "pedigree", "acidemia", "starvation", "ketone"],
+  imm: ["anemia", "hemoglobin", "neutrophil", "lymphocyte", "antibod", "autoantibod", "platelet", "bleeding", "coagul", "b12", "intrinsic factor", "smear", "leukemia", "lymphoma", "transfusion", "complement", "hypersensitiv", "macrocytic", "microcytic", "hemoly", "immunodeficien", "vaccin"],
+  beh: ["depress", "schizo", "psychos", "psychotic", "hallucinat", "delusion", "anxiety", "bipolar", "mania", "manic", "somatic symptom", "illness anxiety", "personality", "substance", "suicid", "sleep", "ethic", "consent", "sensitivity", "specificity", "fear", "reassur", "conversion"],
+  neu: ["nerve", "cranial", "cn", "spinal", "medulla", "pons", "pontine", "midbrain", "cerebell", "cortex", "cortical", "stroke", "hearing", "weber", "rinne", "vision", "visual", "optic", "demyelin", "oligodendro", "schwann", "reflex", "plantar", "dermatome", "tract", "white column", "grey horn", "gray horn", "lemniscus", "seizure", "dementia", "numbness", "tingling", "dysarthria", "dysphagia", "ataxia", "clumsiness", "dysdiadochokinesia", "hemibody", "nociception", "proprioception", "syring", "lissauer", "eye deviat", "neuron"],
+  msk: ["muscle", "bone", "joint", "tendon", "skin", "rash", "fracture", "arthritis", "collagen", "myopathy", "cartilage", "ligament", "osteo"],
+  cvs: ["heart", "cardiac", "murmur", "myocard", "aorta", "aortic", "ventric", "atrial", "atrium", "hypertension", "ecg", "ekg", "coronary", "valve", "endocard", "pericard"],
+  rsp: ["lung", "pulmonary", "alveol", "bronch", "asthma", "copd", "pneumon", "ventilation", "dyspnea", "pleura", "trachea"],
+  ren: ["kidney", "renal", "creatinine", "urea nitrogen", "glomerul", "nephr", "urine", "urinary", "anion gap", "acidosis", "alkalosis", "oxalate", "antifreeze", "ethylene glycol", "edema", "diuretic"],
+  gi: ["liver", "hepat", "bilirubin", "jaundice", "icterus", "cirrhosis", "stomach", "gastric", "intestin", "pancrea", "bile", "biliary", "copper", "wilson", "kayser", "esophag", "colon", "diarrhea", "epigastric", "abdominal"],
+  rpr: ["ovary", "ovarian", "follic", "testis", "testes", "testicular", "sperm", "seminiferous", "uterus", "uterine", "pregnan", "menstru", "theca", "granulosa", "prostat", "breast", "estrogen", "adnexal", "pelvic"],
+  end: ["thyroid", "graves", "goiter", "tsh", "trh", "adrenal", "cortisol", "insulin", "diabet", "pituitar", "parathyroid", "hormone", "thyroglobulin", "iodine", "iodotyrosine"],
+};
+
 const t = (n, topic, system, discipline, keywords) => ({ n, topic, system, discipline, keywords });
 
 export const BSCE_TOPICS = [
