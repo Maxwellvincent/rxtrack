@@ -1,4 +1,4 @@
-import { missedQuestionGroups } from '../engine/missedQuestions.js';
+import { missedQuestionGroups, missedSitting } from '../engine/missedQuestions.js';
 import {useState} from 'react';
 import * as dismissedStore from '../stores/dismissedMisses.js';
 import {useStoreResource} from '../shell/hooks/useStoreResource.js';
@@ -9,6 +9,8 @@ export function MissedQuestions({evidence,blockId,lectureId,lectures=[],onReplay
  const groups=missedQuestionGroups(evidence,{blockId,lectureId,dismissed:dismissed.data});
  const markLearned=async questions=>{setClearError('');try{await dismissedStore.dismiss(userId,questions.map(q=>q.questionId));}catch(e){setClearError(e.message||'Could not save.');}};
  const all=groups.flatMap(group=>group.questions);
+ // Auto-sized sitting: at most 10, spread across concepts, biggest gaps first.
+ const sitting=missedSitting(groups);
  const pageSize=5;
  const currentPage=Math.min(page,Math.max(0,Math.ceil(groups.length/pageSize)-1));
  const visible=groups.slice(currentPage*pageSize,(currentPage+1)*pageSize);
@@ -17,7 +19,11 @@ export function MissedQuestions({evidence,blockId,lectureId,lectures=[],onReplay
   <p className="mt-1 text-xs text-text-3" title={bare?"Original questions from saved quizzes, exams, ExamSoft and homework. A correct answer without help clears the original from this queue.":undefined} hidden={bare}>Original questions from saved quizzes, exams, ExamSoft and homework. A correct answer without help clears the original from this queue; fresh concept recovery is measured separately. Older records without full question text cannot be replayed.</p>
   {clearError&&<p role="alert" className="mt-2 text-sm">⚠ {clearError}</p>}
   {!all.length?<p className="mt-2 text-sm">No replayable unresolved misses in this scope.</p>:<>
-  <button disabled={busy} className={bare?"mt-1 rounded bg-accent px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50":"mt-3 rounded border border-border px-3 py-2"} onClick={()=>onReplay(all)}>Redo all missed · {all.length}</button>
+  <div className="flex flex-wrap items-center gap-3">
+   <button disabled={busy} className={bare?"mt-1 rounded bg-accent px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50":"mt-3 rounded border border-border px-3 py-2"} onClick={()=>onReplay(sitting)}>▸ Redo missed · {sitting.length}</button>
+   {all.length>sitting.length&&<button disabled={busy} className="mt-1 text-xs text-text-3 underline disabled:opacity-50" onClick={()=>onReplay(all)}>Redo all missed · {all.length}</button>}
+  </div>
+  <p className="mt-1 text-xs text-text-3">{all.length>sitting.length?`${all.length} missed in all: ${sitting.length} a sitting, spread across concepts, biggest gaps first. `:''}A correct answer without help clears each one.</p>
   <details className="mt-3 min-w-0"><summary className="cursor-pointer py-2 text-sm">Browse {groups.length} concept groups · {all.length} missed questions</summary>
   {groups.length>pageSize&&<div className="my-2 flex flex-wrap items-center gap-3 text-sm"><span>Groups {currentPage*pageSize+1}–{Math.min((currentPage+1)*pageSize,groups.length)} of {groups.length}</span><button disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Previous groups</button><button disabled={(currentPage+1)*pageSize>=groups.length} onClick={()=>setPage(currentPage+1)}>Next groups</button></div>}
   <ul className="mt-3 max-h-[32rem] space-y-3 overflow-y-auto overscroll-contain break-words" aria-label="Missed concept groups">{visible.map(group=><li key={group.key} className="min-w-0 rounded border border-border p-3">

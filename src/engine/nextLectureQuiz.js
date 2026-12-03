@@ -25,3 +25,11 @@ export function nextLectureQuiz({ firstPassLeft = null, passes = null, dueSaved 
   if (passes) return { kind: "rest", count: 5, focusIds: [] };
   return { kind: "extra", count: 5, focusIds: [] };
 }
+
+/** Fresh correct answers in a row that clear a weak concept. */
+export const WEAK_CONCEPT_CLEAR_AT = 4;
+
+/** Questions a weak concept still needs to clear: the correct answers in a row it is short of. */
+export function weakConceptQuizCount(consecutiveCorrect = 0, clearAt = WEAK_CONCEPT_CLEAR_AT) {
+  return Math.max(1, clearAt - Math.min(clearAt, Number(consecutiveCorrect) || 0));
+}

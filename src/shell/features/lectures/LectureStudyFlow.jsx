@@ -76,7 +76,7 @@ import * as questionBankMetaStore from "../../../stores/questionBankMeta.js";
 import { launchLectureSchoolQuestions, schoolQuestionsByLecture, schoolQuestionSummary } from "./lectureSchoolQuestions.js";
 import { lectureCompletion } from "../../../engine/lectureCompletion.js";
 import { lecturePasses } from "../../../engine/relearningPasses.js";
-import { nextLectureQuiz, FIRST_PASS_QUIZ_MAX } from "../../../engine/nextLectureQuiz.js";
+import { nextLectureQuiz, weakConceptQuizCount, FIRST_PASS_QUIZ_MAX, PASS_QUIZ_MAX } from "../../../engine/nextLectureQuiz.js";
 import { passFocusObjectiveIds, weakFocusObjectiveIds } from "../today/weekCalendar.js";
 import { studyDayKey } from "../../../studyDay.js";
 import { LECTURE_QUIZ_CROSS_SHARE, lectureQuizPartner, reserveWithCrossSlots } from "./lectureQuizPartner.js";
@@ -1650,7 +1650,15 @@ export function LectureStudyFlow({
         </div> : <p className="text-sm text-text-3">{stage === "loading" ? "○ Loading lecture…" : "◇ Quizzes unlock once this lecture\u2019s key facts are extracted (▸ Extract the signal)."}</p>)}
         {practiceMode === "weak" && <AnkiSearchButton userId={userId} objectives={ankiWeakObjectives} label={ankiWeakObjectives.weakOnly ? "weak objectives" : "objectives in this lecture"} />}
         {practiceMode === "weak" && (lectureWeakConcepts.length ? <div>
-          <p className="text-xs text-text-3">Concepts you have missed. Four fresh correct answers in a row clears one.</p>
+          <p className="text-xs text-text-3">Concepts you have missed. Four fresh correct answers in a row clears one; each quiz asks only what a concept is still short of.</p>
+          {(() => {
+            // All weak spots at once: each concept's shortfall, at most 10 a sitting.
+            const linked = lectureWeakConcepts.map((concept) => ({ concept, targets: objectivesForWeakConcept(concept, lectureObjectives) })).filter((row) => row.targets.length);
+            if (linked.length < 2) return null;
+            const count = Math.min(PASS_QUIZ_MAX, linked.reduce((n, row) => n + weakConceptQuizCount(row.concept.consecutiveCorrect), 0));
+            const targets = [...new Map(linked.flatMap((row) => row.targets).map((o) => [o.id || o.code, o])).values()];
+            return <div className="mt-2"><Button disabled={!!busy||checkpointPreparing} onClick={() => runQuiz(count, resolveDefaultDifficulty(qStats.accuracy), [], false, targets, `Test these weak concepts specifically: ${linked.map((row) => row.concept.concept).join("; ")}. Use fresh second- or third-order applications tied to this lecture's linked objectives.`)}>▸ All weak spots · {count} question{count === 1 ? "" : "s"}</Button></div>;
+          })()}
           <ul className="mb-1 mt-1 divide-y divide-border">
             {lectureWeakConcepts.map((concept) => {
               const targets = objectivesForWeakConcept(concept, lectureObjectives);
@@ -1662,7 +1670,7 @@ export function LectureStudyFlow({
                   <p className="text-xs text-text-3" title="Recovery counts consecutive fresh answers without help. At 4/4 the concept leaves this list; the original misses stay in history.">✕ {concept.misses} missed · ✓ {concept.correct} correct · recovery {recovery}/4</p>
                   {!targets.length && <p className="text-xs">◇ Needs an objective link before targeted questions.</p>}
                 </div>
-                <Button variant="outline" className="px-3 py-1 text-xs" disabled={!!busy||checkpointPreparing || !targets.length} onClick={() => runQuiz(5, resolveDefaultDifficulty(qStats.accuracy), [], false, targets, `Test this weak concept specifically: ${concept.concept}. Use fresh second- or third-order applications tied to this lecture's linked objectives.`)}>Quiz · 5</Button>
+                <Button variant="outline" className="px-3 py-1 text-xs" disabled={!!busy||checkpointPreparing || !targets.length} onClick={() => runQuiz(weakConceptQuizCount(concept.consecutiveCorrect), resolveDefaultDifficulty(qStats.accuracy), [], false, targets, `Test this weak concept specifically: ${concept.concept}. Use fresh second- or third-order applications tied to this lecture's linked objectives.`)}>Quiz · {weakConceptQuizCount(concept.consecutiveCorrect)}</Button>
               </li>;
             })}
           </ul>

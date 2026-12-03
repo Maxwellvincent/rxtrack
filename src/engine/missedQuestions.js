@@ -33,3 +33,24 @@ export function missedQuestionGroups(evidence = {}, { blockId, lectureId, dismis
   }
   return [...groups.values()].map(group=>({...group,sources:[...group.sources]}));
 }
+
+/** Largest missed-question redo in one sitting. */
+export const MISSED_SITTING_MAX = 10;
+
+/**
+ * One sitting of missed questions: concepts with the most misses first, taken
+ * round-robin so a sitting covers many concepts (interleaved) instead of
+ * draining one; at most `max`. A correct answer without help clears each one,
+ * so the queue shrinks sitting by sitting.
+ */
+export function missedSitting(groups = [], max = MISSED_SITTING_MAX) {
+  const queues = [...groups].sort((a, b) => b.questions.length - a.questions.length).map((group) => [...group.questions]);
+  const picked = [];
+  while (picked.length < max && queues.some((queue) => queue.length)) {
+    for (const queue of queues) {
+      if (picked.length >= max) break;
+      if (queue.length) picked.push(queue.shift());
+    }
+  }
+  return picked;
+}
