@@ -145,3 +145,18 @@ describe("review helpers", () => {
     expect(user).toContain("I chose: F. More ceruloplasmin copper");
   });
 });
+
+describe("system totals", () => {
+  it("count every answered question filed to a system, so accuracy, answered and missed agree", () => {
+    const pool = [
+      { questionId: "topic", stem: "Opening snap and diastolic rumble: mitral stenosis", choices: { A: "Mitral stenosis", B: "Other" }, correct: "A", sourceKind: "school" },
+      { questionId: "loose", stem: "A patient with chest pain has ST elevation on the ECG. Which coronary artery is occluded?", choices: { A: "Left anterior descending artery", B: "Other" }, correct: "A", sourceKind: "school" },
+      { questionId: "note", stem: "Which finding is expected?", choices: { A: "Option one", B: "Option two" }, correct: "A", explanation: "Mitral valve murmur heard at the cardiac apex", sourceKind: "school" },
+    ];
+    const itemHistory = new Map([["topic", { correct: true, at: 1 }], ["loose", { correct: false, at: 1 }], ["note", { correct: false, at: 1 }]]);
+    const map = buildBsceMap({ pool, itemHistory });
+    const cvs = map.systems.find(system => system.id === "cvs");
+    expect(cvs).toMatchObject({ answered: 3, correct: 1, missed: 2 });
+    expect(map.unfiledMisses).toHaveLength(0);
+  });
+});

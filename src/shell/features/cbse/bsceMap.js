@@ -13,12 +13,20 @@ export const MIN_ANSWERED = 2;
 export const STRONG_MIN_ANSWERED = 3;
 
 const norm = value => ` ${String(value || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim()} `;
-const keywordNorm = keyword => norm(keyword).trim();
+const keywordCache = new Map();
+const keywordNorm = keyword => {
+  let value = keywordCache.get(keyword);
+  if (value === undefined) { value = norm(keyword).trim(); keywordCache.set(keyword, value); }
+  return value;
+};
+// A text already passed through norm(), so a map over thousands of questions
+// normalizes each one once rather than once per topic.
+const normed = text => { const value = norm(text); return { normed: true, value, words: new Set(value.trim().split(" ")) }; };
 
-/** Topic keywords found in a text. */
+/** Topic keywords found in a text (a string, or one prepared by normed()). */
 export function topicHits(text, keywords = []) {
-  const haystack = norm(text);
-  return keywords.map(keywordNorm).filter(keyword => keyword && haystack.includes(` ${keyword} `));
+  const prepared = text?.normed ? text : normed(text);
+  return keywords.map(keywordNorm).filter(keyword => keyword && (keyword.includes(" ") ? prepared.value.includes(` ${keyword} `) : prepared.words.has(keyword)));
 }
 
 // Keywords too common in vignettes to place a question on their own; they
@@ -37,12 +45,34 @@ const GENERIC = new Set(["splanchnic", "depolarization", "obstructive", "restric
  * two keywords.
  */
 export function textMatchesTopic(text, topic) {
-  const hits = topicHits(text, topic.keywords);
-  return hits.length >= 2 || hits.some(hit => !GENERIC.has(hit) && (hit.includes(" ") || hit.length >= 9));
+  return topicMatcher(topic)(text);
+}
+
+const matcherCache = new WeakMap();
+// One topic's prepared keywords; the returned test stops at the first proof.
+const preparedKeywords = topic => [...new Set(topic.keywords.map(keywordNorm).filter(Boolean))]
+  .map(keyword => ({ keyword, first: keyword.split(" ")[0], phrase: keyword.includes(" "), specific: !GENERIC.has(keyword) && (keyword.includes(" ") || keyword.length >= 9) }));
+function topicMatcher(topic) {
+  let test = matcherCache.get(topic);
+  if (test) return test;
+  const keywords = preparedKeywords(topic);
+  test = text => {
+    const prepared = text?.normed ? text : normed(text);
+    let hits = 0;
+    for (const { keyword, phrase, specific } of keywords) {
+      if (!(phrase ? prepared.value.includes(` ${keyword} `) : prepared.words.has(keyword))) continue;
+      if (specific || ++hits >= 2) return true;
+    }
+    return false;
+  };
+  matcherCache.set(topic, test);
+  return test;
 }
 
 // What a question tests: its stem and the keyed answer (explanations and
 // distractors name too many neighbouring topics).
+// Last resort for filing: let the explanation name the system.
+const withExplanation = question => ({ ...question, stem: [question?.stem, question?.explanation, question?.rationale].filter(Boolean).join(" ") });
 const questionText = question => [question?.stem, question?.topic, question?.concept, question?.choices?.[question?.correct]].filter(Boolean).join(" ");
 
 /** The system whose broad vocabulary a question's stem and keyed answer use most, or null. */
@@ -119,14 +149,25 @@ export function systemForCategory(category) {
  * `keyOf` = the key function used for itemHistory.
  */
 export function buildBsceMap({ pool = [], itemHistory = new Map(), keyOf = question => question.questionId, weakConcepts = {}, sessions = [], calibration = {}, topics = BSCE_TOPICS } = {}) {
-  const school = pool.filter(question => questionFormat(question) !== "generated").map(question => ({ question, text: questionText(question) }));
+  const school = pool.filter(question => questionFormat(question) !== "generated").map(question => ({ question, text: normed(questionText(question)) }));
   const reports = reportEntries(weakConcepts).map(entry => {
     const practice = targetPracticeSince(entry, { sessions, calibration });
     return { entry, broad: !!entry.reportTarget?.broad || !!systemForCategory(entry.concept) && !(entry.reportTarget?.keywords || []).length, improved: practice.improved };
   }).filter(report => !report.improved);
 
+  const wordIndex = new Map();
+  school.forEach((item, index) => { for (const word of item.text.words) { if (!wordIndex.has(word)) wordIndex.set(word, []); wordIndex.get(word).push(index); } });
   const topicRows = topics.map(topic => {
-    const questions = school.filter(item => textMatchesTopic(item.text, topic)).map(item => item.question);
+    // Same rule as textMatchesTopic, run only on questions holding a keyword's first word.
+    const hits = new Map(), matched = new Set();
+    for (const { keyword, first, phrase, specific } of preparedKeywords(topic)) {
+      for (const index of wordIndex.get(first) || []) {
+        if (matched.has(index) || phrase && !school[index].text.value.includes(` ${keyword} `)) continue;
+        const count = (hits.get(index) || 0) + 1;
+        if (specific || count >= 2) matched.add(index); else hits.set(index, count);
+      }
+    }
+    const questions = [...matched].sort((a, b) => a - b).map(index => school[index].question);
     const formats = { esoft: 0, imcq: 0, homework: 0, other: 0 };
     let answered = 0, correct = 0, missed = 0;
     const misses = [];
@@ -144,15 +185,23 @@ export function buildBsceMap({ pool = [], itemHistory = new Map(), keyOf = quest
       status: topicStatus({ answered, accuracy, reportWeak: reportHits.length > 0, questions: questions.length }) };
   });
 
-  // Every missed school question is filed system -> discipline -> subtopic.
+  // Every answered school question is filed system -> discipline -> subtopic,
+  // so a system's accuracy, answered and missed counts describe the same set.
   // One named by a 180 topic stays in that topic's system and links back to it.
   const topicOf = new Map();
   for (const row of topicRows) for (const question of row.questions) if (!topicOf.has(keyOf(question))) topicOf.set(keyOf(question), row);
-  const allMisses = school.filter(item => itemHistory.get(keyOf(item.question))?.correct === false).map(item => {
+  const filed = school.filter(item => itemHistory.has(keyOf(item.question))).map(item => {
+    const history = itemHistory.get(keyOf(item.question));
     const topic = topicOf.get(keyOf(item.question)) || null;
-    return { question: item.question, picked: itemHistory.get(keyOf(item.question)).value || null, topic: topic ? { n: topic.n, topic: topic.topic } : null,
-      ...(subtopicForQuestion(item.question, { system: topic?.system }) || { system: null, discipline: "Mixed", subtopic: "Other" }) };
+    let place = subtopicForQuestion(item.question, { system: topic?.system })
+      || subtopicForQuestion(withExplanation(item.question))
+      || { system: null, discipline: "Mixed", subtopic: "Other" };
+    // No board subtopic fits, but a 180 topic does: file it under that topic.
+    if (topic && place.subtopic === "Other") place = { system: topic.system, discipline: topic.discipline, subtopic: topic.topic };
+    return { question: item.question, correct: history.correct === true, missed: history.correct === false, picked: history.value || null,
+      topic: topic ? { n: topic.n, topic: topic.topic } : null, ...place };
   });
+  const allMisses = filed.filter(item => item.missed);
 
   const broadBySystem = new Map();
   for (const report of reports.filter(report => report.broad)) {
@@ -176,13 +225,16 @@ export function buildBsceMap({ pool = [], itemHistory = new Map(), keyOf = quest
     const summary = summarize(rows);
     const reportsForSystem = broadBySystem.get(system.id) || [];
     const misses = allMisses.filter(miss => miss.system === system.id);
+    const mine = filed.filter(item => item.system === system.id);
+    const answered = mine.length, correct = mine.filter(item => item.correct).length;
     const subtopics = [...new Set(misses.map(miss => `${miss.discipline}\u0000${miss.subtopic}`))].map(id => {
       const [discipline, subtopic] = id.split("\u0000");
       return { discipline, subtopic, misses: misses.filter(miss => miss.discipline === discipline && miss.subtopic === subtopic) };
-    }).sort((a, b) => b.misses.length - a.misses.length || a.discipline.localeCompare(b.discipline));
+    }).sort((a, b) => (a.subtopic === "Other") - (b.subtopic === "Other") || b.misses.length - a.misses.length || a.discipline.localeCompare(b.discipline));
     // Weak topics weigh most, then report flags, recent misses and topics never practiced.
     const priority = summary.counts.weak * 3 + summary.counts.mixed + summary.counts.untested * 0.5 + reportsForSystem.length * 2 + misses.length * 1.5;
-    return { ...system, ...summary, reports: reportsForSystem, priority, disciplines, rows, missed: misses.length, subtopics };
+    return { ...system, ...summary, answered, correct, accuracy: answered ? correct / answered : null,
+      reports: reportsForSystem, priority, disciplines, rows, missed: misses.length, subtopics };
   }).sort((a, b) => b.priority - a.priority);
 
   return { ...summarize(topicRows), topics: topicRows, systems, unfiledMisses: allMisses.filter(miss => !miss.system) };

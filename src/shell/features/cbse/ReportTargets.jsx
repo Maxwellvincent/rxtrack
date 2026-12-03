@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { categoryPracticeSet, reportTargetRows, IMPROVED_ACCURACY, IMPROVED_MIN_ANSWERS, IMPROVED_MIN_DAYS } from "../../logic/reportTargets.js";
 import { mapReportTargets } from "../../logic/mapReportTargets.js";
 import { readyGeneratedForLectures } from "../../logic/reportTargetPool.js";
@@ -49,7 +49,7 @@ export function ReportTargets({ userId, weakConcepts, pool, sessions, calibratio
   const unmappedBlocks = [...new Set(rows.filter(row => !row.mapped).map(row => row.entry.blockId))];
   const topics = rows.filter(row => !row.broad);
   const broad = rows.filter(row => row.broad);
-  const visible = showAll ? topics : topics.slice(0, 8);
+  const visible = showAll ? topics : topics.slice(0, 5);
 
   const mapAll = async () => {
     setMapping(true); setStatus("");
@@ -93,24 +93,24 @@ export function ReportTargets({ userId, weakConcepts, pool, sessions, calibratio
     {status && <p role="status" className="mt-2 text-sm">{status}</p>}
     {topUp && <p role="status" className="mt-2 text-sm text-text-2">{topUp}</p>}
     {generated.error && <p role="status" className="mt-2 text-sm">⚠ Generated questions unavailable ({generated.error}); categories use school questions only.</p>}
-    <div className="mt-3 space-y-2">
+    <div className="mt-3">
       {visible.map(row => {
         const { entry, target, practice } = row;
         const set = categoryPracticeSet(row, { itemHistory, keyOf: cbseQuestionKey });
-        return <div key={`${entry.blockId}:${entry.id}`} className="rounded-lg border border-border p-3 text-sm">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
+        const generatedCount = set.filter(q => q.sourceKind === "generated").length;
+        return <div key={`${entry.blockId}:${entry.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border py-2.5 text-sm last:border-b-0">
+          <div className="min-w-0 flex-1">
             <strong>{practice.improved ? "✓" : row.mapped ? "○" : "⚠"} {entry.concept}</strong>
-            <span className="text-text-2">{entry.reportName || blockNames[entry.blockId] || "Report"} · {entry.reportScore != null ? `${Math.round(entry.reportScore)}%` : "score not read"}{entry.reportSampleSize ? ` on ${entry.reportSampleSize} questions` : ""}{entry.reportClassAverage != null ? ` · class ${Math.round(entry.reportClassAverage)}%` : " · goal 80%"}</span>
+            <span className="ml-2 text-text-2">{entry.reportScore != null ? `${Math.round(entry.reportScore)}%` : "score not read"}{entry.reportClassAverage != null ? ` · class ${Math.round(entry.reportClassAverage)}%` : ""}</span>
+            {row.mapped ? <p className="mt-0.5 text-xs text-text-3">{practice.improved ? "✓ Improved" : "○ Open"} · {practice.answered ? `${practice.correct}/${practice.answered} right since report` : "not practiced since report"}
+              {target.lectureIds.length > 0 && <> · {target.lectureIds.map((id, index) => <Fragment key={id}>{index > 0 && ", "}<button type="button" className="underline hover:text-accent" onClick={() => onReviewLecture?.(id)}>{lectureTitles[id] || "Lecture"}</button></Fragment>)}</>}</p>
+              : <p className="mt-0.5 text-xs text-text-3">Not linked yet{entry.linkedLecIds?.length ? ` · earlier guess: ${entry.linkedLecIds.map(id => lectureTitles[id] || "lecture").join(", ")}` : ""}</p>}
           </div>
-          {row.mapped ? <>
-            <p className="mt-1 text-xs text-text-2">{practice.improved ? "✓ Improved" : "○ Open"} · {practice.answered ? `${practice.correct}/${practice.answered} right since report` : "not practiced since report"} · {row.school.length} school + {row.generated.length} generated Qs</p>
-            {target.lectureIds.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{target.lectureIds.map(id => <button key={id} type="button" className="rounded border border-border px-2 py-0.5 text-xs underline" onClick={() => onReviewLecture?.(id)}>{lectureTitles[id] || "Lecture"}</button>)}</div>}
-            {set.length > 0 && <button type="button" disabled={busy} className="mt-2 rounded-lg bg-accent px-4 py-2 font-semibold text-white disabled:opacity-40" onClick={() => onPractice(entry, set, row)}>Practice this category ({set.length}{set.some(q => q.sourceKind === "generated") ? ` · ${set.filter(q => q.sourceKind === "generated").length} generated` : ""})</button>}
-          </> : <p className="mt-1 text-text-2">Not linked yet{entry.linkedLecIds?.length ? ` · earlier guess: ${entry.linkedLecIds.map(id => lectureTitles[id] || "lecture").join(", ")}` : ""}</p>}
+          {row.mapped && set.length > 0 && <button type="button" disabled={busy} title={generatedCount ? `${set.length - generatedCount} school + ${generatedCount} generated` : undefined} className="shrink-0 rounded-lg border border-accent px-3 py-1.5 text-sm font-semibold text-accent disabled:opacity-40" onClick={() => onPractice(entry, set, row)}>Practice {set.length}</button>}
         </div>;
       })}
     </div>
-    {topics.length > 8 && <button type="button" className="mt-2 text-sm text-accent underline" onClick={() => setShowAll(value => !value)}>{showAll ? "Show top 8" : `Show all ${topics.length}`}</button>}
+    {topics.length > 5 && <button type="button" className="mt-2 text-sm text-accent underline" onClick={() => setShowAll(value => !value)}>{showAll ? "Show top 5" : `Show all ${topics.length}`}</button>}
     {broad.length > 0 && <details className="mt-3 text-sm"><summary className="cursor-pointer font-semibold">Whole-exam skills · {broad.length}</summary>
       <p className="mt-1 text-xs text-text-3">Competency and discipline scores (e.g. Patient Care: Diagnosis) span the whole exam, so they are tracked by the topic rows above rather than practiced on their own.</p>
       <ul className="mt-2 space-y-1">{broad.map(row => <li key={`${row.entry.blockId}:${row.entry.id}`}>{row.entry.concept} · {row.entry.reportScore != null ? `${Math.round(row.entry.reportScore)}%` : "—"}{row.entry.reportSampleSize ? ` on ${row.entry.reportSampleSize}` : ""} · {row.entry.reportName || blockNames[row.entry.blockId] || ""}</li>)}</ul>

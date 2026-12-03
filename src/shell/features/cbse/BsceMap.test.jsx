@@ -25,7 +25,7 @@ it("shows systems with symbol-labelled statuses and launches a system's missed q
   expect(cardio.textContent).toContain("✕ 1 weak");
   await act(async () => cardio.click());
   expect(host.textContent).toContain("Mitral stenosis: diastolic murmur");
-  await act(async () => [...host.querySelectorAll("button")].find(button => button.textContent.startsWith("Practice Cardiovascular")).click());
+  await act(async () => [...host.querySelectorAll("button")].find(button => button.textContent.startsWith("Practice weak topics")).click());
   expect(onPractice).toHaveBeenCalledWith("Cardiovascular", expect.arrayContaining([expect.objectContaining({ questionId: "a" })]));
 });
 

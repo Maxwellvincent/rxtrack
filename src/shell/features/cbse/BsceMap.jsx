@@ -28,15 +28,6 @@ export function StatusChip({ status }) {
   return <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${STATUS_CLASS[status]}`}><span aria-hidden="true">{symbol}</span>{label}</span>;
 }
 
-/** Stacked bar of topic statuses, each segment labelled with its symbol. */
-function StatusBar({ counts, total }) {
-  return <span className="flex h-4 w-full overflow-hidden rounded border border-border" aria-hidden="true">
-    {STATUS_ORDER.filter(status => counts[status]).map(status => <span key={status} title={`${counts[status]} ${STATUS_LABELS[status].label}`}
-      className={`flex items-center justify-center text-[10px] font-bold ${status === "weak" ? "bg-bad text-white" : status === "strong" ? "bg-accent text-white" : status === "mixed" ? "bg-bg-elevated text-text-1" : "bg-bg text-text-3"}`}
-      style={{ width: `${(100 * counts[status]) / total}%` }}>{STATUS_LABELS[status].symbol}</span>)}
-  </span>;
-}
-
 /** One missed question: stem, the pick, the key. */
 function MissLine({ miss }) {
   const { question, picked } = miss, choices = question.choices || {};
@@ -104,18 +95,23 @@ function TopicRow({ row, busy, onPractice, ask }) {
   </li>;
 }
 
+// A system reads as weak only on real evidence: enough answers, low accuracy.
+const systemWeak = system => system.answered >= 10 && system.accuracy < 0.6;
+
 function SystemCard({ system, expanded, onToggle }) {
   const Icon = SYSTEM_ICONS[system.id] || Dna;
-  const weak = system.counts.weak;
+  const weak = systemWeak(system);
+  const parts = [system.counts.weak ? `✕ ${system.counts.weak} weak topic${system.counts.weak === 1 ? "" : "s"}` : `${system.topics} topics`];
+  if (system.missed) parts.push(`${system.missed} missed`);
   return <button type="button" aria-expanded={expanded} onClick={onToggle}
-    className={`flex h-full flex-col gap-2 rounded-xl border p-4 text-left transition hover:border-accent ${expanded ? "border-accent ring-1 ring-accent" : weak ? "border-bad/60" : "border-border"}`}>
-    <span className="flex items-start justify-between gap-2">
-      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${weak ? "bg-bad/10 text-bad" : "bg-accent/10 text-accent"}`}><Icon size={22} aria-hidden="true" /></span>
-      <span className="text-right"><strong className="block text-xl leading-none">{pct(system.accuracy)}</strong>{!!system.answered && <span className="text-[11px] text-text-3">{system.answered} answered</span>}</span>
+    className={`flex h-full w-full flex-col gap-2 rounded-xl border p-4 text-left transition hover:border-accent ${expanded ? "border-accent ring-1 ring-accent" : weak ? "border-bad/50" : "border-border"}`}>
+    <span className="flex items-center justify-between gap-2">
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${weak ? "bg-bad/10 text-bad" : "bg-accent/10 text-accent"}`}><Icon size={20} aria-hidden="true" /></span>
+      <span className="text-right"><strong className="block text-lg leading-none">{system.answered ? pct(system.accuracy) : "—"}</strong>
+        <span className="text-[11px] text-text-3">{system.answered ? `${system.answered} answered` : "not practiced"}</span></span>
     </span>
     <strong className="text-sm leading-tight">{shortLabel(system.label)}</strong>
-    <StatusBar counts={system.counts} total={system.topics} />
-    <span className="text-xs text-text-2">{weak ? <span className="font-semibold text-bad"><span aria-hidden="true">✕</span> {weak} weak</span> : system.answered ? <span>✓ {system.counts.strong} of {system.topics} strong</span> : <span>{system.topics} topics</span>}{system.missed ? ` · ${system.missed} missed` : ""}</span>
+    <span className="text-xs text-text-2">{parts.join(" · ")}</span>
   </button>;
 }
 
@@ -140,14 +136,13 @@ export function BsceMap({ pool = [], itemHistory = new Map(), weakConcepts = {},
   return <section aria-label="BSCE blueprint map" className="rounded-xl border border-border p-5">
     <h2 className="text-lg font-semibold">BSCE blueprint map</h2>
     <p className="mt-1 text-sm text-text-2">180 high-yield topics by system. Open a system to work its weak topics and review your misses.</p>
-    <p className="mt-1 text-xs text-text-3">✕ weak · ~ mixed · ✓ strong · ? not practiced · ○ no school questions · {map.topics.filter(row => row.questions.length).length} of 180 topics have school questions</p>
-    <ul className="mt-4 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+    <ul className="mt-4 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3">
       {map.systems.map(item => <li key={item.id}><SystemCard system={item} expanded={open === item.id} onToggle={() => toggle(item.id)} /></li>)}
     </ul>
     {system && <div className="mt-4 rounded-xl border border-accent/50 bg-panel p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="flex items-center gap-2 text-base font-semibold"><SystemIcon size={20} aria-hidden="true" />{system.label}<span className="font-normal text-text-2">· {system.topics} topics</span></h3>
-        {target.some(row => row.questions.length) && <button disabled={busy} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40" onClick={() => launch(system.label, target)}>Practice {shortLabel(system.label)}</button>}
+        {target.some(row => row.questions.length) && <button disabled={busy} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40" onClick={() => launch(system.label, target)}>Practice weak topics</button>}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <div className="inline-flex rounded-lg border border-border p-0.5 text-sm" role="group" aria-label="View">
