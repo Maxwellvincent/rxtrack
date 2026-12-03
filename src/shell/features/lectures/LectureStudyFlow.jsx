@@ -23,6 +23,7 @@ import { ensureObjectiveParts } from '../objectives/objectivePartsLoader.js';
 import {relationshipPages,relationshipCoverage} from '../../../engine/sourceRelationships.js';
 import {useLectureWorkspace} from "./useLectureWorkspace.js";
 import {LectureWorkspaceNav,LecturePanel} from './LectureWorkspaceNav.jsx';
+import {LectureCompanion} from './LectureCompanion.jsx';
 import * as sourceUseStore from "../../../stores/sourceUse.js";
 import { hasReusableQuestionReview, isReusableForObjective } from "../../../engine/questionReuse.js";
 import { exceedsAnswerConcentration } from "../../../engine/questionSimilarity.js";
@@ -143,6 +144,10 @@ export function NextQuizButton({ plan, onRun, disabled = false, busyLabel = "" }
   </div>;
 }
 
+const LAST_WORKSPACE_KEY='rxt-lecture-workspace-last';
+function readLastWorkspace(){ try{ return globalThis.localStorage?.getItem(LAST_WORKSPACE_KEY)==='companion'?'companion':'practice'; }catch{ return 'practice'; } }
+function writeLastWorkspace(value){ try{ globalThis.localStorage?.setItem(LAST_WORKSPACE_KEY,value); }catch{ /* storage unavailable */ } }
+
 export function LectureStudyFlow({
   lecture, blockId, blockName = "", userId, logActivity, examDates, onClose, onLectureRenamed = null,
   onReExtract = null,
@@ -161,7 +166,9 @@ export function LectureStudyFlow({
   // Opens a started exam-format session in the Exam tab (school questions).
   onOpenExamSession = null,
 }) {
-  const [workspace,setWorkspace,visitedWorkspaces]=useLectureWorkspace();
+  // Companion reopens where it was left; quiz launches from Today and repair links still land on Practice.
+  const [workspace,setWorkspace,visitedWorkspaces]=useLectureWorkspace(autoOpenQuiz||autoSizeQuiz||examRepairContext?'practice':readLastWorkspace());
+  useEffect(()=>{ if(['companion','practice'].includes(workspace)) writeLastWorkspace(workspace); },[workspace]);
   const [practiceMode,setPracticeMode]=useState(()=>examRepairContext?.weakConcept?'weak':'quiz');
   const [learnMode,setLearnMode]=useState('connections');
   const [atoms, setAtoms] = useState([]);
@@ -1412,6 +1419,14 @@ export function LectureStudyFlow({
       </header>
       <LectureWorkspaceNav value={workspace} onChange={setWorkspace} />
       {error && <div className="mb-3 rounded-lg border border-bad bg-bg-elevated p-3 text-xs text-bad">{error}</div>}
+      <LecturePanel name="companion" workspace={workspace} visited={visitedWorkspaces} aria-label="Lecture companion">
+        <LectureCompanion userId={userId} lecture={lecture} title={renamedTitle || title} text={text} objectives={lectureObjectives}
+          planRows={objectivePractice.rows} busy={!!busy || checkpointPreparing}
+          onQuiz={(count, objectives, note) => { setWorkspace('practice'); setPracticeMode('quiz'); runQuiz(count, resolveDefaultDifficulty(qStats.accuracy), [], false, objectives, note); }}
+          onOpenPractice={mode => { setWorkspace('practice'); setPracticeMode(mode); }}
+          sourceUrl={lecture?.sourceFiles?.length === 1 ? sourceUrls[lecture.sourceFiles[0].filename] || null : null}
+          onOpenSource={lecture?.sourceFiles?.length === 1 && lecture.sourceFiles[0].storagePath ? () => openOriginalSource(lecture.sourceFiles[0]) : null} />
+      </LecturePanel>
       <LecturePanel name="progress" workspace={workspace} visited={visitedWorkspaces} aria-label="Lecture review progress">
       <PartsProgressLine objectives={lectureObjectives} />
       <MasteryLadderPanel defaultOpen objectives={lectureObjectives} evidence={learnerEvidence.data || {}} examDate={practiceExamDate} />

@@ -53,10 +53,10 @@ import { QuestionQualityRating } from "../../../ui/QuestionQualityRating.jsx";
 import { useExamSessionController } from "./useExamSessionController.js";
 import { TutorPanel } from "./TutorPanel.jsx";
 import { useTutorExplanation } from "./useTutorExplanation.js";
-import { ERROR_REASONS, extractLeadIn } from "./questionReading.js";
+import { extractLeadIn } from "./questionReading.js";
+import { MissReasonPicker } from "./MissReasonPicker.jsx";
 import { orderedChoiceEntries } from "./choiceOrder.js";
 import { printQuestionWorksheet } from "./questionWorksheet.js";
-import { recordReflection } from "../../../stores/learnerEvidence.js";
 import { classifyQuestionOrder, QUESTION_ORDER_LABELS } from "../../../engine/questionOrder.js";
 import { callAIJSON } from "../../../aiClient.js";
 import { diagnoseQuestionMiss, MISS_TYPE_LABELS } from "../../../engine/questionReasoning.js";
@@ -220,23 +220,9 @@ function LeadInCue({ stem }) {
 }
 
 function MissReflection({ userId, question }) {
-  const [selected, setSelected] = useState(null);
-  return (
-    <div className="mt-2 rounded border border-border bg-panel p-2.5">
-      <div className="mb-2 font-mono text-[12px] font-bold text-text-2">What most caused this miss?</div>
-      <div className="flex flex-wrap gap-1.5">
-        {ERROR_REASONS.map(([value, label]) => (
-          <button key={value} type="button" onClick={() => {
-            if (selected === value) return;
-            recordReflection(userId, value, selected, question?.questionKey || question?.poolId || question?.id || question?.questionId);
-            setSelected(value);
-          }} aria-pressed={selected === value} className={`rounded border-2 px-2.5 py-1.5 text-[12px] font-medium ${selected === value ? "border-accent bg-accent/15 text-text-1 ring-2 ring-accent/40" : "border-border text-text-3 hover:border-border-strong hover:text-text-1"}`}>
-            {selected === value ? "✓ " : ""}{label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
+  const [selected, setSelected] = useState([]);
+  return <div className="mt-2"><MissReasonPicker userId={userId} questionKey={question?.questionKey || question?.poolId || question?.id || question?.questionId}
+    value={selected} onChange={setSelected} /></div>;
 }
 
 // Small, unobtrusive autosave-status readout — deliberately no more visually

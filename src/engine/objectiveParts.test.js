@@ -96,6 +96,15 @@ describe("part coverage", () => {
     expect(coverage.map(partStatus)).toEqual(["tested", "struggling", "untested"]);
   });
 
+  it("limits parts and targets to a unit's slides when a page range is set, else keeps all", () => {
+    const [scoped] = withPartTargets([{ ...objective, _pageRange: [3, 3] }], inventory, journal);
+    expect(scoped._parts.length).toBeGreaterThan(0);
+    expect(scoped._parts.every((part) => part.page === 3)).toBe(true);
+    expect(scoped._targetPartIds.every((id) => scoped._parts.some((part) => part.id === id))).toBe(true);
+    const [none] = withPartTargets([{ ...objective, _pageRange: [40, 41] }], inventory, journal);
+    expect(none._parts.length).toBe(withPartTargets([objective], inventory, journal)[0]._parts.length);
+  });
+
   it("hands the writer the lecture quote for each part to test", () => {
     const parts = [{ id: "p1", label: "FTD: management", quote: "Management: behavioral interventions and medications for behavioral symptoms (e.g., SSRIs).", page: 9 }, { id: "p2", label: "PD: management", quote: "Rivastigmine" }];
     const prompt = objectivePartsPrompt([{ id: "o", _parts: parts, _targetPartIds: ["p1"] }]);

@@ -225,11 +225,12 @@ export function applyMissType(model, missType, diagnosticKey, at = Date.now()) {
 
 export function applyReflection(model, reason, previousReason = null) {
   const current = model || fallback;
-  if (!reason || reason === previousReason) return current;
+  // reason null with a previousReason removes that label (several can apply to one miss).
+  if ((!reason && !previousReason) || reason === previousReason) return current;
   const process = current.testTaking || fallback.testTaking;
   const reasons = { ...(process.reasons || {}) };
   if (previousReason) reasons[previousReason] = Math.max(0, (reasons[previousReason] || 0) - 1);
-  reasons[reason] = (reasons[reason] || 0) + 1;
+  if (reason) reasons[reason] = (reasons[reason] || 0) + 1;
   return {
     ...current,
     updatedAt: Date.now(),
@@ -289,7 +290,7 @@ function projectReflections(stored, userId) {
  return model.testTaking.reasons;
 }
 export function recordReflection(userId, reason, previousReason = null, questionKey = null) {
-  if (!reason) return read(userId);
+  if (!reason && !previousReason) return read(userId);
   const stored = userId ? readCloud(userId, key, fallback) || fallback : readJson(userId, key, fallback) || fallback;
   const next = { ...applyReflection(stored, reason, previousReason),
     reflectionBaseline: stored.reflectionBaseline || stored.testTaking?.reasons || {},

@@ -1,11 +1,25 @@
+// Why a question was missed. Several can apply to one miss. Codes follow the
+// study diagnostic: U unstudied (a coverage gap, not forgetting), K knowledge,
+// C conceptual, M mechanism, T retrieval, R reasoning, D discrimination,
+// Q question interpretation, A attention, E endurance/time. Ids are stable:
+// stored counts are keyed by them.
 export const ERROR_REASONS = [
-  ["knowledge-gap", "Knowledge gap"],
-  ["misread-lead-in", "Misread the lead-in"],
-  ["missed-key-clue", "Missed a key clue"],
-  ["distractor-confusion", "Distractor confusion"],
+  ["unstudied", "U · Not studied yet"],
+  ["knowledge-gap", "K · Knowledge gap"],
+  ["concept-gap", "C · Couldn't connect the concepts"],
+  ["mechanism-gap", "M · Mechanism wrong or incomplete"],
+  ["retrieval-gap", "T · Knew it, couldn't recall it"],
+  ["missed-key-clue", "R · Missed a key clue"],
+  ["distractor-confusion", "D · Confused similar answers"],
+  ["misread-lead-in", "Q · Misread the lead-in"],
+  ["careless", "A · Careless slip"],
   ["overthinking", "Overthought it"],
-  ["time-pressure", "Time pressure"],
+  ["time-pressure", "E · Time pressure"],
 ];
+export const ERROR_REASON_LABEL = Object.fromEntries(ERROR_REASONS);
+
+/** Saved miss reasons as a list (older checkpoints stored one string). */
+export const missReasonList = value => (Array.isArray(value) ? value.filter(Boolean) : value ? [value] : []);
 
 export function extractLeadIn(stem) {
   const text = String(stem || "").trim();

@@ -316,8 +316,12 @@ export function nextParts(coverage = [], limit = 3) {
 /** Attach part targets to the objectives in a quiz plan. */
 export function withPartTargets(objectives = [], inventory, journal = []) {
   return objectives.map((objective) => {
-    const coverage = partCoverage(inventory, objectiveKey(objective), journal);
-    if (!coverage.length) return objective;
+    const all = partCoverage(inventory, objectiveKey(objective), journal);
+    if (!all.length) return objective;
+    // A Lecture Companion quiz sets _pageRange(s): only parts taught on those slides.
+    const ranges = objective._pageRanges || (objective._pageRange ? [objective._pageRange] : null);
+    const inRange = ranges ? all.filter((part) => ranges.some(([from, to]) => Number(part.page) >= from && Number(part.page) <= to)) : [];
+    const coverage = inRange.length ? inRange : all;
     const targets = nextParts(coverage, Math.max(1, Number(objective._targetQuestionCount) || 1));
     return { ...objective, _parts: coverage.map(({ id, label, covered, earned, struggling, attempts, earnedAt, quote, page }) => ({ id, label, covered, earned, struggling, attempts, earnedAt, ...(quote ? { quote } : {}), ...(page ? { page } : {}) })), _targetPartIds: targets.map((part) => part.id) };
   });

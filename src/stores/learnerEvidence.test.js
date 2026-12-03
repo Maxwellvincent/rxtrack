@@ -153,3 +153,12 @@ describe("cross-lecture credit and self-checks", () => {
     expect(summary).toEqual({ matched: 1, missed: 1, byObjective: { o1: { matched: 1, missed: 1 }, o2: { matched: 0, missed: 1 } } });
   });
 });
+
+describe("miss reasons as several labels", () => {
+  it("removes one label without adding another", () => {
+    const both = applyReflection(applyReflection(null, "knowledge-gap"), "retrieval-gap");
+    const removed = applyReflection(both, null, "knowledge-gap");
+    expect(removed.testTaking.reasons).toMatchObject({ "knowledge-gap": 0, "retrieval-gap": 1 });
+    expect(applyReflection(removed, null, null)).toBe(removed);
+  });
+});

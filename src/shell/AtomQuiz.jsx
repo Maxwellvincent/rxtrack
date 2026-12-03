@@ -16,10 +16,13 @@ import { recordAnswer } from "../stores/lectureQuestionStats.js";
 import { recordAtomAnswer } from "../stores/atomProgress.js";
 import { quizAnswerKey, questionHistory } from "../engine/questionHistory.js";
 import { ExplainOtherChoicesButton, mergeAiChoiceNotes } from "../ui/ExplainOtherChoices.jsx";
-import { questionEvidenceKey, read as readLearnerEvidence, recordEvidenceAwait, recordReflection, recordSelfCheck } from "../stores/learnerEvidence.js";
+import { questionEvidenceKey, read as readLearnerEvidence, recordEvidenceAwait, recordSelfCheck } from "../stores/learnerEvidence.js";
 import { CoverOptions, PredictionCheck, ReasoningToggle } from "./features/exam/CoverOptions.jsx";
 import { coverAnswerEntry, readCoverPreference, selfCheckObjectiveIds, shouldCoverOptions, writeCoverPreference } from "../engine/activeRecall.js";
-import { classifyLeadIn, ERROR_REASONS } from "./features/exam/questionReading.js";
+import { classifyLeadIn, missReasonList } from "./features/exam/questionReading.js";
+import { MissReasonPicker } from "./features/exam/MissReasonPicker.jsx";
+import { suggestMissReasons } from "../engine/lectureCompanion.js";
+import * as companionStore from "../stores/lectureCompanion.js";
 import * as objectivesStore from "../stores/blockObjectives.js";
 import { recordObjectiveAttempt, selectBlockObjectives, storageKeyFor, toEntry } from "./logic/objectives.js";
 import * as generatedQuestionsStore from "../stores/generatedQuestions.js";
@@ -67,7 +70,7 @@ export function AtomQuiz({ questions, blockId = "lecture-extract", blockName = "
   // Index of an earlier, answered question being looked at read-only; null = the live question.
   const [reviewIndex, setReviewIndex] = useState(null);
   const [crossed, setCrossed] = useState(() => new Set(initialState?.crossed || [])); // letters eliminated by user
-  const [errorReason, setErrorReason] = useState(() => initialState?.errorReason ?? null);
+  const [errorReason, setErrorReason] = useState(() => missReasonList(initialState?.errorReason));
   // Covered options: predictions keyed by question index, saved with the quiz checkpoint.
   const [covers, setCovers] = useState(() => initialState?.covers || {});
   const [coverOn, setCoverOn] = useState(() => readCoverPreference());
@@ -244,7 +247,7 @@ export function AtomQuiz({ questions, blockId = "lecture-extract", blockName = "
       onDone?.({ correct: correctCount, total: eligibleRecords.length, avgConfidence, hasLandmines, records: eligibleRecords, allRecords: records });
       return;
     }
-    setI(currentIndex + 1); setPicked(null); setConfidence(null); setCrossed(new Set()); setErrorReason(null);
+    setI(currentIndex + 1); setPicked(null); setConfidence(null); setCrossed(new Set()); setErrorReason([]);
   };
 
   // Looking back at an answered question never changes the live one.
@@ -471,26 +474,9 @@ export function AtomQuiz({ questions, blockId = "lecture-extract", blockName = "
                 : <p className="text-text-2">No objective link recorded for this question. Atom practice alone does not establish objective coverage.</p>}
             </div>
             {!correct && (
-              <div className="rounded-lg border border-border bg-panel p-2.5">
-                <div className="mb-2 font-mono text-[12px] font-bold text-text-2">What most caused this miss?</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {ERROR_REASONS.map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => {
-                        if (errorReason === value) return;
-                        recordReflection(userId, value, errorReason, q.questionKey || q.poolId || q.id || q.questionId || `stem:${q.stem || ""}`);
-                        setErrorReason(value);
-                      }}
-                      aria-pressed={errorReason === value}
-                      className={`rounded border px-2 py-1 text-[12px] ${errorReason === value ? "border-accent text-text-1" : "border-border text-text-3 hover:text-text-1"}`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <MissReasonPicker userId={userId} questionKey={q.questionKey || q.poolId || q.id || q.questionId || `stem:${q.stem || ""}`}
+                value={errorReason} onChange={setErrorReason}
+                suggested={(q.lectureId || lectureId) ? suggestMissReasons(q, companionStore.read(userId, q.lectureId || lectureId)) : []} />
             )}
               </div>
             </details>

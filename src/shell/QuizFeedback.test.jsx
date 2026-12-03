@@ -79,16 +79,17 @@ describe("quiz feedback", () => {
     expect(host.textContent).toContain("1/10 · preparing more");
     close();
   });
-  it("allows changing a miss reason and passes the previous reason for replacement", () => {
+  it("lets several miss reasons apply and takes one back when it is unticked", () => {
     const { host, close } = render(<AtomQuiz userId={null} questions={[{ stem: "A sample question?", choices: { A: "Correct", B: "Wrong" }, correct: "A" }]} />);
     click(host, "Wrong");
     click(host, "Certain");
-    click(host, "Knowledge gap");
-    click(host, "Time pressure");
-    expect(recordReflection.mock.calls[1]).toEqual([null, "time-pressure", "knowledge-gap", "stem:A sample question?"]);
-    expect([...host.querySelectorAll('[aria-pressed="true"]')].some((b) => b.textContent === "Time pressure")).toBe(true);
-    click(host, "Time pressure");
-    expect(recordReflection).toHaveBeenCalledTimes(2);
+    click(host, "K · Knowledge gap");
+    click(host, "E · Time pressure");
+    expect(recordReflection.mock.calls[1]).toEqual([null, "time-pressure", null, "stem:A sample question?"]);
+    expect([...host.querySelectorAll('[aria-pressed="true"]')].map((b) => b.textContent)).toEqual(expect.arrayContaining(["✓ K · Knowledge gap", "✓ E · Time pressure"]));
+    click(host, "✓ E · Time pressure");
+    expect(recordReflection.mock.calls[2]).toEqual([null, null, "time-pressure", "stem:A sample question?"]);
+    expect(recordReflection).toHaveBeenCalledTimes(3);
     close();
   });
   it("puts overall accuracy first and moves confidence analysis out of each quiz", () => {
