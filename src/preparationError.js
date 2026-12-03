@@ -27,6 +27,7 @@ export function preparationReviewSummary(rejections = {}) {
     repeated_answer_concept: "repeated answer concept",
     draft_response_unusable: "writer returned no usable question",
     generation_or_review_failure: "generation or review could not finish",
+    missed_open_part: "question skipped a first-pass part never answered",
   };
   const reasons=Object.entries(rejections).filter(([key,count])=>labels[key] && Number(count)>0)
     .sort((a,b)=>b[1]-a[1]).slice(0,3).map(([key,count])=>`${labels[key]} (${count})`);

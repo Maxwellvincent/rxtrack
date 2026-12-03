@@ -767,6 +767,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
   const diagnosticSnapshot = () => ({ ...diagnostics, elapsedMs: Date.now() - startedAt, calls: diagnostics.calls.map(call => ({ ...call })), rejections: { ...diagnostics.rejections } });
   const reportProgress = progress => onProgress({ ...progress, diagnostics: diagnosticSnapshot() });
   const reject = issue => { diagnostics.rejections[issue] = (diagnostics.rejections[issue] || 0) + 1; };
+  let writerShortfall = "";
   const preparationDeadline = startedAt + Math.max(1, Number(deps.maxPreparationMs) || 240000);
   const preparationTimeout = "Question preparation timed out after its time budget. Reviewed questions are saved; retry only the missing slots or start with the ready questions.";
   const boundCall = (call, stage) => typeof call === "function" ? (...params) => {
@@ -1006,6 +1007,9 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
       }
       for (const rejection of result.rejections || []) {
         for (const issue of rejection.issues || []) reject(issue);
+        // Keep the writer's own words: "evidence does not state X" names the
+        // real cause (LEC 74's dropped slide) where review counts cannot.
+        if (rejection.issues?.includes("writer_reported_shortfall") && rejection.rationale) writerShortfall = String(rejection.rationale).replace(/\s+/g, " ").trim().slice(0, 300);
         rejectionFeedback.push({ objectiveIds: rejection.objectiveIds || [], text: `Previous candidate rejected: ${String(rejection.rationale || "").slice(0, 600)}; issues: ${(rejection.issues || []).join(", ")}. Address this in a NEW ${challenge ? "causal problem" : "source-grounded school-style question"}; do not repeat the rejected route.` });
       }
       countUnreachableTargetRejections(unreachableTargetCounts, result.rejections || []);
@@ -1123,7 +1127,8 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
     aborted: Boolean(deps.signal?.aborted),
   });
   if (sourceGaps) { try { deps.recordSourceGaps?.(sourceGaps); } catch { /* reporting must not fail the quiz */ } }
-  else if (accepted.length < requested) lastError = [lastError, preparationReviewSummary(diagnostics.rejections)].filter(Boolean).join(" ");
+  // Explain a shortfall whether or not it was also filed as a source gap.
+  if (accepted.length < requested) lastError = [lastError, preparationReviewSummary(diagnostics.rejections), writerShortfall && !String(lastError || "").includes(writerShortfall) ? `Writer said: "${writerShortfall}"` : ""].filter(Boolean).join(" ");
   if (accepted.length < requested) {
     const usablePartial = accepted.length >= Math.min(requested, Math.max(3, Math.ceil(requested * 0.6)));
     return {

@@ -579,6 +579,18 @@ describe("prepareObjectiveQuiz", () => {
     expect(progress.at(-1)).toMatchObject({ ready: 1, requested: 3 });
   });
 
+  it("says what the writer reported when preparation pauses", async () => {
+    const callAIJSON = vi.fn()
+      .mockResolvedValueOnce({ questions: [], shortfall: "The supplied lecture evidence does not state o1 management." })
+      .mockResolvedValue({ questions: [] });
+    const result = await prepareObjectiveQuiz(
+      { objectives: [{ id: "o1", objective: "Describe management." }, { id: "o2", objective: "Explain two." }], atoms: [{ term: "Fact", content: "One fact." }], questionCount: 1, generationVersion: "v2" },
+      { callAIJSON, skipQuestionAudit: true, maxEmptyRounds: 2 }
+    );
+    expect(result.questions).toEqual([]);
+    expect(result.error).toMatch(/Writer said: .*does not state o1 management/);
+  });
+
   it("reports a provider failure without grounded recall substitution", async () => {
     const callAIJSON = vi.fn().mockRejectedValue(new Error("provider unavailable"));
     const result = await prepareObjectiveQuiz(
