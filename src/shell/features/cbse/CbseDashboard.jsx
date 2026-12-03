@@ -18,6 +18,8 @@ import { examDurationMs } from "../exam/examTiming.js";
 import { callAI } from "../../../aiClient.js";
 import { CBSE_SOURCE_OPTIONS, cbseSourceCounts, CBSE_BLOCK_ID, buildCbsePool, cbseProgress, selectCbseQuestions, bsceScheduleInputs, esoftChecklist, cbseQuestionKey } from "./cbsePrep.js";
 import { EsoftChecklist } from "./EsoftChecklist.jsx";
+import { flattenBlocks } from "../../data.js";
+import { guessHomeBlock, withHomeBlock } from "../../logic/bankExamBlocks.js";
 import { bsceDailyTarget, bsceAnsweredOn, BSCE_PER_DAY } from "../../../engine/bsceDaily.js";
 import { useExamDates } from "../../hooks/useExamDates.js";
 import { studyDayKey, studyDayRange } from "../../../studyDay.js";
@@ -97,6 +99,12 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
   const esoftRows = useMemo(() => esoftChecklist(pool.questions, progress.itemHistory), [pool.questions, progress.itemHistory]);
+  const fileBlocks = useMemo(() => flattenBlocks(terms.data, []).filter(block => block.id !== CBSE_BLOCK_ID && block.kind !== "cbse"), [terms.data]);
+  const fileEsoft = async (row, blockId) => {
+    setError(""); setBusy(true);
+    try { await bankMetaStore.writeAwait(userId, withHomeBlock(bankMetaStore.read(userId), row.id, blockId)); }
+    catch (e) { setError(e.message || "Could not file the quiz."); } finally { setBusy(false); }
+  };
   const esoftMissed = row => row.questions.filter(q => progress.itemHistory.get(cbseQuestionKey(q))?.correct === false);
   const practiceEsoft = async (row, questions, missedOnly = false) => {
     setError(""); setBusy(true);
@@ -174,7 +182,7 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
         <p className="mt-2 text-xs text-text-3">{term === "all" ? pool.questions.length : sourceCounts.all} eligible original questions{source !== "all" ? ` · ${sourceCounts[source] || 0} ${sourceLabel}` : ""} · timed at 72 s per question</p>
       </details>
     </section>}
-    {!loading && !loadError && <EsoftChecklist rows={esoftRows} busy={busy} onPractice={practiceEsoft} missedOf={esoftMissed} />}
+    {!loading && !loadError && <EsoftChecklist rows={esoftRows} busy={busy} onPractice={practiceEsoft} missedOf={esoftMissed} blocks={fileBlocks} onFile={fileEsoft} guessOf={row => guessHomeBlock(row.id, fileBlocks)} />}
     {!loading && !loadError && <BsceMap pool={pool.questions} itemHistory={progress.itemHistory} weakConcepts={weak.data || {}} sessions={sessions} calibration={calibration.data || {}} busy={busy} onPractice={practiceBsce} ask={callAI} />}
     {!loading && !loadError && <ReportTargets userId={userId} weakConcepts={weak.data || {}} pool={pool.questions} sessions={sessions} calibration={calibration.data || {}} itemHistory={progress.itemHistory} lectureTitles={labels} blockNames={blockNames} busy={busy} refreshKey={refresh} onPractice={practiceCategory} onReviewLecture={onReviewLecture} />}
     {!loading && <details className="rounded-xl border border-border p-5"><summary className="cursor-pointer font-semibold">History <span className="font-normal text-text-2">· {progress.history.length} attempts{grades.length ? ` · ${grades.length} school grades` : ""}</span></summary>

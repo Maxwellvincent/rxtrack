@@ -180,7 +180,7 @@ export function esoftChecklist(pool = [], itemHistory = new Map()) {
   for (const question of pool) {
     if (cbseSourceGroup(question) !== "examsoft") continue;
     const id = question.sourceFile || "ESoft quiz";
-    const row = files.get(id) || { id, term: question.sourceTermName || "Unassigned term", block: question.sourceBlockName || "", questions: [], answered: 0, correct: 0, missed: 0 };
+    const row = files.get(id) || { id, term: question.sourceTermName || "Unassigned term", block: question.sourceBlockName || "", blockId: question.sourceBlockId || null, questions: [], answered: 0, correct: 0, missed: 0 };
     row.questions.push(question);
     const history = itemHistory.get(cbseQuestionKey(question));
     if (history) { row.answered++; row.correct += Number(history.correct === true); row.missed += Number(history.correct === false); }

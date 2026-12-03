@@ -7,8 +7,9 @@ const STATUS = { done: "all answered", started: "in progress", new: "not started
  * answered (any session counts). Practice runs the quiz in its original order;
  * Redo runs only its missed questions. Misses also feed the BSCE daily set.
  */
-export function EsoftChecklist({ rows = [], busy = false, onPractice, missedOf }) {
+export function EsoftChecklist({ rows = [], busy = false, onPractice, missedOf, blocks = [], onFile, guessOf = () => null }) {
   if (!rows.length) return null;
+  const termNames = [...new Set(blocks.map((block) => block.termName || "Other"))];
   const terms = [...new Set(rows.map((row) => row.term))];
   const done = rows.filter((row) => row.status === "done").length;
   return <section aria-label="ESoft quizzes" className="rounded-xl border border-border p-5">
@@ -26,7 +27,8 @@ export function EsoftChecklist({ rows = [], busy = false, onPractice, missedOf }
             return <li key={row.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
               <span aria-hidden="true" className="w-4 font-mono">{MARK[row.status]}</span>
               <span className="min-w-0 flex-1 truncate" title={row.id}>{row.id}</span>
-              <span className="shrink-0 text-xs text-text-3">{STATUS[row.status]} · {row.answered}/{row.total} · {pct(row.accuracy)} right{row.block ? ` · ${row.block}` : ""}</span>
+              <span className="shrink-0 text-xs text-text-3">{STATUS[row.status]} · {row.answered}/{row.total} · {pct(row.accuracy)} right</span>
+              {onFile && blocks.length > 0 && <FiledUnder row={row} blocks={blocks} termNames={termNames} busy={busy} onFile={onFile} guess={guessOf(row)} />}
               <button type="button" disabled={busy} onClick={() => onPractice(row, row.questions)} className="shrink-0 rounded border border-border px-2 py-0.5 text-xs disabled:opacity-50">
                 {row.status === "new" ? "Start" : "Practice"}
               </button>
@@ -39,4 +41,23 @@ export function EsoftChecklist({ rows = [], busy = false, onPractice, missedOf }
       </div>;
     })}
   </section>;
+}
+
+function FiledUnder({ row, blocks, termNames, busy, onFile, guess }) {
+  const filed = blocks.some((block) => block.id === row.blockId);
+  const suggest = !filed && guess ? guess : null;
+  return <span className="flex shrink-0 items-center gap-1 text-xs">
+    <label className="inline-flex items-center gap-1 text-text-3">
+      {filed ? "Filed under" : "⚠ Not filed"}
+      <select aria-label={`Filed under for ${row.id}`} disabled={busy} value={filed ? row.blockId : ""}
+        onChange={(event) => event.target.value && onFile(row, event.target.value)} className="rounded border border-border bg-panel px-1 py-0.5 text-text-1">
+        {!filed && <option value="">Choose block…</option>}
+        {termNames.map((term) => <optgroup key={term} label={term}>
+          {blocks.filter((block) => (block.termName || "Other") === term).map((block) => <option key={block.id} value={block.id}>{block.name}</option>)}
+        </optgroup>)}
+      </select>
+    </label>
+    {suggest && <button type="button" disabled={busy} onClick={() => onFile(row, suggest.id)} className="rounded border border-border px-2 py-0.5 disabled:opacity-50"
+      title={`Name suggests ${suggest.termName ? `${suggest.termName} · ` : ""}${suggest.name}`}>File under {suggest.name}?</button>}
+  </span>;
 }

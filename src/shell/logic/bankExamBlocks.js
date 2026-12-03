@@ -30,3 +30,43 @@ export function withExamBlock(meta = {}, filename, blockId, marked) {
   }
   return next;
 }
+
+const newBankId = () => typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+  ? crypto.randomUUID() : `bank-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+/**
+ * Meta with `filename` filed under `blockId` (its home block, which also sets
+ * its term). A bank with no meta entry gets one. The new home block is dropped
+ * from its "also exam material for" marks, since it now belongs there.
+ */
+export function withHomeBlock(meta = {}, filename, blockId) {
+  if (!filename || !blockId) return meta || {};
+  const next = {}; let found = false;
+  for (const [id, entry] of Object.entries(meta || {})) {
+    if (entry?.filename !== filename) { next[id] = entry; continue; }
+    found = true;
+    next[id] = { ...entry, blockId, examBlockIds: markedExamBlockIds(entry).filter(item => item !== blockId) };
+  }
+  if (!found) next[newBankId()] = { filename, blockId, sourceKind: "school", analysisStatus: "ready", uploadedAt: Date.now() };
+  return next;
+}
+
+const compact = value => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+/**
+ * Block a quiz most likely belongs to, from its name: the words before
+ * "ESoft"/"IMCQ"/"Quiz" ("CPR 1 ESoft Quiz 2" → CPR 1; "NB ESOFT 2" → NB 2).
+ * Only an unambiguous match is returned.
+ */
+export function guessHomeBlock(filename, blocks = []) {
+  const match = String(filename || "").match(/^(.*?)\s*(e-?soft|imcq|quiz)\s*(\d+)?/i);
+  if (!match) return null;
+  let key = compact(match[1]);
+  if (!key) return null;
+  // "NB ESOFT 2": the number after ESoft names the block; after "Quiz" it is the quiz number.
+  if (!/\d/.test(key) && match[3] && !/quiz/i.test(match[2])) key += match[3];
+  const candidates = blocks.filter(block => block?.kind !== "cbse");
+  const exact = candidates.filter(block => compact(block.name) === key);
+  if (exact.length === 1) return exact[0];
+  const prefix = candidates.filter(block => compact(block.name).startsWith(key));
+  return prefix.length === 1 ? prefix[0] : null;
+}
