@@ -85,7 +85,7 @@ export function ReportTargets({ userId, weakConcepts, pool, sessions, calibratio
   if (!rows.length) return null;
   return <section aria-label="Report targets" className="rounded-xl border border-border p-5">
     <h2 className="text-lg font-semibold">Report targets</h2>
-    <p className="mt-1 text-sm text-text-2">Weak categories from your uploaded score reports, biggest gap on the most questions first. Category practice mixes school questions with about 40% generated questions on its lectures; the top open categories are topped up in the background when fewer than 8 unused generated questions remain. A category is ✓ improved after {IMPROVED_MIN_ANSWERS}+ answers on its material at {pct(IMPROVED_ACCURACY)} or better across {IMPROVED_MIN_DAYS}+ days since the report.</p>
+    <p className="mt-1 text-sm text-text-2">Weak categories from your score reports, biggest gap first. ✓ improved = {IMPROVED_MIN_ANSWERS}+ answers at {pct(IMPROVED_ACCURACY)}+ over {IMPROVED_MIN_DAYS}+ days since the report.</p>
     {unmappedBlocks.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
       <span>⚠ {rows.filter(row => !row.mapped).length} categories not linked to lectures and school questions yet.</span>
       <button type="button" disabled={mapping} className="rounded border border-accent px-3 py-2 font-semibold disabled:opacity-40" onClick={mapAll}>{mapping ? "Mapping…" : "Map report categories"}</button>
@@ -103,8 +103,7 @@ export function ReportTargets({ userId, weakConcepts, pool, sessions, calibratio
             <span className="text-text-2">{entry.reportName || blockNames[entry.blockId] || "Report"} · {entry.reportScore != null ? `${Math.round(entry.reportScore)}%` : "score not read"}{entry.reportSampleSize ? ` on ${entry.reportSampleSize} questions` : ""}{entry.reportClassAverage != null ? ` · class ${Math.round(entry.reportClassAverage)}%` : " · goal 80%"}</span>
           </div>
           {row.mapped ? <>
-            <p className="mt-1 text-text-2">{practice.improved ? "✓ Improved" : "○ Open"} · since report: {practice.answered ? `${practice.correct}/${practice.answered} correct (${pct(practice.accuracy)}) over ${practice.days} day${practice.days === 1 ? "" : "s"}` : "not practiced yet"}</p>
-            <p className="mt-1 text-text-2">School questions: {row.school.length ? formatCounts(row.formats) : "none matched"} · {row.generated.length} generated ready{target.objectiveIds.length ? ` · ${target.objectiveIds.length} objective${target.objectiveIds.length === 1 ? "" : "s"}` : ""}</p>
+            <p className="mt-1 text-xs text-text-2">{practice.improved ? "✓ Improved" : "○ Open"} · {practice.answered ? `${practice.correct}/${practice.answered} right since report` : "not practiced since report"} · {row.school.length} school + {row.generated.length} generated Qs</p>
             {target.lectureIds.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{target.lectureIds.map(id => <button key={id} type="button" className="rounded border border-border px-2 py-0.5 text-xs underline" onClick={() => onReviewLecture?.(id)}>{lectureTitles[id] || "Lecture"}</button>)}</div>}
             {set.length > 0 && <button type="button" disabled={busy} className="mt-2 rounded-lg bg-accent px-4 py-2 font-semibold text-white disabled:opacity-40" onClick={() => onPractice(entry, set, row)}>Practice this category ({set.length}{set.some(q => q.sourceKind === "generated") ? ` · ${set.filter(q => q.sourceKind === "generated").length} generated` : ""})</button>}
           </> : <p className="mt-1 text-text-2">Not linked yet{entry.linkedLecIds?.length ? ` · earlier guess: ${entry.linkedLecIds.map(id => lectureTitles[id] || "lecture").join(", ")}` : ""}</p>}

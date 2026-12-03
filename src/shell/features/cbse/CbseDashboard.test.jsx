@@ -15,7 +15,7 @@ import { CbseDashboard } from "./CbseDashboard.jsx";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let root;
 afterEach(() => { if(root) act(() => root.unmount()); document.body.innerHTML=""; });
-it("renders a dashboard with vertical concept bars and launches saved original questions", async () => {
+it("renders the dashboard with answered stats and launches saved original questions", async () => {
   const questions=Array.from({length:15},(_,i)=>({ id:`q${i}`, stem:`Original medical question ${i}`, choices:{ A:"Correct", B:"Distractor" }, correct:"A", sourceType:"question-bank", questionId:`q${i}`, topic:`Concept ${i%6+1}` }));
   fixture.banks={"ExamSoft.pdf":questions}; fixture.reads={"rxt-question-bank-meta":{bank:{filename:"ExamSoft.pdf",blockId:"b1",sourceKind:"examsoft"}}};
   fixture.terms=[{id:"t1",name:"Term 1",blocks:[{id:"b1",name:"Foundations"}]}];
@@ -23,7 +23,7 @@ it("renders a dashboard with vertical concept bars and launches saved original q
   const host=document.createElement("div");document.body.append(host);root=createRoot(host);
   await act(async()=>root.render(<CbseDashboard userId="test" block={{examDate:"2026-12-09",examWindowEnd:"2026-12-10"}} onReviewLecture={()=>{}} onManageSources={()=>{}} />));
   expect(host.textContent).toContain("CBSE Prep"); expect(host.textContent).toContain("6");
-  expect(host.querySelectorAll('[style*="height: 180px"]').length).toBeGreaterThan(0);
+  expect(host.textContent).toContain("6 answered");
   writeFileSync('/tmp/rxt-cbse-dashboard-preview.html', host.innerHTML);
   await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Practice quiz').click());
   expect(fixture.created).toMatchObject({blockId:"cbse-prep",contentScope:"cbse:all-terms",sourceType:"question-bank"});
