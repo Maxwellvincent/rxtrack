@@ -1,4 +1,5 @@
 import { queueItemDone } from "./weekCalendar.js";
+import { PASS_QUIZ_MAX } from "../../../engine/nextLectureQuiz.js";
 const label = (row) => `${row.type}${row.number != null ? ` ${row.number}` : ""}`;
 /** "pass 2/3 · 4 objectives left today" for a review item. */
 export const passLabel = (row) => {
@@ -8,6 +9,11 @@ export const passLabel = (row) => {
   const pass = row.plannedPass ?? (p.today?.complete ? p.done : p.done + 1);
   const left = p.today?.remaining?.length || 0;
   return `pass ${pass}/${p.target}${p.weak ? " ⚠ weak" : ""}${p.today?.complete ? "" : p.today?.started ? ` · ${left} objective${left === 1 ? "" : "s"} left today` : ""}`;
+};
+/** Review button: the auto-sized count when today's pass is known, else "Quiz" (sized on open). */
+const reviewButtonLabel = (row) => {
+  const left = row.passes?.today?.remaining?.length || 0;
+  return left && !row.passes.today.complete ? `Quiz ${Math.min(PASS_QUIZ_MAX, left)}` : "Quiz";
 };
 const shortTitle = (row) => String(row.title || "").replace(/^(NB\s+)?(DLA\s+)?\d+\s*[-–:]?\s*/i, "") || row.title;
 
@@ -27,7 +33,7 @@ export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unschedule
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <p className="font-semibold text-text-1">{queue.length ? `${done} of ${queue.length} done today` : "Nothing planned today"}</p>
-        <p className="text-xs text-text-3">Up to {cap} lectures a day · first passes, then review passes: each objective answered right once, misses asked again</p>
+        <p className="text-xs text-text-3">Up to {cap} lectures a day · first passes, then review passes sized for you: each objective right once, misses asked again</p>
       </div>
       {next && <button type="button" disabled={busy === next.row.id} onClick={() => run(next)}
         className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
@@ -46,7 +52,7 @@ export function TodayPlan({ queue = [], bumped = [], extra = [], cap, unschedule
           <span className="min-w-0 flex-1 truncate text-text-2" title={item.row.title}>{shortTitle(item.row)}</span>
           <span className="shrink-0 text-xs text-text-3">{item.kind === "review" ? (passLabel(item.row) || `review${acc != null ? ` · ${Math.round(acc * 100)}%` : ""}`) : item.row.sourceBlocked ? `⚠ blocked: ${item.row.sourceBlocked} objective${item.row.sourceBlocked === 1 ? "" : "s"} missing from lecture text` : item.studiedToday ? "studied today (off plan)" : "first pass"}{finished ? " · done" : ""}</span>
           <button type="button" disabled={busy === item.row.id} onClick={() => run(item)} className="shrink-0 rounded border border-border px-2 py-0.5 text-xs disabled:opacity-50">
-            {item.kind === "review" ? (item.row.passes?.today?.remaining?.length ? `Quiz ${Math.min(10, item.row.passes.today.remaining.length)}` : "Quiz 10") : "Study"}
+            {item.kind === "review" ? reviewButtonLabel(item.row) : "Study"}
           </button>
         </li>;
       })}

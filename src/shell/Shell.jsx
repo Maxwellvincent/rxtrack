@@ -351,7 +351,7 @@ function ShellMain({ theme, toggle, userId }) {
     setStudyLecture(lecture);
     setStudyFocusObjectiveIds(opts.focusObjectiveIds || null);
     setExamRepairContext(opts.repairContext || null);
-    setPendingAutoQuiz(opts.autoQuiz ? { focusObjectiveIds: opts.focusObjectiveIds || null, questionCount: opts.questionCount } : null);
+    setPendingAutoQuiz(opts.autoQuiz ? { focusObjectiveIds: opts.focusObjectiveIds || null, questionCount: opts.questionCount, autoSize: Boolean(opts.autoSize) } : null);
   }, [userId, pickBlock]);
 
   // Every "Quiz" button used to call this directly (objectives, lectureTitle, blockId, extraMeta)
@@ -363,7 +363,7 @@ function ShellMain({ theme, toggle, userId }) {
     (objectives, lectureTitle, optionalBlockId, extraMeta = {}) => {
       const lectureId =
         extraMeta?.lectureId ?? (objectives || []).map((o) => o?.linkedLecId).find(Boolean) ?? null;
-      if (lectureId) onStudyLecture(lectureId, { autoQuiz: true, focusObjectiveIds: extraMeta?.focusObjectiveIds, questionCount: extraMeta?.questionCount });
+      if (lectureId) onStudyLecture(lectureId, { autoQuiz: true, focusObjectiveIds: extraMeta?.focusObjectiveIds, questionCount: extraMeta?.questionCount, autoSize: extraMeta?.autoSize });
     },
     [onStudyLecture]
   );
@@ -444,6 +444,7 @@ function ShellMain({ theme, toggle, userId }) {
                 onReExtract={(target) => { setReextractLecture(target || null); setShowAddLecture(true); }}
                 autoOpenQuiz={!!pendingAutoQuiz}
                 autoQuizCount={pendingAutoQuiz?.questionCount}
+                autoSizeQuiz={!!pendingAutoQuiz?.autoSize}
                 focusObjectiveIds={studyFocusObjectiveIds || pendingAutoQuiz?.focusObjectiveIds}
                 examRepairContext={examRepairContext}
                 onOpenExamSession={(sessionId) => { setStudyLecture(null); setPendingAutoQuiz(null); setStudyFocusObjectiveIds(null); setExamRepairContext(null); setOpenExamSessionId(sessionId); switchTab("exam"); }}

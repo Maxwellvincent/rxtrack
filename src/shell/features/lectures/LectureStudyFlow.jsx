@@ -151,6 +151,8 @@ export function LectureStudyFlow({
   // button opens, just pre-triggered rather than waiting for a click.
   autoOpenQuiz = false,
   autoQuizCount = 15,
+  // Set by Today's review button: start the auto-sized next quiz (nextLectureQuiz) at once.
+  autoSizeQuiz = false,
   // Pre-read's misses are the reason a quiz got launched from Today in the first place —
   // preserved here as a priority order rather than dropped when that entry point stopped
   // having its own generation call to apply it to.
@@ -1118,12 +1120,25 @@ export function LectureStudyFlow({
   // An external "Quiz" click (Today/Lectures/ObjectiveTracker) opens the same picker the
   // in-page button opens — once per mount, so revisiting Study later for the same lecture
   // doesn't keep re-triggering it.
+  const runNextQuiz = useCallback((plan) => {
+    setQuizPreparation(null); setQuizPicker(null);
+    if (plan.kind === "due") { runSavedQuiz(plan.count); return; }
+    const focus = plan.focusIds?.length ? plan.focusIds.map((id) => lectureObjectives.find((o) => String(o.id || o.code) === String(id))).filter(Boolean) : null;
+    runQuiz(plan.count, resolveDefaultDifficulty(qStats.accuracy), [], false, focus?.length ? focus : null);
+  }, [runSavedQuiz, runQuiz, lectureObjectives, qStats.accuracy]);
   const autoOpenedRef = useRef(false);
   useEffect(() => {
     if (!autoOpenQuiz || autoOpenedRef.current || stage !== "quiz" || !atoms.length) return;
+    // Auto-size waits for answer history: the size comes from it.
+    if (autoSizeQuiz) {
+      if (learnerEvidence.loading || busy || checkpointPreparing || !nextQuiz) return;
+      autoOpenedRef.current = true;
+      runNextQuiz(nextQuiz);
+      return;
+    }
     autoOpenedRef.current = true;
     setQuizPicker({ count: [5,10,15,20,25,50].includes(autoQuizCount) ? autoQuizCount : Math.min(50, Number(autoQuizCount) || 10) });
-  }, [autoOpenQuiz, autoQuizCount, stage, atoms.length]);
+  }, [autoOpenQuiz, autoQuizCount, autoSizeQuiz, stage, atoms.length, learnerEvidence.loading, busy, checkpointPreparing, nextQuiz, runNextQuiz]);
 
 
   /*
@@ -1556,12 +1571,7 @@ export function LectureStudyFlow({
         {practiceMode === "quiz" && (stage === "quiz" && atoms.length > 0 ? <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-2">
             <NextQuizButton plan={nextQuiz} disabled={!!busy||checkpointPreparing} busyLabel={busyLabel}
-              onRun={(plan) => {
-                setQuizPreparation(null); setQuizPicker(null);
-                if (plan.kind === "due") { runSavedQuiz(plan.count); return; }
-                const focus = plan.focusIds?.length ? plan.focusIds.map((id) => lectureObjectives.find((o) => String(o.id || o.code) === String(id))).filter(Boolean) : null;
-                runQuiz(plan.count, resolveDefaultDifficulty(qStats.accuracy), [], false, focus?.length ? focus : null);
-              }} />
+              onRun={runNextQuiz} />
             <details className="text-xs text-text-3">
               <summary className="cursor-pointer">Custom size</summary>
               <div className="mt-2 flex flex-wrap items-center gap-2">

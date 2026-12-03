@@ -1038,7 +1038,7 @@ export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, o
         .filter(Boolean)
       : [];
     const focusObjectiveIds = [...new Set([...(task.focusObjectiveIds || []), ...examFocusIds, ...gapIds])];
-    onStartObjectiveQuiz?.(objectives, title, blockId, { lectureId: task.lec.id, focusObjectiveIds, questionCount: task.questionCount });
+    onStartObjectiveQuiz?.(objectives, title, blockId, { lectureId: task.lec.id, focusObjectiveIds, questionCount: task.questionCount, autoSize: Boolean(task.autoSize) });
   }, [objectivesForTask, onStartObjectiveQuiz, blockId, preReadFor, currentLearnerEvidence, effectiveMode]);
 
   const changeDailyLimit = useCallback((n) => { setDailyLimit(n); writePreference(`rxt-daily-limit:${blockId}`, String(n)); }, [blockId]);
@@ -1070,18 +1070,11 @@ export function Today({ blockId, userId, onStudyLecture, onStartObjectiveQuiz, o
   const todaySwaps = useMemo(() => withStudiedSwaps(frozenDayQueue({ stored: activeQueue, fresh: freshQueue, rows: todayCal?.rows || [], limit: dailyLimit }), todayDay?.studied || []),
     [activeQueue, freshQueue, todayCal, dailyLimit, todayDay]);
   const todayQueue = todaySwaps.queue;
-  // A review is a pass: quiz the objectives not yet answered correctly today,
-  // weakest first, until every objective has been right once (criterion-1
-  // relearning). Lectures without a pass record fall back to a 10-question
-  // quiz on their weakest objectives.
+  // A review opens the lecture and starts its auto-sized next quiz (the same
+  // nextLectureQuiz plan as the Practice panel button): today's pass on the
+  // objectives not yet right today, weakest first, else saved items due or weak spots.
   const onReview = useCallback((row) => {
-    const remaining = row.passes?.today?.remaining || [];
-    if (remaining.length) {
-      const focus = passFocusObjectiveIds(objectivesForTask(row.id), evidenceForPlan || {}, remaining);
-      onQuiz({ lec: row.lec, matchReason: "review", questionCount: focus.length, focusObjectiveIds: focus });
-      return;
-    }
-    onQuiz({ lec: row.lec, matchReason: "review", questionCount: 10, focusObjectiveIds: weakFocusObjectiveIds(objectivesForTask(row.id), evidenceForPlan || {}) });
+    onQuiz({ lec: row.lec, matchReason: "review", autoSize: true, focusObjectiveIds: row.passes?.today?.remaining?.length ? passFocusObjectiveIds(objectivesForTask(row.id), evidenceForPlan || {}, row.passes.today.remaining) : weakFocusObjectiveIds(objectivesForTask(row.id), evidenceForPlan || {}) });
   }, [onQuiz, objectivesForTask, evidenceForPlan]);
   const onSkim = useCallback((row) => {
     onQuiz({ lec: row.lec, matchReason: "skim", questionCount: 5, focusObjectiveIds: [] });
