@@ -51,7 +51,6 @@ export function WeekCalendar({ lecScores = [], completion = {}, blockId, examDat
     cal.behind ? `⚠ ${cal.behind} first pass${cal.behind === 1 ? "" : "es"} behind` : null,
     cal.secure ? `✓ ${cal.secure} at 80%+ skip review` : null,
     cal.skipped ? `${cal.skipped} low-priority review${cal.skipped === 1 ? "" : "s"} dropped` : null,
-    cal.extraPassesShort ? `○ ${cal.extraPassesShort} third/fourth pass${cal.extraPassesShort === 1 ? "" : "es"} won't fit (raise the daily limit to fit more)` : null,
   ].filter(Boolean);
 
   return <section aria-label="Week calendar" className="rounded-xl border border-border bg-bg-elevated p-3">

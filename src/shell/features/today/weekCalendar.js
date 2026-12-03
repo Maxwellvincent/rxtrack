@@ -222,7 +222,7 @@ export function buildWeekCalendar({ lecScores = [], completion = {}, blockId, no
       .sort((a, b) => (a.number ?? 999) - (b.number ?? 999) || a.title.localeCompare(b.title));
     return { key, date, isToday: key === todayKey, isPast: key < todayKey, isExam: key === examKey, isWeekend: i >= 5, given, catchUp, reviews, studied, load };
   });
-  return { start, days, rows, firstPassBudget: firstPassBudget(rows, studyNow, examKey), cap: plan.cap, behind: plan.behind, secure: plan.secure, skipped: plan.skipped.filter((item) => !item.pass).length, extraPassesShort: plan.skipped.filter((item) => item.pass >= 3).length, unscheduled: plan.unscheduled, passShort: plan.passShort, label: `${days[0].date.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${days[6].date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}` };
+  return { start, days, rows, firstPassBudget: firstPassBudget(rows, studyNow, examKey), cap: plan.cap, behind: plan.behind, secure: plan.secure, skipped: plan.skipped.filter((item) => !item.pass).length, unscheduled: plan.unscheduled, passShort: plan.passShort, label: `${days[0].date.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${days[6].date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}` };
 }
 
 /**

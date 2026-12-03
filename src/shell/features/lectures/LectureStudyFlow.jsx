@@ -75,6 +75,10 @@ import * as questionBanksStore from "../../../stores/questionBanks.js";
 import * as questionBankMetaStore from "../../../stores/questionBankMeta.js";
 import { launchLectureSchoolQuestions, schoolQuestionsByLecture, schoolQuestionSummary } from "./lectureSchoolQuestions.js";
 import { lectureCompletion } from "../../../engine/lectureCompletion.js";
+import { lecturePasses } from "../../../engine/relearningPasses.js";
+import { nextLectureQuiz, FIRST_PASS_QUIZ_MAX } from "../../../engine/nextLectureQuiz.js";
+import { passFocusObjectiveIds, weakFocusObjectiveIds } from "../today/weekCalendar.js";
+import { studyDayKey } from "../../../studyDay.js";
 import { LECTURE_QUIZ_CROSS_SHARE, lectureQuizPartner, reserveWithCrossSlots } from "./lectureQuizPartner.js";
 import { crossLectureCount } from "../exam/crossLecture.js";
 import { normAtomKey, partitionAtomsForRound } from "../../../engine/atomNorm.js";
@@ -118,8 +122,26 @@ import { objectivePracticePlan, objectivesWithPracticeEvidence } from "../../../
 
 const CheckpointRunner=lazy(()=>import('../exam/ExamSessionRunner.jsx').then(module=>({default:module.ExamSessionRunner})));
 
-/** Largest "Finish first pass" quiz in one sitting; more parts take another sitting. */
-const FIRST_PASS_QUIZ_MAX = 20;
+
+/** The auto-sized next quiz: one button, plus a line saying why that size. */
+export function NextQuizButton({ plan, onRun, disabled = false, busyLabel = "" }) {
+  if (!plan) return null;
+  const n = plan.count, qs = `${n} question${n === 1 ? "" : "s"}`;
+  const label = plan.kind === "first" ? `▸ First pass · ${qs}`
+    : plan.kind === "pass" ? `▸ Pass ${plan.pass}/${plan.target} · ${qs}`
+    : plan.kind === "due" ? `↻ Review ${n} due`
+    : plan.kind === "rest" ? `▸ Extra practice · ${qs}`
+    : `▸ Weak spots · ${qs}`;
+  const why = plan.kind === "first" ? `Understanding pass: one question per objective part not answered yet${plan.sittings > 1 ? ` (${plan.sittings} sittings)` : ""}.`
+    : plan.kind === "pass" ? `Objectives not yet right today (${plan.left} left), weakest first. Misses come back until each is right once.`
+    : plan.kind === "due" ? "Saved questions due for spaced review."
+    : plan.kind === "rest" ? "✓ Nothing owed for this lecture today. Optional extra set."
+    : "Two questions on each of your weakest objectives.";
+  return <div className="flex flex-col gap-1">
+    <div><Button onClick={() => onRun(plan)} disabled={disabled} variant={plan.kind === "rest" ? "outline" : undefined}>{busyLabel || label}</Button></div>
+    <p className="text-xs text-text-3">{why}</p>
+  </div>;
+}
 
 export function LectureStudyFlow({
   lecture, blockId, blockName = "", userId, logActivity, examDates, onClose, onLectureRenamed = null,
@@ -1061,6 +1083,19 @@ export function LectureStudyFlow({
     ? locallyValidClinicalQuestions(generatedQuestionsStore.questionsForLecture(userId, lecture.id))
       .filter((question) => generatedQuestionsStore.isQuestionReviewDue(question))
     : [];
+  // The one quiz to take next, sized automatically (engine/nextLectureQuiz.js):
+  // first pass → today's review pass → saved items due → weak spots.
+  const lecturePassState = useMemo(() => lectureObjectives.length
+    ? lecturePasses(lectureObjectives, learnerEvidence.data?.evidenceJournal || learnerEvidence.data?.learningJournal || [], {
+      firstPassComplete: lectureCompletion(lectureObjectives, learnerEvidence.data || {}).complete, todayKey: studyDayKey() })
+    : null, [lectureObjectives, learnerEvidence.data]);
+  const nextQuiz = useMemo(() => nextLectureQuiz({
+    firstPassLeft,
+    passes: lecturePassState,
+    dueSaved: reviewableQuizQuestions.length,
+    weakIds: weakFocusObjectiveIds(lectureObjectives, learnerEvidence.data || {}, 5),
+    focusFor: (ids) => passFocusObjectiveIds(lectureObjectives, learnerEvidence.data || {}, ids),
+  }), [firstPassLeft, lecturePassState, reviewableQuizQuestions.length, lectureObjectives, learnerEvidence.data]);
   const runSavedQuiz = useCallback((count) => {
     const saved = locallyValidClinicalQuestions(
       lecture?.id ? generatedQuestionsStore.questionsForLecture(userId, lecture.id) : []
@@ -1520,38 +1555,28 @@ export function LectureStudyFlow({
         ]} />
         {practiceMode === "quiz" && (stage === "quiz" && atoms.length > 0 ? <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 text-sm text-text-2">Questions
-                <select aria-label="Number of questions" value={quizPicker?.count ?? 10} onChange={(event) => setQuizPicker({ count: Number(event.target.value) })}
-                  className="rounded border border-border bg-bg px-2 py-1 font-mono text-sm text-text-1">
-                  {[5, 10, 15, 20, 25, 50].map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
-              </label>
-              <Button
-                onClick={() => {
-                  const count = quizPicker?.count ?? 10;
-                  setQuizPreparation(null);
-                  setQuizPicker(null);
-                  runQuiz(count, resolveDefaultDifficulty(qStats.accuracy));
-                }}
-                disabled={!!busy||checkpointPreparing}
-              >
-                {busyLabel || `▸ Start ${quizPicker?.count ?? 10}-question quiz`}
-              </Button>
-              {firstPassLeft.questions > 0 && (
+            <NextQuizButton plan={nextQuiz} disabled={!!busy||checkpointPreparing} busyLabel={busyLabel}
+              onRun={(plan) => {
+                setQuizPreparation(null); setQuizPicker(null);
+                if (plan.kind === "due") { runSavedQuiz(plan.count); return; }
+                const focus = plan.focusIds?.length ? plan.focusIds.map((id) => lectureObjectives.find((o) => String(o.id || o.code) === String(id))).filter(Boolean) : null;
+                runQuiz(plan.count, resolveDefaultDifficulty(qStats.accuracy), [], false, focus?.length ? focus : null);
+              }} />
+            <details className="text-xs text-text-3">
+              <summary className="cursor-pointer">Custom size</summary>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1.5 text-sm text-text-2">Questions
+                  <select aria-label="Number of questions" value={quizPicker?.count ?? 10} onChange={(event) => setQuizPicker({ count: Number(event.target.value) })}
+                    className="rounded border border-border bg-bg px-2 py-1 font-mono text-sm text-text-1">
+                    {[5, 10, 15, 20, 25, 50].map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </label>
                 <Button variant="outline" disabled={!!busy||checkpointPreparing}
-                  title="One question for each objective part you have not answered yet. First pass finishes when every part has been answered once."
-                  onClick={() => { const count = Math.min(FIRST_PASS_QUIZ_MAX, firstPassLeft.questions); setQuizPreparation(null); setQuizPicker(null); runQuiz(count, resolveDefaultDifficulty(qStats.accuracy)); }}>
-                  ▸ Finish first pass · {Math.min(FIRST_PASS_QUIZ_MAX, firstPassLeft.questions)} question{Math.min(FIRST_PASS_QUIZ_MAX, firstPassLeft.questions) === 1 ? "" : "s"}
+                  onClick={() => { const count = quizPicker?.count ?? 10; setQuizPreparation(null); setQuizPicker(null); runQuiz(count, resolveDefaultDifficulty(qStats.accuracy)); }}>
+                  ▸ Start {quizPicker?.count ?? 10}-question quiz
                 </Button>
-              )}
-              {reviewableQuizQuestions.length > 0 && (
-                <Button variant="outline" disabled={!!busy||checkpointPreparing} title="Missed items return now; correct items return after 3, 7, then 14 days."
-                  onClick={() => { const count = quizPicker?.count ?? 10; setQuizPicker(null); runSavedQuiz(count); }}>
-                  ↻ Review {Math.min(quizPicker?.count ?? 10, reviewableQuizQuestions.length)} due
-                </Button>
-              )}
-            </div>
+              </div>
+            </details>
             <p className="text-xs text-text-3">
               {qStats.loading ? "Loading your lecture performance…"
                 : qStats.answered ? `${qStats.answered} answered · ${accuracyPct}% correct · starts at ${resolveDefaultDifficulty(qStats.accuracy)}`

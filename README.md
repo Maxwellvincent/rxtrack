@@ -275,8 +275,14 @@ first pass is sized to finish in one sitting. Saved
 questions are reused for a first-pass slot only when they test an open part, and a newly written
 question for an objective with an open targeted part is rejected (`missedOpenPart`, issue
 `missed_open_part`) unless it tests one, with feedback naming the part and its lecture quote. The lecture Practice panel
-shows "○ First pass: N/T objective parts answered · K questions left" and a "▸ Finish first pass"
-button sized to one question per open part (`firstPassQuestionsRemaining`; at most 20 per sitting). Measured 2026-12-01 on
+shows "○ First pass: N/T objective parts answered · K questions left". Its quiz is one
+auto-sized button (`NextQuizButton`, `engine/nextLectureQuiz.js`) with a line saying why: while
+the first pass is open, "▸ First pass · K questions" (one per open part,
+`firstPassQuestionsRemaining`, at most 20 per sitting); then "▸ Pass n/target · K questions" on
+the objectives not yet right today, weakest first (at most 10); once today's pass is done or the
+target is met, "↻ Review K due" for saved questions due (at most 10), else "▸ Weak spots" (two
+questions per weak objective, 3–10), else "✓ Nothing owed today" with an optional 5-question set.
+A fixed size is still available under "Custom size". Measured 2026-12-01 on
 the 9 NB 3 lectures with part maps: 212 open parts, about 119 first-pass questions when paired. A multi-part objective is struggling only when more than half its parts
 are (`partsSummary.mostlyStruggling`), so one miss marks one part; and gives fractional readiness
 credit (`row.credit` = earned share; `blockLadderSummary.readyShare` and the block readiness
@@ -510,8 +516,8 @@ pass 3 and later sit in the last days before the exam, and a pass never lands on
 or before the day of the pass it follows. When a day is full, pass 2 goes first,
 then weak lectures' pass 3, then everyone else's pass 3, then pass 4; lectures
 whose pass 2 cannot fit are listed under "⚠ No room before the exam for a second
-pass", and third/fourth passes that cannot fit are counted on the calendar
-("○ N third/fourth passes won't fit"). A review on Today's plan reads "pass 2/3 · N objectives left today" and is
+pass" (third and fourth passes that cannot fit are simply left off, with no
+warning). A review on Today's plan reads "pass 2/3 · N objectives left today" and is
 done only when every objective has been right once today; calendar rows show the
 pass number (2/3). Without an exam date, or for a lecture with no objectives,
 reviews keep the older fixed review days ordered by need from `lectureReviewNeed`
