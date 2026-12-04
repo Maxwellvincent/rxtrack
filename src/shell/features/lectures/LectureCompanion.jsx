@@ -14,17 +14,17 @@ import { CompanionSheet } from "./CompanionSheet.jsx";
 import { skippedSlides, skippedSummary, fillerCandidates, FILLER_LABEL, contentSlides, contentRanges, parseSlideRange, rangeUnit, nextRange, prevRange, trimToContent, isRangeUnit } from "../../../engine/slideRange.js";
 import { recallIndexEntry } from "./companionRecall.js";
 import {
-  COVERAGE, COVERAGE_MARK, FRAMEWORKS, SEGMENT_SYSTEM, VERIFY_SYSTEM, currentUnitIndex, fallbackUnits, lecturePages, mergeWithNext,
-  nextCoverage, normalizeUnits, scopeObjectivesToUnit, normalizeVerify, reconstructionScore, renameUnit, segmentPrompt, setUnitRange, splitUnit, unitCoverage,
-  unitMastery, unitText, verifyPrompt, startRecall, recordRecall, countsAsRecall, recallDue, retentionStatus, formatCountdown,
-  recallIntervals, parseRecallIntervals, formatInterval, RECALL_PASS,
+  COVERAGE, COVERAGE_MARK, SEGMENT_SYSTEM, currentUnitIndex, fallbackUnits, lecturePages, mergeWithNext,
+  nextCoverage, normalizeUnits, scopeObjectivesToUnit, renameUnit, segmentPrompt, setUnitRange, splitUnit, unitCoverage,
+  unitMastery, startRecall, recallDue, retentionStatus, formatCountdown,
+  recallIntervals, parseRecallIntervals, formatInterval,
 } from "../../../engine/lectureCompanion.js";
 
 const MICRO_SIZES = [3, 4, 5];
 const RECALL_QUESTIONS = 4; // closed-book recall check
 const CLINICAL_QUESTIONS = 5;
 const DEFAULT_RANGE = 6; // slides in a section when there are no suggested units and no earlier range
-const STUDY_CAP_MS = 20 * 60 * 1000; // one sitting counts at most 20 minutes (tab left open)
+const STUDY_CAP_MS = 2 * 60 * 60 * 1000; // time from selecting slides to Done counts at most 2 hours (left selected overnight)
 const minutes = ms => { const m = Math.round((ms || 0) / 60000); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
 const objectiveLabel = o => `${o.code ? `${o.code} ` : ""}${o.objective || o.text || o.title || ""}`.trim();
 
@@ -68,7 +68,7 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
   const index = savedIndex;
   const unit = (state.currentUnitId && savedIndex >= 0 && units[savedIndex]?.id === state.currentUnitId ? units[savedIndex] : null) || defaultUnit;
   const unitProgress = (unit && state.progress?.[unit.id]) || {};
-  const [stage, setStage] = useState("home"); // home (the card) | a sheet: read | rebuild | verify | dashboard | anki | export | units | edit | settings
+  const [stage, setStage] = useState("home"); // home (the card) | a sheet: dashboard | anki | export | units | edit | settings
   const [working, setWorking] = useState("");
   const [error, setError] = useState("");
   const [microSize, setMicroSize] = useState(5);
@@ -101,31 +101,6 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
     await save(s => ({ units: next, currentUnitId: source === "fallback" ? s.currentUnitId : next[0]?.id || null, source, segmentedAt: Date.now() }));
     setWorking("");
   }, [ai, pages, objectives, title, save]);
-  const autoSegmented = useRef(false);
-  useEffect(() => {
-    if (autoSegmented.current || resource.loading || aiUnits.length || pages.length < 2 || !lectureId) return;
-    // Suggested units are optional: when the AI was down, try again at most once an hour.
-    const timer = setTimeout(() => {
-      if (autoSegmented.current || (state.source === "fallback" && Date.now() - (state.segmentedAt || 0) < 3600000)) return;
-      autoSegmented.current = true; void segment();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [resource.loading, aiUnits.length, pages.length, lectureId, segment, state.source, state.segmentedAt]);
-
-  // ── Study time: counted while reading or rebuilding, capped per sitting ──
-  const startedAt = useRef(null);
-  const activeUnitId = unit?.id || null;
-  useEffect(() => {
-    if (!activeUnitId || !["read", "rebuild"].includes(stage)) return undefined;
-    startedAt.current = Date.now();
-    const unitId = activeUnitId;
-    return () => {
-      const spent = Math.min(STUDY_CAP_MS, Date.now() - (startedAt.current || Date.now()));
-      startedAt.current = null;
-      if (spent > 5000) void saveUnit(unitId, p => ({ studyMs: (p.studyMs || 0) + spent }));
-    };
-  }, [stage, activeUnitId, saveUnit]);
-
   const [now, setNow] = useState(() => Date.now());
   const nextDue = useMemo(() => Math.min(...units.map(u => state.progress?.[u.id]?.recall?.dueAt || Infinity)), [units, state.progress]);
   useEffect(() => {
@@ -172,15 +147,16 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
   const unitStatus = unit ? statusLabel(unitCoverage(state.progress, unit.id), unitProgress) : "";
 
   // Select a unit or slide range as the current section (a picked range is remembered for the lecture).
-  const select = useCallback(u => save(s => ({ currentUnitId: u.id,
-    ...(isRangeUnit(u) ? { ranges: [...(s.ranges || []).filter(x => x.id !== u.id), u].slice(-40), lastRange: { start: u.start, end: u.end } } : {}) })), [save]);
-  const openUnit = useCallback(async (u, nextStage = "read") => {
-    if (!u) return;
-    await select(u);
-    await save(s => ({ progress: { ...s.progress, [u.id]: { ...(s.progress?.[u.id] || {}), coverage: nextCoverage(s.progress?.[u.id]?.coverage, "studied") } } }));
-    setStage(nextStage);
-  }, [select, save]);
-  const goTo = (i, nextStage = "read") => openUnit(units[i], nextStage);
+  // Study time is the time from selecting a section to pressing Done (selectedAt), not reading in the app.
+  const select = useCallback(u => save(s => {
+    const p = s.progress?.[u.id] || {};
+    const prev = s.currentUnitId && s.currentUnitId !== u.id ? s.progress?.[s.currentUnitId] : null;
+    const progress = { ...s.progress, [u.id]: { ...p, selectedAt: p.coverage === "covered" ? null : p.selectedAt || Date.now() } };
+    if (prev?.selectedAt) progress[s.currentUnitId] = { ...prev, selectedAt: null };
+    return { currentUnitId: u.id, progress,
+      ...(isRangeUnit(u) ? { ranges: [...(s.ranges || []).filter(x => x.id !== u.id), u].slice(-40), lastRange: { start: u.start, end: u.end } } : {}) };
+  }), [save]);
+  const goTo = i => (units[i] ? select(units[i]) : undefined);
   const quizUnit = async (target = unit) => {
     if (!target?.id) return;
     await select(target);
@@ -212,11 +188,11 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
   const runExam = () => exam && onQuiz?.(exam.count, exam.objectives, [exam.note, relatedNote].filter(Boolean).join("\n"));
   const onUnitAction = row => {
     const i = units.findIndex(u => u.id === row.unit.id);
-    if (row.next.key === "study") return goTo(i, "read");
+    if (row.next.key === "study") { setStage("home"); return goTo(i); }
     if (row.next.key === "recall") return recallUnit(row.unit);
     if (row.next.key === "quiz") return quizUnit(row.unit);
     if (row.next.key === "retest") return runRetest();
-    return goTo(i, "rebuild");
+    return recallUnit(row.unit);
   };
   // Step to the previous/next section: suggested units when there are any, else same-length ranges; filler skipped.
   const stepFrom = (u, dir) => {
@@ -239,7 +215,12 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
     if (!target?.id) return;
     await select(target);
     let recall = null;
-    await saveUnit(target.id, p => { recall = startRecall(p.recall, Date.now(), intervals); return { coverage: "covered", coveredAt: p.coveredAt || Date.now(), recall }; });
+    await saveUnit(target.id, p => {
+      const at = Date.now();
+      recall = startRecall(p.recall, at, intervals);
+      const spent = p.selectedAt ? Math.min(STUDY_CAP_MS, Math.max(0, at - p.selectedAt)) : 0;
+      return { coverage: "covered", coveredAt: p.coveredAt || at, recall, selectedAt: null, studyMs: (p.studyMs || 0) + spent };
+    });
     if (recall) await indexRecall(target, recall);
     const next = stepFrom(target, 1);
     if (next) await select(next);
@@ -250,10 +231,11 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
     if (back.has(n)) back.delete(n); else back.add(n);
     return { unskipped: [...back].sort((a, b) => a - b) };
   });
+  // Study next section only chooses the slides; Louis reads them in his own PDF.
   const studyNext = () => {
     if (!unit) return;
-    if (unitCoverage(state.progress, unit.id) !== "covered") return openUnit(unit, "read");
-    return openUnit(stepFrom(unit, 1) || unit, "read");
+    const target = unitCoverage(state.progress, unit.id) === "covered" ? stepFrom(unit, 1) || unit : unit;
+    return select(target);
   };
 
   if (!lectureId) return null;
@@ -269,8 +251,7 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
   const recallNow = unit ? recallDue(unitProgress.recall, now) : false;
   const close = () => setStage("home");
   const saveIntervals = list => recallStore.settings.save(userId, list).catch(e => setError(e?.message || "Could not save the recall spacing."));
-  const sheetTitle = !unit && stage !== "edit" ? "" : {
-    read: `Study · ${unit?.title}`, rebuild: `Study · ${unit?.title}`, verify: `Study · ${unit?.title}`,
+  const sheetTitle = {
     dashboard: "Objective coverage & mastery", anki: "Targeted Anki cards", export: "Export to Obsidian",
     units: `Units · ${units.length}`, edit: "Edit units", settings: "Recall settings",
   }[stage] || "";
@@ -286,11 +267,12 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
         {unit && !isRangeUnit(unit) && <p className="mt-2 text-sm text-text-2">Current unit: <strong className="text-text-1">{unit.title}</strong></p>}
         {unit && <SectionControl key={unit.id} unit={shown(unit)} total={pages.length} covered={unitCovered}
           canPrev={!!stepFrom(unit, -1)} canNext={!!stepFrom(unit, 1)} onPick={pickRange}
-          onPrev={() => { const u = stepFrom(unit, -1); if (u) void select(u); }} onNext={() => { const u = stepFrom(unit, 1); if (u) void select(u); }} onDone={() => markDone()} />}
+          onPrev={() => { const u = stepFrom(unit, -1); if (u) void select(u); }} onNext={() => { const u = stepFrom(unit, 1); if (u) void select(u); }} onDone={() => markDone()}
+          pdfHref={sourceUrl ? `${sourceUrl}#page=${shown(unit).start}` : null} onOpenPdf={!sourceUrl && onOpenSource ? onOpenSource : null} />}
         <SkippedSlides pages={pages} skipped={skipped} unskipped={state.unskipped || []} onToggle={toggleSkip} />
       </div>
       <div className="mt-3 grid grid-cols-2 gap-3">
-        <Tile label="Slide position" value={unit ? `${unitProgress.lastSlide || contentSlides(unit.start, unit.end, skipped)[0] || unit.start}/${pages.length}` : "—"} />
+        <Tile label="Slide position" value={unit ? `${shown(unit).start}–${shown(unit).end} / ${pages.length}` : "—"} />
         <Tile label="Unit status" value={unitStatus || "—"} />
       </div>
       {working && <p role="status" className="mt-3 px-1 text-sm text-text-2">◐ {working}</p>}
@@ -306,7 +288,7 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
         <Row icon="🃏" label="Generate targeted Anki cards" hint="preview first" onClick={() => setStage("anki")} />
       </nav>}
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-text-3">
-        {units.length > 0 && <button type="button" className="underline hover:text-text-1" onClick={() => setStage("units")}>☰ Units ({units.length})</button>}
+        <button type="button" className="underline hover:text-text-1" onClick={() => setStage("units")}>☰ Units{units.length ? ` (${units.length})` : ""}</button>
         {unit && <button type="button" className="underline hover:text-text-1" onClick={() => setStage("export")}>📝 Export to Obsidian</button>}
         <button type="button" className="underline hover:text-text-1" onClick={() => setStage("settings")}>⏱ Recall settings</button>
         <span className="ml-auto">Studied {minutes(totalStudy)}</span>
@@ -315,31 +297,6 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
 
     {stage !== "home" && sheetTitle && <CompanionSheet title={sheetTitle} onClose={close}>
       {error && <p role="alert" className="mb-3 text-sm text-text-2">{error}</p>}
-      {unit && stage === "read" && <ReadUnit unit={unit} pages={contentPages} progress={unitProgress} objectives={unitObjectives} sourceUrl={sourceUrl} onOpenSource={onOpenSource}
-        onSlide={n => saveUnit(unit.id, () => ({ lastSlide: n }))} onWrite={() => setStage("rebuild")} busy={busy}
-        onDone={() => markDone(unit)} onRecall={() => recallQuiz(unit)} />}
-      {unit && stage === "rebuild" && <RebuildUnit unit={unit} pages={contentPages} objectives={objectives} progress={unitProgress} ai={ai}
-        dueNow={countsAsRecall(unitProgress.recall, now)}
-        onChecked={async (explanation, result) => {
-          const score = reconstructionScore(result) ?? 0, at = Date.now();
-          let recall = null;
-          await saveUnit(unit.id, p => {
-            // A due check is graded and moves the schedule; any other rebuild starts it if needed.
-            recall = countsAsRecall(p.recall, at) ? recordRecall(p.recall, { score, at }, intervals) : startRecall(p.recall, at, intervals);
-            return { reconstruction: { explanation: explanation.slice(0, 4000), result, score, at, recallCheck: countsAsRecall(p.recall, at) },
-              attempts: (p.attempts || 0) + 1, coverage: nextCoverage(p.coverage, "studied"), recall };
-          });
-          if (recall) await indexRecall(unit, recall);
-          setStage("verify");
-        }} />}
-      {unit && stage === "verify" && <VerifyUnit unit={unit} pages={pages} progress={unitProgress} now={now} busy={busy} canQuiz={unitObjectives.length > 0}
-        onRetry={() => setStage("rebuild")} onReread={() => setStage("read")}
-        onCovered={async () => {
-          let recall = null;
-          await saveUnit(unit.id, p => { recall = startRecall(p.recall, Date.now(), intervals); return { coverage: "covered", coveredAt: p.coveredAt || Date.now(), recall }; });
-          if (recall) await indexRecall(unit, recall);
-          setStage("home");
-        }} onQuiz={() => quizUnit()} />}
       {stage === "dashboard" && <div className="flex flex-col gap-3">
         <div className="grid grid-cols-2 gap-3">
           <Tile label="Coverage" value={`${coverageCounts.pct}%`} sub={`${coverageCounts.covered}/${units.length} units covered`} />
@@ -365,8 +322,8 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
         planRows={planRows} evidence={evidence || {}} misconceptions={misconceptions} intervals={intervals} studyMs={totalStudy} />}
       {stage === "units" && <div className="flex flex-col gap-3">
         <div className="flex flex-wrap gap-2">
-          <Row icon="❓" label={`Quiz current section · ${microSize} questions`} disabled={busy || !unitObjectives.length}
-            hint={unitObjectives.length ? unit?.title : "link an objective to this unit under Edit units"} onClick={() => quizUnit()}
+          <Row icon="❓" label={`Quiz current section · ${microSize} questions`} disabled={busy || !unit}
+            hint={unit ? sectionHint(unit) : null} onClick={() => quizUnit()}
             extra={<select aria-label="Micro quiz size" value={microSize} onChange={e => setMicroSize(Number(e.target.value))} className="rounded border border-border bg-panel px-1 text-xs">
               {MICRO_SIZES.map(n => <option key={n} value={n}>{n}</option>)}</select>} />
         </div>
@@ -379,11 +336,15 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
               {related[u.id]?.length > 0 && <span className="w-full text-xs text-text-3">↔ related in {related[u.id].map(r => `${r.label} (${r.terms.join(", ")})`).join(" · ")}</span>}
               <span className="text-xs text-text-2">{mastery.mark} {mastery.label}</span>
               <RecallChip recall={state.progress?.[u.id]?.recall} now={now} intervals={intervals} onRecall={() => recallUnit(u)} />
-              <button type="button" className="rounded border border-border px-2 py-0.5 text-xs" onClick={() => goTo(i, "read")}>{coverage === "unstudied" ? "Study" : "Open"}</button>
+              <button type="button" className="rounded border border-border px-2 py-0.5 text-xs" onClick={() => { void goTo(i); setStage("home"); }}>Select</button>
             </li>;
           })}
         </ol>
-        <button type="button" className="self-start rounded border border-border px-3 py-1.5 text-sm" onClick={() => setStage("edit")}>🗂 Edit units</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={!!working} onClick={() => void segment()} className="rounded border border-border px-3 py-1.5 text-sm disabled:opacity-40">✨ {aiUnits.length ? "Re-suggest units with AI" : "Suggest units with AI"}</button>
+          {aiUnits.length > 0 && <button type="button" className="rounded border border-border px-3 py-1.5 text-sm" onClick={() => setStage("edit")}>🗂 Edit units</button>}
+          {state.source === "fallback" && <span className="text-xs text-text-3">⚠ The AI was unavailable last time; stepping uses slide ranges.</span>}
+        </div>
       </div>}
       {stage === "edit" && <EditUnits units={aiUnits} pages={pages} objectives={objectives} onSave={next => save(s => ({ units: next, source: "manual",
         currentUnitId: next.some(u => u.id === s.currentUnitId) ? s.currentUnitId : next[0]?.id || null }))
@@ -416,7 +377,7 @@ function withoutFiller(objectives, unit, skipped) {
 }
 
 /** Slides [a]–[b] ‹ › Done ✓ — the current section, editable, stepped, finished in one tap. */
-function SectionControl({ unit, total, covered, canPrev, canNext, onPick, onPrev, onNext, onDone }) {
+function SectionControl({ unit, total, covered, canPrev, canNext, onPick, onPrev, onNext, onDone, pdfHref = null, onOpenPdf = null }) {
   const [from, setFrom] = useState(String(unit.start));
   const [to, setTo] = useState(String(unit.end));
   const [error, setError] = useState("");
@@ -436,6 +397,8 @@ function SectionControl({ unit, total, covered, canPrev, canNext, onPick, onPrev
     <span aria-hidden="true">–</span>
     <input aria-label="Last slide" inputMode="numeric" value={to} onChange={e => { setTo(e.target.value); setError(""); }} className={box} />
     {changed && <button type="submit" className="rounded-md border border-accent px-3 py-1 text-sm font-semibold text-accent">Go</button>}
+    {pdfHref ? <a href={pdfHref} target="_blank" rel="noreferrer" className="text-xs text-text-3 underline hover:text-text-1">open in PDF</a>
+      : onOpenPdf ? <button type="button" onClick={onOpenPdf} className="text-xs text-text-3 underline hover:text-text-1">open PDF</button> : null}
     <span className="ml-auto flex items-center gap-1.5">
       <button type="button" aria-label="Previous section" disabled={!canPrev} onClick={onPrev} className={step}>‹</button>
       <button type="button" aria-label="Next section" disabled={!canNext} onClick={onNext} className={step}>›</button>
@@ -525,99 +488,6 @@ function Row({ icon, label, hint, onClick, disabled, extra }) {
       <span aria-hidden="true" className="text-text-3">›</span>
     </button>{extra}
   </div>;
-}
-
-function ReadUnit({ unit, pages, progress, objectives, sourceUrl, onOpenSource, onSlide, onDone, onRecall, onWrite, busy = false }) {
-  // pages are the teaching slides only; numbers stay the lecture's real slide numbers.
-  const slides = pages.filter(p => p.n >= unit.start && p.n <= unit.end);
-  const [i, setI] = useState(() => Math.max(0, slides.findIndex(p => p.n >= (progress.lastSlide || unit.start))));
-  const at = Math.min(i, Math.max(0, slides.length - 1));
-  const page = slides[at];
-  const move = to => { const next = Math.min(slides.length - 1, Math.max(0, to)); setI(next); if (slides[next]) onSlide(slides[next].n); };
-  return <div className="rounded-xl border border-border bg-panel p-4">
-    <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h3 className="text-base font-semibold text-text-1">Read · {unit.title}</h3>
-      <span className="text-xs text-text-3">Read to understand, then say it out loud from memory.</span>
-    </div>
-    {objectives.length > 0 && <ul className="mt-2 list-disc pl-5 text-xs text-text-2">{objectives.map(o => <li key={o.id}>{objectiveLabel(o)}</li>)}</ul>}
-    <div className="mt-3 rounded-lg border border-border bg-bg p-3">
-      <div className="mb-2 flex items-center justify-between text-xs text-text-3"><span>{page ? `Slide ${page.n} · ${at + 1} of ${slides.length} in this ${unit.kind === "range" ? "range" : "unit"}` : "Every slide here was skipped as filler"}</span>
-        {sourceUrl ? <a className="text-accent underline" href={`${sourceUrl}#page=${page?.n}`} target="_blank" rel="noreferrer">Open slide {page?.n} in the PDF</a>
-          : onOpenSource ? <button type="button" className="text-accent underline" onClick={onOpenSource}>Load original PDF</button> : null}</div>
-      <pre className="max-h-[55vh] overflow-auto whitespace-pre-wrap font-sans text-sm text-text-1">{page?.text || "(This slide has no text — open it in the PDF.)"}</pre>
-    </div>
-    <div className="mt-3 flex flex-wrap gap-2">
-      <button type="button" disabled={at <= 0} onClick={() => move(at - 1)} className="rounded border border-border px-3 py-1.5 text-sm disabled:opacity-40">← Previous</button>
-      <button type="button" disabled={at >= slides.length - 1} onClick={() => move(at + 1)} className="rounded border border-border px-3 py-1.5 text-sm disabled:opacity-40">Next →</button>
-      <span className="ml-auto flex flex-wrap gap-2">
-        <button type="button" disabled={busy} onClick={onRecall} className="rounded border border-border px-3 py-1.5 text-sm disabled:opacity-40">🧠 Test recall · {RECALL_QUESTIONS} questions</button>
-        <button type="button" onClick={onDone} className="rounded border border-accent px-3 py-1.5 text-sm font-semibold text-accent">Done ✓</button>
-      </span>
-    </div>
-    <button type="button" onClick={onWrite} className="mt-2 text-xs text-text-3 underline hover:text-text-1">✎ Write it out (optional)</button>
-  </div>;
-}
-
-function RebuildUnit({ unit, pages, objectives, progress, ai, onChecked, dueNow = false }) {
-  const [explanation, setExplanation] = useState("");
-  const [checking, setChecking] = useState(false);
-  const [error, setError] = useState("");
-  const frame = unit.framework && FRAMEWORKS[unit.framework];
-  const check = async () => {
-    setChecking(true); setError("");
-    try {
-      const raw = await ai(VERIFY_SYSTEM, verifyPrompt({ unit, slideText: unitText(unit, pages), explanation, objectives }), {}, 2000, undefined, 0.1, { timeoutMs: 120000 });
-      const result = normalizeVerify(raw, unit);
-      if (!result.correct.length && !result.missing.length && !result.incorrect.length && !result.incomplete.length) throw new Error("The checker returned nothing usable. Try again.");
-      await onChecked(explanation, result);
-    } catch (e) { setError(e?.message || "Could not check your reconstruction."); }
-    finally { setChecking(false); }
-  };
-  return <div className="rounded-xl border border-border bg-panel p-4">
-    <h3 className="text-base font-semibold text-text-1">{dueNow ? "⏰ Recall check" : "Rebuild from memory"} · {unit.title}</h3>
-    {dueNow && <p className="mt-1 text-sm text-text-2">Closed book. This attempt is scored against the slides and moves your recall schedule (pass at 70%).</p>}
-    <p className="mt-1 text-sm text-text-2">Slides are hidden. Explain the unit in your own words: what it is, how the pieces connect, the mechanism, and how it shows up clinically.</p>
-    {frame && <p className="mt-2 text-xs text-text-3">Structure: {frame.join(" → ")}</p>}
-    {progress.reconstruction && <p className="mt-2 text-xs text-text-3">Last attempt: {Math.round((progress.reconstruction.score ?? 0) * 100)}% of checked points right.</p>}
-    <textarea aria-label="Your reconstruction" value={explanation} onChange={e => setExplanation(e.target.value)} rows={12}
-      className="mt-3 w-full rounded-lg border border-border bg-bg p-3 text-sm text-text-1" placeholder="Type or dictate everything you remember…" />
-    {error && <p role="alert" className="mt-2 text-sm text-text-2">✕ {error}</p>}
-    <button type="button" disabled={checking || explanation.trim().length < 40} onClick={check}
-      className="mt-2 rounded border border-accent px-3 py-1.5 text-sm font-semibold text-accent disabled:opacity-40">{checking ? "Checking against the slides…" : "Check against the slides"}</button>
-    {explanation.trim().length < 40 && <span className="ml-2 text-xs text-text-3">write at least a few sentences</span>}
-  </div>;
-}
-
-function VerifyUnit({ unit, pages, progress, now, busy, canQuiz, onRetry, onReread, onCovered, onQuiz }) {
-  const r = progress.reconstruction?.result;
-  const [open, setOpen] = useState(null);
-  if (!r) return null;
-  const slide = n => n && <button type="button" className="ml-1 text-xs text-accent underline" onClick={() => setOpen(open === n ? null : n)}>slide {n}</button>;
-  const shown = open && pages.find(p => p.n === open);
-  const score = progress.reconstruction.score;
-  return <div className="rounded-xl border border-border bg-panel p-4">
-    <h3 className="text-base font-semibold text-text-1">Checked against slides {unit.start}–{unit.end}</h3>
-    <p className="mt-1 text-sm text-text-2">{score == null ? "" : `${Math.round(score * 100)}% of checked points right. `}{r.summary}</p>
-    {progress.reconstruction.recallCheck && <p className="mt-1 text-sm font-semibold text-text-1">{progress.reconstruction.score >= RECALL_PASS ? "✓ Recall check passed" : "✕ Recall check below 70%"}{progress.recall?.done ? ` · ✓ ${retentionStatus(progress.recall).label.toLowerCase()}` : progress.recall?.dueAt ? ` · next check in ${formatCountdown(progress.recall.dueAt - now)}` : ""}</p>}
-    {!progress.reconstruction.recallCheck && progress.recall?.dueAt && <p className="mt-1 text-xs text-text-3">⏱ First recall check in {formatCountdown(progress.recall.dueAt - now)}.</p>}
-    <Group title="✓ Correct" items={r.correct.map((t, i) => <li key={i}>{t}</li>)} />
-    <Group title="○ Missing" items={r.missing.map((m, i) => <li key={i}>{m.point}{slide(m.slide)}</li>)} />
-    <Group title="✕ Incorrect" items={r.incorrect.map((m, i) => <li key={i}><span className="line-through">{m.claim}</span> → {m.fix}{slide(m.slide)}</li>)} />
-    <Group title="◐ Incomplete mechanism" items={r.incomplete.map((m, i) => <li key={i}>{m.point}{m.fix ? ` → ${m.fix}` : ""}{slide(m.slide)}</li>)} />
-    <Group title="⚠ Not supported by the slides" items={r.unsupported.map((t, i) => <li key={i}>{t}</li>)} />
-    {shown && <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-bg p-3 font-sans text-sm text-text-1">[Slide {shown.n}]{"\n"}{shown.text}</pre>}
-    <div className="mt-3 flex flex-wrap gap-2">
-      <button type="button" onClick={onRetry} className="rounded border border-border px-3 py-1.5 text-sm">Try again from memory</button>
-      <button type="button" onClick={onReread} className="rounded border border-border px-3 py-1.5 text-sm">Re-read the slides</button>
-      <button type="button" onClick={onCovered} className="rounded border border-border px-3 py-1.5 text-sm">✓ Mark unit covered</button>
-      <button type="button" disabled={busy || !canQuiz} onClick={onQuiz} className="rounded border border-accent px-3 py-1.5 text-sm font-semibold text-accent disabled:opacity-40">Quiz this unit</button>
-    </div>
-  </div>;
-}
-
-function Group({ title, items }) {
-  if (!items.length) return null;
-  return <div className="mt-3"><div className="text-sm font-semibold text-text-1">{title} · {items.length}</div><ul className="mt-1 list-disc pl-5 text-sm text-text-2">{items}</ul></div>;
 }
 
 function EditUnits({ units, pages, objectives, onSave, onResegment, working }) {

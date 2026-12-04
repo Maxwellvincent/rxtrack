@@ -29,8 +29,11 @@ it("mounts the whole lecture screen on the Companion tab as one simple card whos
   expect(card.querySelector('form[aria-label="Slides you\'re studying"]')).not.toBeNull();
   expect(card.textContent).toContain("Skipped");
   for (const label of ["Test independent recall", "Generate clinical quiz"]) expect([...card.querySelectorAll("button")].find(b => b.textContent.includes(label)).disabled).toBe(false);
+  // Study next section only selects slides (no in-app reader); heavier surfaces still open in a sheet.
   await act(async () => [...card.querySelectorAll("button")].find(b => b.textContent.includes("Study next section")).click());
-  expect(host.querySelector('[role="dialog"]').textContent).toContain("Read · Narcolepsy");
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => [...card.querySelectorAll("button")].find(b => b.textContent.includes("Audit objective coverage")).click());
+  expect(host.querySelector('[role="dialog"]').textContent).toContain("Objective coverage & mastery");
   await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
   expect(host.querySelector('[role="dialog"]')).toBeNull();
   act(() => root.unmount());
