@@ -3,6 +3,8 @@ import { callAIJSON } from "../../../aiClient.js";
 import { useStoreResource } from "../../hooks/useStoreResource.js";
 import * as companionStore from "../../../stores/lectureCompanion.js";
 import * as recallStore from "../../../stores/recallSchedule.js";
+import { recurringMisconceptions, weaknessRetest, masteryExamPlan } from "../../../engine/lectureMastery.js";
+import { LectureMasteryDashboard } from "./LectureMasteryDashboard.jsx";
 import { AnkiSearchButton } from "../anki/AnkiSearchButton.jsx";
 import {
   COVERAGE, COVERAGE_MARK, FRAMEWORKS, SEGMENT_SYSTEM, VERIFY_SYSTEM, currentUnitIndex, fallbackUnits, lecturePages, mergeWithNext,
@@ -22,7 +24,7 @@ const objectiveLabel = o => `${o.code ? `${o.code} ` : ""}${o.objective || o.tex
  * unit). Coverage (studied) and mastery (shown on questions) stay separate.
  */
 export function LectureCompanion({ userId, lecture, title, text, objectives = [], planRows = [], busy = false,
-  onQuiz, onOpenPractice, sourceUrl = null, onOpenSource = null, ai = callAIJSON, openRecallUnitId = null, onRecallOpened = null }) {
+  onQuiz, onOpenPractice, sourceUrl = null, onOpenSource = null, ai = callAIJSON, openRecallUnitId = null, onRecallOpened = null, evidence = null }) {
   const lectureId = lecture?.id;
   const adapter = useMemo(() => ({
     read: id => companionStore.read(id, lectureId),
@@ -37,7 +39,7 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
   const index = units.length ? currentUnitIndex(units, state) : -1;
   const unit = index >= 0 ? units[index] : null;
   const unitProgress = (unit && state.progress?.[unit.id]) || {};
-  const [stage, setStage] = useState("home"); // home | read | rebuild | verify | edit | audit
+  const [stage, setStage] = useState("home"); // home | read | rebuild | verify | edit | dashboard
   const [working, setWorking] = useState("");
   const [error, setError] = useState("");
   const [microSize, setMicroSize] = useState(5);
@@ -142,10 +144,24 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
     const next = units.findIndex((u, i) => i > index && unitCoverage(state.progress, u.id) !== "covered");
     return goTo(next >= 0 ? next : index, "read");
   };
-  const quizUnit = () => {
-    if (!unit) return;
-    void saveUnit(unit.id, p => ({ quizzes: (p.quizzes || 0) + 1, coverage: nextCoverage(p.coverage, "studied") }));
-    onQuiz?.(microSize, scopeObjectivesToUnit(objectives, unit), `Micro quiz on the unit "${unit.title}" (lecture slides ${unit.start}–${unit.end}) only: independent retrieval, conceptual relationships, mechanism accuracy and basic clinical application. Do not test other parts of the lecture.`);
+  const quizUnit = (target = unit) => {
+    if (!target?.id) return;
+    void saveUnit(target.id, p => ({ quizzes: (p.quizzes || 0) + 1, coverage: nextCoverage(p.coverage, "studied") }));
+    onQuiz?.(microSize, scopeObjectivesToUnit(objectives, target), `Micro quiz on the unit "${target.title}" (lecture slides ${target.start}–${target.end}) only: independent retrieval, conceptual relationships, mechanism accuracy and basic clinical application. Do not test other parts of the lecture.`);
+  };
+  const misconceptions = useMemo(() => recurringMisconceptions(evidence || {}, objectives), [evidence, objectives]);
+  const openMisconceptions = misconceptions.filter(m => !m.resolved);
+  const retest = weaknessRetest(objectives, planRows, misconceptions, units);
+  const exam = masteryExamPlan(objectives.filter(o => units.some(u => u.objectiveIds.includes(o.id))), planRows, misconceptions);
+  const runRetest = () => retest ? onQuiz?.(retest.count, retest.objectives, retest.note) : onOpenPractice?.("weak");
+  const runExam = () => exam && onQuiz?.(exam.count, exam.objectives, exam.note);
+  const onUnitAction = row => {
+    const i = units.findIndex(u => u.id === row.unit.id);
+    if (row.next.key === "study") return goTo(i, "read");
+    if (row.next.key === "recall") return recallUnit(row.unit);
+    if (row.next.key === "quiz") return quizUnit(row.unit);
+    if (row.next.key === "retest") return runRetest();
+    return goTo(i, "rebuild");
   };
   const studiedUnits = units.filter(u => unitCoverage(state.progress, u.id) !== "unstudied");
   const checkpointObjectives = objectives.filter(o => studiedUnits.some(u => u.objectiveIds.includes(o.id)));
@@ -183,13 +199,16 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
         <Action icon="📖" label={unitCoverage(state.progress, unit.id) === "covered" ? "Study next section" : `Study "${unit.title}"`} onClick={studyNext} />
         <Action icon={recallDue(unitProgress.recall, now) ? "⏰" : "🧠"} label={recallDue(unitProgress.recall, now) ? "Recall check due · test independent recall" : "Test independent recall"} hint="slides hidden, then checked" onClick={() => goTo(index, "rebuild")} />
         <Action icon="❓" label={`Quiz current section · ${microSize} questions`} disabled={busy || !unitObjectives.length}
-          hint={unitObjectives.length ? null : "link an objective to this unit under Edit units"} onClick={quizUnit}
+          hint={unitObjectives.length ? null : "link an objective to this unit under Edit units"} onClick={() => quizUnit()}
           extra={<select aria-label="Micro quiz size" value={microSize} onChange={e => setMicroSize(Number(e.target.value))} onClick={e => e.stopPropagation()} className="rounded border border-border bg-panel px-1 text-xs">
             {MICRO_SIZES.map(n => <option key={n} value={n}>{n}</option>)}</select>} />
         <Action icon="🩺" label="Clinical checkpoint" disabled={busy || !checkpointObjectives.length}
           hint={checkpointObjectives.length ? `${studiedUnits.length} studied unit${studiedUnits.length === 1 ? "" : "s"}` : "study a unit first"} onClick={clinicalCheckpoint} />
-        <Action icon="🔍" label="Audit objective coverage" onClick={() => setStage("audit")} />
-        <Action icon="🎯" label="Retest weaknesses" onClick={() => onOpenPractice?.("weak")} />
+        <Action icon="📊" label="Mastery dashboard" hint="each unit's coverage, mastery, retention and next step; objective matrix" onClick={() => setStage("dashboard")} />
+        <Action icon="🎯" label={retest ? `Retest weaknesses · ${retest.count} fresh questions` : "Retest weaknesses"} disabled={busy}
+          hint={retest ? `${retest.objectives.length} objective${retest.objectives.length === 1 ? "" : "s"} with open gaps${openMisconceptions.length ? ` · ⚠ ${openMisconceptions.length} recurring wrong association${openMisconceptions.length === 1 ? "" : "s"} first` : ""}` : "no open gaps on questions yet · opens Weak spots"} onClick={runRetest} />
+        <Action icon="🏁" label={exam ? `Lecture mastery exam · ${exam.count} questions` : "Lecture mastery exam"} disabled={busy || !exam}
+          hint={exam ? "every objective, earlier misses first" : "link objectives to units first"} onClick={runExam} />
         <Action icon="🗂" label="Edit units" hint="merge, split, rename, set slide ranges, link objectives" onClick={() => setStage("edit")} />
         <div className="rounded-lg border border-border px-3 py-2 text-sm"><span className="mr-2">🃏</span>Anki cards for this unit: <AnkiSearchButton userId={userId} objectives={unitObjectives} label="this unit's objectives" /></div>
       </div>}
@@ -219,11 +238,12 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
         await saveUnit(unit.id, p => { recall = startRecall(p.recall, Date.now(), intervals); return { coverage: "covered", recall }; });
         if (recall) await indexRecall(unit, recall);
         setStage("home");
-      }} onQuiz={quizUnit} />}
+      }} onQuiz={() => quizUnit()} />}
     {stage === "edit" && <EditUnits units={units} pages={pages} objectives={objectives} onSave={next => save(s => ({ units: next, source: "manual",
       currentUnitId: next.some(u => u.id === s.currentUnitId) ? s.currentUnitId : next[0]?.id || null }))
       .then(() => recallStore.pruneLecture(userId, lectureId, next.map(u => u.id)).catch(() => {}))} onResegment={segment} working={!!working} />}
-    {stage === "audit" && <AuditCoverage units={units} objectives={objectives} planRows={planRows} progress={state.progress} />}
+    {stage === "dashboard" && <LectureMasteryDashboard units={units} objectives={objectives} planRows={planRows} progress={state.progress} evidence={evidence}
+      now={now} intervals={intervals} misconceptions={misconceptions} busy={busy} onUnitAction={onUnitAction} onRetest={runRetest} onExam={runExam} exam={exam} />}
 
     {units.length > 0 && <div className="rounded-xl border border-border bg-panel p-4">
       <h3 className="text-sm font-semibold text-text-1">Units · {units.length}</h3>
@@ -416,19 +436,3 @@ function EditUnits({ units, pages, objectives, onSave, onResegment, working }) {
   </div>;
 }
 
-function AuditCoverage({ units, objectives, planRows, progress }) {
-  const rows = objectives.map(o => {
-    const owners = units.filter(u => u.objectiveIds.includes(o.id));
-    const studied = owners.some(u => unitCoverage(progress, u.id) === "covered");
-    const plan = planRows.find(r => r.id === o.id);
-    return { o, owners, studied, plan };
-  });
-  return <div className="rounded-xl border border-border bg-panel p-4">
-    <h3 className="text-base font-semibold text-text-1">Objective coverage</h3>
-    <p className="mt-1 text-xs text-text-3">Studied = its unit is marked covered. Shown = answered well enough on questions. They are tracked separately.</p>
-    <ul className="mt-2 divide-y divide-border text-sm">{rows.map(({ o, owners, studied, plan }) => <li key={o.id} className="py-2">
-      <div className="text-text-1">{objectiveLabel(o)}</div>
-      <div className="text-xs text-text-2">{owners.length ? `Unit: ${owners.map(u => u.title).join(", ")}` : "⚠ Not in any unit — link it under Edit units"} · {studied ? "✓ studied" : "○ not studied"} · {plan?.ready ? "✓ shown on questions" : plan?.attempts ? `◐ ${plan.correct}/${plan.attempts} right` : "○ not assessed"}</div>
-    </li>)}</ul>
-  </div>;
-}

@@ -103,3 +103,27 @@ it("schedules spaced recall after a rebuild, alerts when due, and a passed check
   act(() => root.unmount());
   vi.useRealTimers();
 });
+
+it("retests weaknesses with fresh questions (misconceptions first), opens the mastery dashboard, and launches the lecture mastery exam", async () => {
+  memory.clear();
+  companionStore.change(null, "L64", () => ({ units: [{ id: "a", title: "Narcolepsy", start: 1, end: 4, objectiveIds: ["o1"] }, { id: "b", title: "Obstructive sleep apnea", start: 5, end: 6, objectiveIds: ["o2"] }], currentUnitId: "a", source: "ai" }));
+  await flush();
+  const evidence = { learningJournal: [
+    { questionKey: "q1", objectiveIds: ["o2"], correct: false, at: 1, learningContext: { selected: "Central sleep apnea", keyed: "Upper airway collapse" } },
+    { questionKey: "q2", objectiveIds: ["o2"], correct: false, at: 2, learningContext: { selected: "Central sleep apnea", keyed: "Upper airway collapse" } }] };
+  const planRows = [{ id: "o1", attempts: 3, correct: 1, ready: false, state: "struggling" }, { id: "o2", attempts: 2, correct: 0, ready: false, state: "struggling" }];
+  const onQuiz = vi.fn();
+  const host = document.createElement("div"), root = createRoot(host);
+  await act(async () => root.render(<LectureCompanion userId={null} lecture={{ id: "L64" }} title="NB 62" text={text} objectives={objectives} planRows={planRows} evidence={evidence} onQuiz={onQuiz} ai={vi.fn()} />));
+  await flush();
+  expect(host.textContent).toContain("⚠ 1 recurring wrong association first");
+  await click(host, "Retest weaknesses · 4 fresh questions");
+  expect(onQuiz).toHaveBeenLastCalledWith(4, [{ ...objectives[1], _pageRanges: [[5, 6]] }, { ...objectives[0], _pageRanges: [[1, 4]] }], expect.stringContaining('Picked "Central sleep apnea" on 2 questions'));
+  await click(host, "Lecture mastery exam · 15 questions");
+  expect(onQuiz).toHaveBeenLastCalledWith(15, [objectives[1], objectives[0]], expect.stringContaining("Lecture Mastery Exam (15 questions)"));
+  await click(host, "Mastery dashboard");
+  expect(host.textContent).toContain("⚠ Recurring wrong associations · 1");
+  expect(host.querySelector('[aria-label="Objective mastery matrix"]').textContent).toContain("Explain OSA");
+  expect(host.textContent).toContain("Study this unit");
+  act(() => root.unmount());
+});

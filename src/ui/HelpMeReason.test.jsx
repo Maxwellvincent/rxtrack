@@ -24,3 +24,28 @@ it('does not wait indefinitely for an unsaved assistance marker',async()=>{
   expect(host.querySelector('[role="alert"]').textContent).toContain('timed out');expect(host.querySelector('textarea')).toBeNull();
  }finally{vi.useRealTimers();}
 });
+it('Too hard opens the six-step walkthrough: hints stay on the current step, steps advance locally, the last step asks for a committed answer',async()=>{
+ const onAssist=vi.fn(async()=>{}),onState=vi.fn(async()=>{}),request=vi.fn(async()=>({feedback:'Good start.',hint:'Think about which pathway crosses where.',question:'Which finding localizes the lesion?'}));
+ act(()=>root.render(<HelpMeReason question={{stem:'Which site?'}} onAssist={onAssist} onState={onState} request={request}/>));
+ await click('Too hard? Walk me through it');
+ expect(onAssist).toHaveBeenCalledTimes(1);
+ expect(host.textContent).toContain('Guided walkthrough');
+ expect(host.querySelector('[aria-current="step"]').textContent).toContain('1. What is the question asking?');
+ await click('Hint for this step');
+ expect(request).toHaveBeenLastCalledWith(expect.objectContaining({action:'next-step',step:0}));
+ expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({step:0}));
+ await click('Next step (2/6) →');
+ expect(request).toHaveBeenCalledTimes(1);
+ expect(host.querySelector('[aria-current="step"]').textContent).toContain('2. Which findings are clinically significant?');
+ expect(host.textContent).toContain('✓ 1. What is the question asking?');
+ for(const n of [3,4,5,6])await click(`Next step (${n}/6) →`);
+ expect(host.querySelector('[aria-current="step"]').textContent).toContain('6. What is the most likely answer?');
+ expect(host.textContent).toContain('Last step: pick the answer');
+ expect([...host.querySelectorAll('button')].some(b=>b.textContent==='Hint for this step')).toBe(false);
+ expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({step:5}));
+});
+it('resumes a walkthrough at its saved step',async()=>{
+ act(()=>root.render(<HelpMeReason initialState={{step:3,turns:[]}} question={{}} onAssist={async()=>{}}/>));
+ await click('Too hard? Walk me through it');
+ expect(host.querySelector('[aria-current="step"]').textContent).toContain('4. What mechanism could explain the presentation?');
+});

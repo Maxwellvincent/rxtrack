@@ -32,3 +32,15 @@ it('uses the exact lecture and block context rather than a neighboring source',a
 it('withholds multi-question coaching instead of presenting a whole worksheet',()=>{
  expect(safeCoachTurn({feedback:'Start here.',question:'Where does it enter? Where does it cross?'},question)).toBeNull();
 });
+it('walkthrough prompts carry the current step and its hint-strength rule',async()=>{
+ const {WALKTHROUGH_STEPS,walkthroughStep}=await import('./reasoningCoach.js');
+ expect(WALKTHROUGH_STEPS).toHaveLength(6);
+ expect(walkthroughStep(9)).toBe(5);expect(walkthroughStep(-1)).toBe(0);
+ const prompt=coachPrompt(question,[],'next-step',3);
+ expect(prompt).toContain('GUIDED WALKTHROUGH step 4 of 6: "What mechanism could explain the presentation?"');
+ expect(prompt).not.toContain('SECRET');
+ expect(coachPrompt(question,[],'respond')).not.toContain('GUIDED WALKTHROUGH');
+ const call=vi.fn(async()=>({feedback:'Fine.',hint:'Track the pathway.',question:'Where does it cross?'}));
+ await reasoningCoachTurn({question,turns:[],action:'next-step',step:2,userId:null},{readLectures:()=>[],callAIJSON:call});
+ expect(call.mock.calls[0][1]).toContain('step 3 of 6');
+});

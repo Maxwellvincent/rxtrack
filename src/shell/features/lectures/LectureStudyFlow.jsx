@@ -1427,7 +1427,7 @@ export function LectureStudyFlow({
       {error && <div className="mb-3 rounded-lg border border-bad bg-bg-elevated p-3 text-xs text-bad">{error}</div>}
       <LecturePanel name="companion" workspace={workspace} visited={visitedWorkspaces} aria-label="Lecture companion">
         <LectureCompanion userId={userId} lecture={lecture} title={renamedTitle || title} text={text} objectives={lectureObjectives}
-          planRows={objectivePractice.rows} busy={!!busy || checkpointPreparing}
+          planRows={objectivePractice.rows} evidence={learnerEvidence.data} busy={!!busy || checkpointPreparing}
           onQuiz={(count, objectives, note) => { setWorkspace('practice'); setPracticeMode('quiz'); runQuiz(count, resolveDefaultDifficulty(qStats.accuracy), [], false, objectives, note); }}
           onOpenPractice={mode => { setWorkspace('practice'); setPracticeMode(mode); }}
           sourceUrl={lecture?.sourceFiles?.length === 1 ? sourceUrls[lecture.sourceFiles[0].filename] || null : null}

@@ -6,5 +6,5 @@ export function assistanceFields(value={}) {
 }
 /** Keep resumable coaching compact; raw questions and assistance markers are untouched. */
 export function compactCoachState(coach={}) {
- return {turns:(Array.isArray(coach.turns)?coach.turns:[]).slice(-6).map(turn=>({role:turn.role==='learner'?'learner':'coach',text:String(turn.text||'').slice(0,turn.role==='learner'?700:1200),...(turn.readyToTry===true?{readyToTry:true}:{})}))};
+ return {...(coach.step!=null?{step:Math.max(0,Math.min(5,Math.floor(Number(coach.step)||0)))}:{}),turns:(Array.isArray(coach.turns)?coach.turns:[]).slice(-6).map(turn=>({role:turn.role==='learner'?'learner':'coach',text:String(turn.text||'').slice(0,turn.role==='learner'?700:1200),...(turn.readyToTry===true?{readyToTry:true}:{})}))};
 }
