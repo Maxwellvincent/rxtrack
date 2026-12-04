@@ -174,7 +174,6 @@ export function LectureStudyFlow({
   const [workspace,setWorkspace,visitedWorkspaces]=useLectureWorkspace(companionRecallUnitId?'companion':autoOpenQuiz||autoSizeQuiz||examRepairContext?'practice':readLastWorkspace());
   // Already open on this lecture when a recall comes due: jump to the Companion.
   const termName=useMemo(()=>(termsStore.read(userId)||[]).find(t=>(t?.blocks||[]).some(b=>b?.id===blockId))?.name||'',[userId,blockId]);
-  const blockObjectivesForLinks=useMemo(()=>selectBlockObjectives(objectiveResource.data, blockId),[objectiveResource.data,blockId]);
   const blockLecturesForLinks=useMemo(()=>(lecturesStore.read(userId)||[]).filter(l=>(l?.blockId||blockId)===blockId),[userId,blockId]);
   const forcedRecall=useRef(null);
   useEffect(()=>{if(!companionRecallUnitId||forcedRecall.current===companionRecallUnitId)return;const id=companionRecallUnitId;const t=setTimeout(()=>{forcedRecall.current=id;setWorkspace('companion');},0);return()=>clearTimeout(t);},[companionRecallUnitId,setWorkspace]);
@@ -206,6 +205,7 @@ export function LectureStudyFlow({
   const [objectiveNotice, setObjectiveNotice] = useState("");
   const [renamedTitle, setRenamedTitle] = useState("");
   const objectiveResource = useObjectives(null, userId);
+  const blockObjectivesForLinks=useMemo(()=>selectBlockObjectives(objectiveResource.data, blockId),[objectiveResource.data,blockId]);
   const linkedObjectives = useMemo(() => selectBlockObjectives(objectiveResource.data, blockId)
     .filter((o) => o?.linkedLecId === lecture?.id), [objectiveResource.data, blockId, lecture?.id]);
   const mismatchedLectureObjectives = useMemo(() => linkedObjectives
