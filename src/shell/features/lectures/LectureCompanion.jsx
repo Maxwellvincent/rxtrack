@@ -7,6 +7,8 @@ import { recurringMisconceptions, weaknessRetest, masteryExamPlan } from "../../
 import { LectureMasteryDashboard } from "./LectureMasteryDashboard.jsx";
 import { CompanionAnkiCards } from "./CompanionAnkiCards.jsx";
 import { CompanionExport } from "./CompanionExport.jsx";
+import { relatedLecturesForUnits, relatedWeakSpots, relatedFocusNote } from "../../../engine/companionLinks.js";
+import { formatLectureLabel } from "../../../lectureTitle.js";
 import { AnkiSearchButton } from "../anki/AnkiSearchButton.jsx";
 import {
   COVERAGE, COVERAGE_MARK, FRAMEWORKS, SEGMENT_SYSTEM, VERIFY_SYSTEM, currentUnitIndex, fallbackUnits, lecturePages, mergeWithNext,
@@ -26,7 +28,7 @@ const objectiveLabel = o => `${o.code ? `${o.code} ` : ""}${o.objective || o.tex
  * unit). Coverage (studied) and mastery (shown on questions) stay separate.
  */
 export function LectureCompanion({ userId, lecture, title, text, objectives = [], planRows = [], busy = false,
-  onQuiz, onOpenPractice, sourceUrl = null, onOpenSource = null, ai = callAIJSON, openRecallUnitId = null, onRecallOpened = null, evidence = null, termName = "", blockName = "" }) {
+  onQuiz, onOpenPractice, sourceUrl = null, onOpenSource = null, ai = callAIJSON, openRecallUnitId = null, onRecallOpened = null, evidence = null, termName = "", blockName = "", blockObjectives = [], blockLectures = [] }) {
   const lectureId = lecture?.id;
   const adapter = useMemo(() => ({
     read: id => companionStore.read(id, lectureId),
@@ -153,10 +155,14 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
   };
   const misconceptions = useMemo(() => recurringMisconceptions(evidence || {}, objectives), [evidence, objectives]);
   const openMisconceptions = misconceptions.filter(m => !m.resolved);
+  const related = useMemo(() => relatedLecturesForUnits({ units, objectives, blockObjectives, lectureId, lectures: blockLectures, labelOf: formatLectureLabel }), [units, objectives, blockObjectives, lectureId, blockLectures]);
+  const relatedWeak = useMemo(() => relatedWeakSpots(related, evidence || {}), [related, evidence]);
+  const [withRelated, setWithRelated] = useState(false);
+  const relatedNote = withRelated ? relatedFocusNote(relatedWeak) : "";
   const retest = weaknessRetest(objectives, planRows, misconceptions, units);
   const exam = masteryExamPlan(objectives.filter(o => units.some(u => u.objectiveIds.includes(o.id))), planRows, misconceptions);
-  const runRetest = () => retest ? onQuiz?.(retest.count, retest.objectives, retest.note) : onOpenPractice?.("weak");
-  const runExam = () => exam && onQuiz?.(exam.count, exam.objectives, exam.note);
+  const runRetest = () => retest ? onQuiz?.(retest.count, retest.objectives, [retest.note, relatedNote].filter(Boolean).join("\n")) : onOpenPractice?.("weak");
+  const runExam = () => exam && onQuiz?.(exam.count, exam.objectives, [exam.note, relatedNote].filter(Boolean).join("\n"));
   const onUnitAction = row => {
     const i = units.findIndex(u => u.id === row.unit.id);
     if (row.next.key === "study") return goTo(i, "read");
@@ -209,6 +215,10 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
         <Action icon="📊" label="Mastery dashboard" hint="each unit's coverage, mastery, retention and next step; objective matrix" onClick={() => setStage("dashboard")} />
         <Action icon="🎯" label={retest ? `Retest weaknesses · ${retest.count} fresh questions` : "Retest weaknesses"} disabled={busy}
           hint={retest ? `${retest.objectives.length} objective${retest.objectives.length === 1 ? "" : "s"} with open gaps${openMisconceptions.length ? ` · ⚠ ${openMisconceptions.length} recurring wrong association${openMisconceptions.length === 1 ? "" : "s"} first` : ""}` : "no open gaps on questions yet · opens Weak spots"} onClick={runRetest} />
+        {relatedWeak.length > 0 && <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm">
+          <input type="checkbox" checked={withRelated} onChange={e => setWithRelated(e.target.checked)} />
+          <span>Pull in {relatedWeak.length} related weak spot{relatedWeak.length === 1 ? "" : "s"} from {[...new Set(relatedWeak.map(s => s.label))].join(", ")} <span className="text-xs text-text-3">(retest and mastery exam)</span></span>
+        </label>}
         <Action icon="🏁" label={exam ? `Lecture mastery exam · ${exam.count} questions` : "Lecture mastery exam"} disabled={busy || !exam}
           hint={exam ? "every objective, earlier misses first" : "link objectives to units first"} onClick={runExam} />
         <Action icon="🗂" label="Edit units" hint="merge, split, rename, set slide ranges, link objectives" onClick={() => setStage("edit")} />
@@ -262,6 +272,7 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
           return <li key={u.id} className={`flex flex-wrap items-center gap-2 px-3 py-2 text-sm ${i === index ? "bg-bg" : ""}`}>
             <span className="min-w-0 flex-1"><span className="font-medium text-text-1">{i === index ? "▸ " : ""}{u.title}</span> <span className="text-xs text-text-3">slides {u.start}–{u.end}</span></span>
             <span className="text-xs text-text-2">{COVERAGE_MARK[coverage]} {COVERAGE[coverage]}</span>
+            {related[u.id]?.length > 0 && <span className="w-full text-xs text-text-3">↔ related in {related[u.id].map(r => `${r.label} (${r.terms.join(", ")})`).join(" · ")}</span>}
             <span className="text-xs text-text-2">{mastery.mark} {mastery.label}</span>
             <RecallChip recall={state.progress?.[u.id]?.recall} now={now} intervals={intervals} onRecall={() => recallUnit(u)} />
             <button type="button" className="rounded border border-border px-2 py-0.5 text-xs" onClick={() => goTo(i, "read")}>{coverage === "unstudied" ? "Study" : "Open"}</button>

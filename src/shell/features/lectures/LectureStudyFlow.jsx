@@ -174,6 +174,8 @@ export function LectureStudyFlow({
   const [workspace,setWorkspace,visitedWorkspaces]=useLectureWorkspace(companionRecallUnitId?'companion':autoOpenQuiz||autoSizeQuiz||examRepairContext?'practice':readLastWorkspace());
   // Already open on this lecture when a recall comes due: jump to the Companion.
   const termName=useMemo(()=>(termsStore.read(userId)||[]).find(t=>(t?.blocks||[]).some(b=>b?.id===blockId))?.name||'',[userId,blockId]);
+  const blockObjectivesForLinks=useMemo(()=>selectBlockObjectives(objectiveResource.data, blockId),[objectiveResource.data,blockId]);
+  const blockLecturesForLinks=useMemo(()=>(lecturesStore.read(userId)||[]).filter(l=>(l?.blockId||blockId)===blockId),[userId,blockId]);
   const forcedRecall=useRef(null);
   useEffect(()=>{if(!companionRecallUnitId||forcedRecall.current===companionRecallUnitId)return;const id=companionRecallUnitId;const t=setTimeout(()=>{forcedRecall.current=id;setWorkspace('companion');},0);return()=>clearTimeout(t);},[companionRecallUnitId,setWorkspace]);
   useEffect(()=>{ if(['companion','practice'].includes(workspace)) writeLastWorkspace(workspace); },[workspace]);
@@ -1429,7 +1431,7 @@ export function LectureStudyFlow({
       {error && <div className="mb-3 rounded-lg border border-bad bg-bg-elevated p-3 text-xs text-bad">{error}</div>}
       <LecturePanel name="companion" workspace={workspace} visited={visitedWorkspaces} aria-label="Lecture companion">
         <LectureCompanion userId={userId} lecture={lecture} title={renamedTitle || title} text={text} objectives={lectureObjectives}
-          planRows={objectivePractice.rows} evidence={learnerEvidence.data} blockName={blockName} termName={termName} busy={!!busy || checkpointPreparing}
+          planRows={objectivePractice.rows} evidence={learnerEvidence.data} blockName={blockName} termName={termName} blockObjectives={blockObjectivesForLinks} blockLectures={blockLecturesForLinks} busy={!!busy || checkpointPreparing}
           onQuiz={(count, objectives, note) => { setWorkspace('practice'); setPracticeMode('quiz'); runQuiz(count, resolveDefaultDifficulty(qStats.accuracy), [], false, objectives, note); }}
           onOpenPractice={mode => { setWorkspace('practice'); setPracticeMode(mode); }}
           sourceUrl={lecture?.sourceFiles?.length === 1 ? sourceUrls[lecture.sourceFiles[0].filename] || null : null}

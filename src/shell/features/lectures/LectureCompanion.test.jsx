@@ -141,3 +141,23 @@ it("ends a unit on ✓ recalled at 5 and 15 min after passing both checks", asyn
   expect(host.textContent).not.toContain("Next recall in");
   act(() => root.unmount());
 });
+
+it("shows related lectures on units and can pull related weak spots into a retest", async () => {
+  memory.clear();
+  companionStore.change(null, "L66", () => ({ units: [{ id: "a", title: "Narcolepsy", start: 1, end: 4, objectiveIds: ["o1"] }], currentUnitId: "a", source: "ai" }));
+  await flush();
+  const objs = [{ id: "o1", linkedLecId: "L66", objective: "Explain narcolepsy with hypocretin neuron loss and cataplexy" }];
+  const blockObjectives = [...objs, { id: "x1", linkedLecId: "L61", objective: "Hypocretin neurons stabilize wakefulness and block cataplexy" },
+    { id: "y1", linkedLecId: "L70", objective: "Anorexia" }, { id: "z1", linkedLecId: "L71", objective: "Bulimia" }, { id: "w1", linkedLecId: "L72", objective: "Schizophrenia" }];
+  const onQuiz = vi.fn();
+  const host = document.createElement("div"), root = createRoot(host);
+  await act(async () => root.render(<LectureCompanion userId={null} lecture={{ id: "L66" }} title="NB 62" text={text} objectives={objs} planRows={[{ id: "o1", attempts: 3, correct: 1, ready: false, state: "struggling" }]}
+    evidence={{ objectives: { x1: { attempts: 2, correct: 0 } } }} blockObjectives={blockObjectives} blockLectures={[{ id: "L61", lectureNumber: 61, lectureTitle: "Sleep" }]} onQuiz={onQuiz} ai={vi.fn()} />));
+  await flush();
+  expect(host.textContent).toContain("↔ related in Lecture 61 · Sleep (hypocretin, neuron, cataplexy)");
+  const box = [...host.querySelectorAll('input[type="checkbox"]')].find(b => b.parentElement.textContent.includes("related weak spot"));
+  await act(async () => box.click());
+  await click(host, "Retest weaknesses ·");
+  expect(onQuiz.mock.calls.at(-1)[2]).toContain("- Lecture 61 · Sleep: Hypocretin neurons stabilize wakefulness");
+  act(() => root.unmount());
+});
