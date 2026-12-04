@@ -478,7 +478,14 @@ function withSchoolContext(questions, cfg) {
 async function protectGenerationContext(cfg) {
   let examples=allowedGenerationExamples(cfg.examples || []);
   if(examples.some(question=>question._trackSourceUse)) {
-    examples=await sourceUseStore.context(cfg.userId,examples);
+    try { examples=await sourceUseStore.context(cfg.userId,examples); }
+    catch {
+      // Exposure could not be recorded (e.g. a dropped connection): retry once, then
+      // generate without the tracked school examples rather than stopping the quiz.
+      // Untracked examples never reach the model, so the boundary still holds.
+      try { examples=await sourceUseStore.context(cfg.userId,examples); }
+      catch { examples=examples.filter(question=>!question._trackSourceUse); }
+    }
     const {buildStyleProfile}=await import('./styleProfile.js');
     return {...cfg,examples,styleProfile:buildStyleProfile(examples),
       clinicalCorrelateLibrary:buildClinicalCorrelateLibrary({atoms:cfg.atoms || [],examples,
