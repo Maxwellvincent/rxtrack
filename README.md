@@ -198,6 +198,15 @@ Core: `src/engine/mcq.js` (prompt assembly, review, repair). Routing:
    `examsoft`, `imcq`, `homework`, `clicker`, `school`) set wording and
    difficulty. Keyed, trusted ones are also factual evidence. Reserved banks
    (`sourceUse`) are kept out of generation for honest timed assessments.
+   **In-lecture questions** (practice, post-lecture, formative and flipped-class
+   items the lecturer put on the slides) are found in the lecture's own slide
+   text with no AI call (`engine/lectureSlideQuestions.js`), paired with the
+   answer/debrief slides that follow, keyed by a printed key or one AI read of
+   those answer slides, and saved as the bank `<lecture title> · in-lecture
+   questions` (`sourceKind: "lecture"`). They count as the `homework` tier for
+   style (same-lecture examples rank first), weigh ×1 in High-Yield, and are
+   practised from the lecture page's **Lecture Qs** tab (`LectureSlideQuestions.jsx`).
+   Keys read from lecture text with no answer slide are flagged for checking.
 3. **Step 1 editorial standard** (`step1WritingStandard.js`) improves clarity
    and distractors but never overrides school difficulty.
 

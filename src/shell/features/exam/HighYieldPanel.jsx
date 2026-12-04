@@ -26,7 +26,7 @@ export function HighYieldPanel({ blockId, blockName = "", lectures = [], objecti
 
   return <section className="mb-4 rounded-xl border border-border bg-bg-elevated p-4">
     <h2 className="text-lg font-semibold">High yield for {blockName || "this block"}</h2>
-    <p className="mt-1 text-sm text-text-2">Ranked from your uploaded school questions (ESoft ×3, IMCQ ×2, homework ×1; clickers excluded), score-report weak areas and objectives you have not mastered.</p>
+    <p className="mt-1 text-sm text-text-2">Ranked from your uploaded school questions (ESoft ×3, IMCQ ×2, homework ×1, questions on lecture slides ×1; clickers excluded), score-report weak areas and objectives you have not mastered.</p>
     {!coverage.schoolQuestions && <p className="mt-2 text-sm">◇ No school questions are uploaded for this block yet, so emphasis can’t be measured. Upload homework, IMCQs and ESoft quizzes under Banks.</p>}
     {ladder && <p className="mt-2 text-sm"><strong>Ladder readiness: {Math.round(ladder.readyShare * 100)}%</strong> of school-weighted objectives at Integration or above · ✓ {ladder.counts[5]} mastered · ● {ladder.counts[4]} integration · ◕ {ladder.counts[3]} discrimination · ◑ {ladder.counts[2]} application · ◔ {ladder.counts[1]} recall · ○ {ladder.counts[0]} unseen</p>}
     {coverage.schoolQuestions > 0 && <p className={`mt-2 text-sm ${linkedShare < 60 ? "font-semibold" : ""}`}>

@@ -25,6 +25,8 @@ import {relationshipPages,relationshipCoverage} from '../../../engine/sourceRela
 import {useLectureWorkspace} from "./useLectureWorkspace.js";
 import {LectureWorkspaceNav,LecturePanel} from './LectureWorkspaceNav.jsx';
 import {LectureCompanion} from './LectureCompanion.jsx';
+import { LectureSlideQuestions } from './LectureSlideQuestions.jsx';
+import { findLectureSlideQuestions, lectureQuestionBankName } from '../../../engine/lectureSlideQuestions.js';
 import {recordRecallQuiz} from './companionRecall.js';
 import * as sourceUseStore from "../../../stores/sourceUse.js";
 import { hasReusableQuestionReview, isReusableForObjective } from "../../../engine/questionReuse.js";
@@ -718,6 +720,8 @@ export function LectureStudyFlow({
 
   const practiceExamDate=useMemo(()=>{ const raw = examDates?.[blockId]?.examDate ?? examDates?.[blockId]; const ms = raw ? Date.parse(raw) : NaN; return Number.isFinite(ms) ? ms : null; },[examDates,blockId]);
   const dismissedMisses=useStoreResource(dismissedMissesStore,userId);
+  const slideQuestions=useMemo(()=>findLectureSlideQuestions(connectionScope.pages,{lectureId:lecture?.id,blockId,title}),[connectionScope.pages,lecture?.id,blockId,title]);
+  const savedSlideQuestions=questionBanksRes.data?.[lectureQuestionBankName(title)]||null;
   const missedCount=useMemo(()=>missedQuestionGroups(learnerEvidence.data||{},{blockId,lectureId:lecture?.id,dismissed:dismissedMisses.data}).reduce((n,group)=>n+group.questions.length,0),[learnerEvidence.data,blockId,lecture?.id,dismissedMisses.data]);
 
   const [, setPreparationDetails] = useState(null);
@@ -1598,6 +1602,7 @@ export function LectureStudyFlow({
           { id: "quiz", label: "Quiz" },
           { id: "weak", label: "Weak spots", badge: lectureWeakConcepts.length || null },
           { id: "missed", label: "Missed", badge: missedCount || null },
+          { id: "lecture", label: "Lecture Qs", badge: (savedSlideQuestions?.length || slideQuestions.length) || null },
           { id: "checkpoint", label: "Checkpoint" },
         ]} />
         {practiceMode === "quiz" && (stage === "quiz" && atoms.length > 0 ? <div className="flex flex-col gap-3">
@@ -1707,6 +1712,7 @@ export function LectureStudyFlow({
             })}
           </ul>
         </div> : <p className="text-sm text-text-3">✓ No active weak concepts in this lecture.</p>)}
+        {practiceMode === "lecture" && <LectureSlideQuestions userId={userId} blockId={blockId} title={title} detected={slideQuestions} saved={savedSlideQuestions} objectives={lectureObjectives} lectureText={text} busy={!!busy || checkpointPreparing || !!questions} onPractice={items=>{setAdHocQuiz(true);startQuizSession(items);}} />}
         {practiceMode === "missed" && <MissedQuestions bare userId={userId} evidence={learnerEvidence.data || {}} blockId={blockId} lectureId={lecture?.id} lectures={[lecture]} busy={!!busy||checkpointPreparing || !!questions} onReplay={items=>{setAdHocQuiz(true);startQuizSession(items);}} onStudy={()=>setWorkspace('learn')} />}
         {practiceMode === "checkpoint" && <LectureCheckpoint bare userId={userId} lecture={lecture} blockId={blockId} busy={!!busy||checkpointPreparing||!!questions||schoolExamplesLoading||learnerEvidence.loading} onOpenSession={setCheckpointSession} onWorkingChange={setCheckpointPreparing} config={{objectives:objectivesWithConnectionGaps(orderedObjectives,relationshipResource.data,learnerEvidence.data||{},connectionScope),evidenceModel:learnerEvidence.data,lectureText:text,sourcePages:connectionScope.pages,atoms,exemplars:schoolExemplars,difficulty:resolveDefaultDifficulty(qStats.accuracy)}} />}
       </section>

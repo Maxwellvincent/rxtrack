@@ -177,7 +177,8 @@ export function exemplarSourceTier(question) {
   if (question?.sourceKind === "examsoft" || /examsoft|esoft/.test(label)) return "examsoft";
   if (question?.sourceKind === "imcq" || /\bimcq\b/.test(label)) return "imcq";
   if (["clicker", "in-class", "inclass", "in_class", "classroom"].includes(question?.sourceKind) || /clicker|\bin[- _]?class\b/.test(label)) return "clicker";
-  if (["supplemental", "homework"].includes(question?.sourceKind) || /\bnatalie\b|\bhomework\b|practice[ +_-]*questions?|\bweek[ +_-]*\d+/.test(label)) return "homework";
+  // Lecturer-written slide questions are assigned practice in the lecture itself.
+  if (["supplemental", "homework", "lecture"].includes(question?.sourceKind) || /\bnatalie\b|\bhomework\b|practice[ +_-]*questions?|\bweek[ +_-]*\d+/.test(label)) return "homework";
   return "school";
 }
 

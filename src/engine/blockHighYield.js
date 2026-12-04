@@ -3,12 +3,13 @@
 // with score-report weaknesses and unfinished objectives. It describes the
 // evidence available; with few linked questions it is a weak signal.
 
-const WEIGHTS = { esoft: 3, imcq: 2, homework: 1 };
+const WEIGHTS = { esoft: 3, imcq: 2, homework: 1, lecture: 1 };
 const CODE_RE = /SOM\.[A-Z]{2}\.[IVX]+\.[A-Z0-9]+\.\d\.NB\.\d\.[A-Z]+\.\d{4}|SOM\.[A-Z0-9.]+\.\d{4}/g;
 
 function bankTier(filename = "", meta = {}) {
   const label = `${filename} ${meta.sourceKind || ""}`.toLowerCase();
   if (/clicker|in[- ]?class/.test(label)) return "clicker";
+  if (meta.sourceKind === "lecture" || /in-lecture questions/.test(label)) return "lecture";
   if (/esoft|examsoft/.test(label)) return "esoft";
   if (/imcq/.test(label)) return "imcq";
   return "homework";
