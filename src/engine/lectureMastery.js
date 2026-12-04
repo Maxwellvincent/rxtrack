@@ -138,3 +138,24 @@ export function objectiveMatrix(objectives = [], units = [], progress = {}, plan
     return { objective: o, owners, cells, ready: Boolean(row?.ready) };
   });
 }
+
+/**
+ * Miss reasons (error codes) the learner picked on this lecture's questions,
+ * replayed from the reflection journal: { questionKey → Set(reason) } plus the
+ * time each label was last set, for the export and error-code trends.
+ */
+export function lectureReflections(evidence = {}, objectives = []) {
+  const ids = new Set(objectives.map(o => String(o.id)));
+  const keys = new Set((evidence.evidenceJournal || evidence.learningJournal || []).filter(e => idsOf(e).some(id => ids.has(id))).map(e => e.questionKey).filter(Boolean));
+  const byQuestion = new Map();
+  for (const e of evidence.reflectionJournal || []) {
+    if (!e?.questionKey || !keys.has(e.questionKey)) continue;
+    const labels = byQuestion.get(e.questionKey) || new Map();
+    if (e.previousReason) labels.delete(e.previousReason);
+    if (e.reason) labels.set(e.reason, Number(e.at) || 0);
+    byQuestion.set(e.questionKey, labels);
+  }
+  const events = [...byQuestion.entries()].flatMap(([questionKey, labels]) => [...labels.entries()].map(([reason, at]) => ({ questionKey, reason, at })));
+  const counts = events.reduce((m, e) => ({ ...m, [e.reason]: (m[e.reason] || 0) + 1 }), {});
+  return { events, counts };
+}
