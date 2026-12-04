@@ -56,9 +56,15 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
   const settingsResource = useStoreResource(recallStore.settings, userId);
   const intervals = recallIntervals(settingsResource.data?.minutes);
   // Keep the cross-lecture index (Today, due banner, notifications) in step with a unit's schedule.
-  const indexRecall = useCallback((u, recall) => recallStore.setEntry(userId, lectureId, u.id, recall
-    ? { unitTitle: u.title, lectureTitle: title, dueAt: recall.dueAt || null, step: recall.step || 0, done: Boolean(recall.done) } : null)
-    .catch(() => {}), [userId, lectureId, title]);
+  // Also carries check history, slide count and when the unit was covered, for block-wide learning trends.
+  const indexRecall = useCallback((u, recall) => {
+    const p = companionStore.read(userId, lectureId)?.progress?.[u.id] || {};
+    return recallStore.setEntry(userId, lectureId, u.id, recall
+      ? { unitTitle: u.title, lectureTitle: title, dueAt: recall.dueAt || null, step: recall.step || 0, done: Boolean(recall.done),
+        slides: u.end - u.start + 1, coveredAt: p.coverage === "covered" ? (p.coveredAt || recall.startedAt || null) : null,
+        checks: (recall.history || []).map(h => ({ at: h.at, passed: Boolean(h.passed) })).slice(-20) } : null)
+      .catch(() => {});
+  }, [userId, lectureId, title]);
   const saveUnit = useCallback((unitId, update) => save(s => ({ progress: { ...s.progress, [unitId]: { ...(s.progress?.[unitId] || {}), ...update(s.progress?.[unitId] || {}) } } })), [save]);
 
   // ── Segmentation ──
@@ -158,6 +164,7 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
   const related = useMemo(() => relatedLecturesForUnits({ units, objectives, blockObjectives, lectureId, lectures: blockLectures, labelOf: formatLectureLabel }), [units, objectives, blockObjectives, lectureId, blockLectures]);
   const relatedWeak = useMemo(() => relatedWeakSpots(related, evidence || {}), [related, evidence]);
   const [withRelated, setWithRelated] = useState(false);
+  const blockLectureIds = useMemo(() => [...new Set([lectureId, ...blockLectures.map(l => l.id), ...blockObjectives.map(o => o.linkedLecId)].filter(Boolean))], [lectureId, blockLectures, blockObjectives]);
   const relatedNote = withRelated ? relatedFocusNote(relatedWeak) : "";
   const retest = weaknessRetest(objectives, planRows, misconceptions, units);
   const exam = masteryExamPlan(objectives.filter(o => units.some(u => u.objectiveIds.includes(o.id))), planRows, misconceptions);
@@ -249,7 +256,7 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
       onRetry={() => setStage("rebuild")} onReread={() => setStage("read")}
       onCovered={async () => {
         let recall = null;
-        await saveUnit(unit.id, p => { recall = startRecall(p.recall, Date.now(), intervals); return { coverage: "covered", recall }; });
+        await saveUnit(unit.id, p => { recall = startRecall(p.recall, Date.now(), intervals); return { coverage: "covered", coveredAt: p.coveredAt || Date.now(), recall }; });
         if (recall) await indexRecall(unit, recall);
         setStage("home");
       }} onQuiz={() => quizUnit()} />}
@@ -262,7 +269,8 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
       misconceptions={misconceptions} pages={pages} added={state.anki?.added || []} ai={ai}
       onAdded={texts => save(s => ({ anki: { ...(s.anki || {}), added: [...(s.anki?.added || []), ...texts].slice(-500), at: Date.now() } }))} />}
     {stage === "dashboard" && <LectureMasteryDashboard units={units} objectives={objectives} planRows={planRows} progress={state.progress} evidence={evidence}
-      now={now} intervals={intervals} misconceptions={misconceptions} busy={busy} onUnitAction={onUnitAction} onRetest={runRetest} onExam={runExam} exam={exam} />}
+      now={now} intervals={intervals} misconceptions={misconceptions} busy={busy} onUnitAction={onUnitAction} onRetest={runRetest} onExam={runExam} exam={exam}
+      userId={userId} totalSlides={pages.length} blockObjectives={blockObjectives} blockLectureIds={blockLectureIds} />}
 
     {units.length > 0 && <div className="rounded-xl border border-border bg-panel p-4">
       <h3 className="text-sm font-semibold text-text-1">Units · {units.length}</h3>

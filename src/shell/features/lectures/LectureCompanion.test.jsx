@@ -161,3 +161,24 @@ it("shows related lectures on units and can pull related weak spots into a retes
   expect(onQuiz.mock.calls.at(-1)[2]).toContain("- Lecture 61 · Sleep: Hypocretin neurons stabilize wakefulness");
   act(() => root.unmount());
 });
+
+it("shows learning trends in the mastery dashboard for the lecture and the block", async () => {
+  memory.clear();
+  const now = Date.now();
+  companionStore.change(null, "L67", () => ({ units: [{ id: "a", title: "Narcolepsy", start: 1, end: 3, objectiveIds: ["o1"] }], currentUnitId: "a", source: "ai",
+    progress: { a: { coverage: "covered", coveredAt: now - 1000, recall: { step: 1, dueAt: now + 600000, history: [{ at: now - 500, passed: true, step: 0 }] } } } }));
+  await flush();
+  const evidence = { evidenceJournal: [{ at: now - 2000, objectiveIds: ["o1"], correct: true }, { at: now - 1500, objectiveIds: ["o1"], correct: false, assisted: true }, { at: now - 1000, objectiveIds: ["o9"], correct: false }] };
+  const host = document.createElement("div"), root = createRoot(host);
+  await act(async () => root.render(<LectureCompanion userId={null} lecture={{ id: "L67" }} title="NB 62" text={text} objectives={objectives} planRows={[]} evidence={evidence}
+    blockObjectives={[...objectives.map(o => ({ ...o, linkedLecId: "L67" })), { id: "o9", linkedLecId: "L68", objective: "x" }]} onQuiz={vi.fn()} ai={vi.fn()} />));
+  await flush();
+  await click(host, "Mastery dashboard");
+  const table = () => host.querySelector('[aria-label="Learning trends"]').textContent;
+  expect(table()).toContain("100% (1/1)");
+  expect(table()).toContain("0% (0/1)");
+  expect(table()).toContain("50% of slides");
+  await click(host, "Whole block");
+  expect(table()).toContain("50% (1/2)");
+  act(() => root.unmount());
+});

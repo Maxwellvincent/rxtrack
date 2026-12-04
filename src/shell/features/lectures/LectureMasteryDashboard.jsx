@@ -1,10 +1,11 @@
 import { COVERAGE, COVERAGE_MARK, retentionStatus } from "../../../engine/lectureCompanion.js";
 import { MATRIX_COLUMNS, objectiveMatrix, unitDashboardRows } from "../../../engine/lectureMastery.js";
+import { LearningTrends } from "./LearningTrends.jsx";
 
 const label = o => (o.code ? `${o.code} · ` : "") + (o.objective || o.text || o.title || o.id);
 
 /** Mastery dashboard: a row per unit (coverage, mastery, retention, next action) and the objective matrix. */
-export function LectureMasteryDashboard({ units, objectives, planRows, progress, evidence, now, intervals, misconceptions = [], busy = false, onUnitAction, onRetest, onExam, exam }) {
+export function LectureMasteryDashboard({ units, objectives, planRows, progress, evidence, now, intervals, misconceptions = [], busy = false, onUnitAction, onRetest, onExam, exam, userId = null, totalSlides = null, blockObjectives = [], blockLectureIds = [] }) {
   const rows = unitDashboardRows(units, progress, planRows, now);
   const matrix = objectiveMatrix(objectives, units, progress, planRows, evidence);
   const open = misconceptions.filter(m => !m.resolved);
@@ -45,5 +46,6 @@ export function LectureMasteryDashboard({ units, objectives, planRows, progress,
       </tr>)}</tbody>
     </table></div>
     <p className="text-xs text-text-3">✓ yes · ○ not yet. Reconstructed = rebuild scored 70%+. Applied = a correct clinical-application question. Retained = passed every scheduled recall check.</p>
+    <LearningTrends userId={userId} objectives={objectives} evidence={evidence} units={units} progress={progress} totalSlides={totalSlides} blockObjectives={blockObjectives} blockLectureIds={blockLectureIds} now={now} />
   </div>;
 }
