@@ -25,6 +25,7 @@ import {relationshipPages,relationshipCoverage} from '../../../engine/sourceRela
 import {useLectureWorkspace} from "./useLectureWorkspace.js";
 import {LectureWorkspaceNav,LecturePanel} from './LectureWorkspaceNav.jsx';
 import {LectureCompanion} from './LectureCompanion.jsx';
+import {recordRecallQuiz} from './companionRecall.js';
 import * as sourceUseStore from "../../../stores/sourceUse.js";
 import { hasReusableQuestionReview, isReusableForObjective } from "../../../engine/questionReuse.js";
 import { exceedsAnswerConcentration } from "../../../engine/questionSimilarity.js";
@@ -193,6 +194,7 @@ export function LectureStudyFlow({
   // by an older AtomQuiz after a replacement quiz has already started, which is how a fresh
   // question 1/10 could appear above the previous quiz's "complete" banner.
   const quizSessionCounter = useRef(0);
+  const companionRecallRef = useRef(null); // { recallUnitId, slides } while a Companion recall question set runs
   const loggedQuizActivityRef = useRef(null);
   const [quizSessionId, setQuizSessionId] = useState(0);
   const [quizResumeState, setQuizResumeState] = useState(null);
@@ -1278,7 +1280,7 @@ export function LectureStudyFlow({
           onPrepareMore={stoppedShort && !busy ? () => runQuiz(activeRequestedCount, questions[0]?.difficulty || "medium", questions, true) : null}
           preparing={!!quizPreparation && quizPreparation.ready < quizPreparation.requested}
           onCheckpoint={checkpointLectureQuiz}
-          onExit={() => { preparationRunRef.current += 1; setBusy(""); setQuizPreparation(null); setActiveRequestedCount(null); setQuestions(null); setQuizResumeState(null); }}
+          onExit={() => { companionRecallRef.current = null; preparationRunRef.current += 1; setBusy(""); setQuizPreparation(null); setActiveRequestedCount(null); setQuestions(null); setQuizResumeState(null); }}
           onAnswer={() => {
             // Opening or abandoning a quiz is not study activity. Record the
             // lecture only after the learner actually submits an answer, once
@@ -1288,6 +1290,10 @@ export function LectureStudyFlow({
             logActivity?.({ lectureId: lecture?.id, activityType: "deep_learn", confidenceRating: null });
           }}
           onDone={({ correct = 0, total = 0, avgConfidence = 0, hasLandmines = false, records = [], allRecords = records } = {}) => {
+            // A Companion recall question set scores that unit's 5/15 min recall check.
+            const recallCheck = companionRecallRef.current;
+            companionRecallRef.current = null;
+            if (recallCheck && total > 0) void recordRecallQuiz({ userId, lectureId: lecture?.id, lectureTitle: renamedTitle || title, unitId: recallCheck.recallUnitId, slides: recallCheck.slides, correct, total });
             setCompletedQuizRecords(allRecords.filter(record => !questionRatingsStore.isExcluded(userId, record, "objective")));
             setCompletedQuizSessionId(quizSessionId);
             lectureQuizSessionsStore.remove(userId, quizMetaRef.current?.id);
@@ -1432,7 +1438,7 @@ export function LectureStudyFlow({
       <LecturePanel name="companion" workspace={workspace} visited={visitedWorkspaces} aria-label="Lecture companion">
         <LectureCompanion userId={userId} lecture={lecture} title={renamedTitle || title} text={text} objectives={lectureObjectives}
           planRows={objectivePractice.rows} evidence={learnerEvidence.data} blockName={blockName} termName={termName} blockObjectives={blockObjectivesForLinks} blockLectures={blockLecturesForLinks} busy={!!busy || checkpointPreparing}
-          onQuiz={(count, objectives, note) => { setWorkspace('practice'); setPracticeMode('quiz'); runQuiz(count, resolveDefaultDifficulty(qStats.accuracy), [], false, objectives, note); }}
+          onQuiz={(count, objectives, note, meta = null) => { companionRecallRef.current = meta?.recallUnitId ? meta : null; setWorkspace('practice'); setPracticeMode('quiz'); runQuiz(count, resolveDefaultDifficulty(qStats.accuracy), [], false, objectives, note); }}
           onOpenPractice={mode => { setWorkspace('practice'); setPracticeMode(mode); }}
           sourceUrl={lecture?.sourceFiles?.length === 1 ? sourceUrls[lecture.sourceFiles[0].filename] || null : null}
           onOpenSource={lecture?.sourceFiles?.length === 1 && lecture.sourceFiles[0].storagePath ? () => openOriginalSource(lecture.sourceFiles[0]) : null}

@@ -25,6 +25,10 @@ it("mounts the whole lecture screen on the Companion tab as one simple card whos
   const rows = [...card.querySelectorAll('nav[aria-label="Companion actions"] button')].map(b => b.querySelector(".font-medium")?.textContent);
   expect(rows).toEqual(["Study next section", "Test independent recall", "Generate clinical quiz", "Audit objective coverage", "Retest weaknesses", "Generate targeted Anki cards"]);
   expect(host.querySelector('[role="dialog"]')).toBeNull();
+  // The slide control is on the card, filler slide 1 (title) is skipped, and questions are never greyed out.
+  expect(card.querySelector('form[aria-label="Slides you\'re studying"]')).not.toBeNull();
+  expect(card.textContent).toContain("Skipped");
+  for (const label of ["Test independent recall", "Generate clinical quiz"]) expect([...card.querySelectorAll("button")].find(b => b.textContent.includes(label)).disabled).toBe(false);
   await act(async () => [...card.querySelectorAll("button")].find(b => b.textContent.includes("Study next section")).click());
   expect(host.querySelector('[role="dialog"]').textContent).toContain("Read · Narcolepsy");
   await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));

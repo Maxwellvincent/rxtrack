@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillerKind, skippedSlides, skippedSummary, contentRanges, parseSlideRange, rangeUnit, nextRange } from "./slideRange.js";
+import { fillerKind, skippedSlides, skippedSummary, contentRanges, parseSlideRange, rangeUnit, nextRange, prevRange, trimToContent } from "./slideRange.js";
 
 describe("parseSlideRange", () => {
   it("reads dashes, en dashes, 'to' and single slides", () => {
@@ -55,5 +55,27 @@ describe("range units", () => {
     expect(nextRange({ start: 14, end: 22 }, 40)).toEqual({ start: 23, end: 31 });
     expect(nextRange({ start: 30, end: 38 }, 40, new Map([[39, "closing"]]))).toEqual({ start: 40, end: 40 });
     expect(nextRange({ start: 30, end: 39 }, 40, new Map([[40, "closing"]]))).toBeNull();
+  });
+});
+
+describe("NB 59-style openings", () => {
+  it("skips the part marker, a title on slide 2, a safe-space note and the session aims", () => {
+    expect(fillerKind("## Part 1 · NB+59+Depressive+Disorders+%26+Bipolar+and+Related+Disorders.pdf", 1, 68)).toBe("title");
+    expect(fillerKind("Basic Principles of Medicine II Module: Nervous System & Behavioral Sciences Lecture NB 59: Depressive Disorders & Bipolar and Related Disorders Vineeta Ramnauth MBBS", 2, 68)).toBe("title");
+    expect(fillerKind("4 Commitment to a This topic may be complex and emotionally challenging. Safe and Supportive Please take care of yourself", 5, 68)).toBe("warning");
+    expect(fillerKind("5 Aim of the Session Students should be able to: Diagnose Differentiate Manage", 6, 68)).toBe("objectives");
+    expect(fillerKind("7 Mood • Subjective emotional state as reported by the patient", 8, 68)).toBeNull();
+  });
+});
+
+describe("stepping between sections", () => {
+  const skipped = new Map([[1, "title"], [2, "warning"], [10, "objectives"]]);
+  it("trims a range to its teaching slides", () => {
+    expect(trimToContent(1, 6, skipped)).toEqual({ start: 3, end: 6 });
+    expect(trimToContent(1, 2, skipped)).toBeNull();
+  });
+  it("steps back a same-length range, ending and starting on teaching slides", () => {
+    expect(prevRange({ start: 11, end: 14 }, 40, skipped)).toEqual({ start: 6, end: 9 });
+    expect(prevRange({ start: 3, end: 6 }, 40, skipped)).toBeNull();
   });
 });

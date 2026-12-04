@@ -18,14 +18,18 @@ export function fillerKind(text, n, total = Infinity) {
   const t = lead(raw);
   const flat = t.replace(/\s+/g, " ");
   if (letters(flat) < 3) return "blank";
+  // Import marker for a multi-part upload ("## Part 1 · file.pdf") or a slide that is only a file name.
+  if (/^#{1,3}\s*part\s+\d+\b/i.test(flat) || /^[\w+%.()&\- ]+\.(pdf|pptx?|docx?)$/i.test(flat)) return "title";
   if (/^(copyright|disclaimer|notice|recording|confidential)\b/i.test(flat)
     || /protected by copyright|all rights reserved|may not be (copied|distributed|reproduced|shared)|this (lecture|session|presentation) (is|will be|was) (being )?recorded/i.test(flat)
-    || (/^warning\b/i.test(flat) && !/black box/i.test(flat))) return "warning";
-  if (/^((lecture|learning|session)\s+)?objectives\b/i.test(flat) || isObjectiveIndexText(raw)) return "objectives";
+    || (/^warning\b/i.test(flat) && !/black box/i.test(flat))
+    || (flat.length <= 1500 && /emotionally challenging|safe and supportive|trigger warning|content (warning|note)\b|your well-?being matters/i.test(flat))) return "warning";
+  if (/^((lecture|learning|session)\s+)?objectives\b|^aims? of (the )?(session|lecture)\b|^session aims?\b/i.test(flat) || isObjectiveIndexText(raw)) return "objectives";
   if (/^(recommended|suggested|further|required) reading\b|^(references|bibliography|works cited|reading list)\b/i.test(flat)) return "references";
   if (flat.length <= 160 && /^(any )?questions\b|^(thank you|thanks)\b|^connect with me\b|^contact( me| information)?\b|^the end\b/i.test(flat)) return "closing";
   if (n === 1 && (flat.length <= 400 || /\blecture\s*(no\.?|nb|\d)|\bmodule\s*:/i.test(flat.slice(0, 300)))) return "title";
-  if (n > 1 && n < total && flat.length <= 200 && /^basic principles of medicine\b.*\blecture\b/i.test(flat)) return "title";
+  if (n <= 3 && flat.length <= 600 && /^basic principles of medicine\b|\blecture\s*(no\.?|nb)\s*:?\s*\d/i.test(flat.slice(0, 200)) && /\blecture\b/i.test(flat)) return "title";
+  if (n > 3 && n < total && flat.length <= 200 && /^basic principles of medicine\b.*\blecture\b/i.test(flat)) return "title";
   return null;
 }
 
@@ -103,4 +107,23 @@ export function nextRange(last, total, skipped = new Map()) {
   while (start <= total && skipped.has(start)) start += 1;
   if (start > total) return null;
   return { start, end: Math.min(total, start + size - 1) };
+}
+
+/** The previous range of the same length before `current`, ending on a teaching slide; null at the start. */
+export function prevRange(current, total, skipped = new Map()) {
+  if (!current) return null;
+  const size = Math.max(1, current.end - current.start + 1);
+  let end = current.start - 1;
+  while (end >= 1 && skipped.has(end)) end -= 1;
+  if (end < 1) return null;
+  let start = Math.max(1, end - size + 1);
+  while (start < end && skipped.has(start)) start += 1;
+  if (skipped.has(start) && start === end) return null;
+  return { start, end: Math.min(total, end) };
+}
+
+/** A range trimmed to its first and last teaching slides (real numbers), or null when it is all filler. */
+export function trimToContent(start, end, skipped = new Map()) {
+  const slides = contentSlides(start, end, skipped);
+  return slides.length ? { start: slides[0], end: slides.at(-1) } : null;
 }

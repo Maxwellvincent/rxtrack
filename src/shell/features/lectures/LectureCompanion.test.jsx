@@ -35,7 +35,7 @@ it("segments the lecture, walks read → rebuild → check, and launches a unit 
   await click(host, "Study next section");
   expect(host.querySelector('[role="dialog"]').textContent).toContain("Read · Narcolepsy");
   await click(host, "Next →");
-  await click(host, "Close slides");
+  await click(host, "Write it out");
   const box = host.querySelector('textarea[aria-label="Your reconstruction"]');
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(box, "Narcolepsy is loss of orexin neurons in the hypothalamus causing sleep attacks."); box.dispatchEvent(new Event("input", { bubbles: true })); });
   await click(host, "Check against the slides");
@@ -62,50 +62,50 @@ it("segments the lecture, walks read → rebuild → check, and launches a unit 
   act(() => root.unmount());
 });
 
-it("schedules spaced recall after a rebuild, alerts when due, and a passed check moves to the 15-minute interval", async () => {
+it("recall is a closed-book question set: scored automatically, Done starts the 5/15 min timer and moves on", async () => {
   const recallStore = await import("../../../stores/recallSchedule.js");
+  const { recordRecallQuiz } = await import("./companionRecall.js");
   vi.useFakeTimers({ toFake: ["Date"] });
   const T0 = new Date("2026-12-03T10:00:00Z").getTime();
   vi.setSystemTime(T0);
   memory.clear();
-  const ai = vi.fn(async (system) => system.includes("conceptual study units")
-    ? { units: [{ title: "Narcolepsy", start: 1, end: 4, objectiveIds: ["o1"] }, { title: "Obstructive sleep apnea", start: 5, end: 6, objectiveIds: ["o2"] }] }
-    : { correct: ["orexin loss", "cataplexy", "sleep attacks"], missing: [], incorrect: [], incomplete: [], unsupported: [], summary: "Solid." });
+  const ai = vi.fn(async () => ({ units: [{ title: "Narcolepsy", start: 1, end: 4, objectiveIds: ["o1"] }, { title: "Obstructive sleep apnea", start: 5, end: 6, objectiveIds: ["o2"] }] }));
+  const onQuiz = vi.fn();
   const mount = async () => {
     const host = document.createElement("div"), root = createRoot(host);
-    const render = () => root.render(<LectureCompanion userId={null} lecture={{ id: "L63" }} title="NB 62 Sleep-Wake" text={text} objectives={objectives} planRows={[]} onQuiz={vi.fn()} ai={ai} />);
+    const render = () => root.render(<LectureCompanion userId={null} lecture={{ id: "L63" }} title="NB 62 Sleep-Wake" text={text} objectives={objectives} planRows={[]} onQuiz={onQuiz} ai={ai} />);
     await act(async () => render()); await flush(); await flush(); await act(async () => render());
     return { host, root, render };
   };
-  const write = async (host) => {
-    const box = host.querySelector('textarea[aria-label="Your reconstruction"]');
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(box, "Narcolepsy: orexin neuron loss, cataplexy with emotion, sleep attacks and sleep paralysis."); box.dispatchEvent(new Event("input", { bubbles: true })); });
-    await click(host, "Check against the slides");
-    await flush();
-  };
-
   let { host, root, render } = await mount();
-  await click(host, "Test independent recall");
-  await write(host);
-  await act(async () => render());
-  expect(host.textContent).toContain("⏱ First recall check in 5:00");
   const unitId = companionStore.read(null, "L63").units[0].id;
+  expect(host.querySelector("textarea")).toBeNull();
+  await click(host, "Test independent recall");
+  expect(onQuiz).toHaveBeenLastCalledWith(4, [{ ...objectives[0], _pageRanges: [[3, 4]] }], expect.stringContaining("Closed-book recall check"), { recallUnitId: unitId, slides: 2 });
+  // Not due yet: practice, which starts the schedule.
+  await act(async () => recordRecallQuiz({ userId: null, lectureId: "L63", lectureTitle: "NB 62 Sleep-Wake", unitId, slides: 2, correct: 2, total: 4, at: T0 }));
   expect(companionStore.read(null, "L63").progress[unitId].recall).toMatchObject({ step: 0, dueAt: T0 + 5 * 60000 });
-  expect(recallStore.read(null).entries[`L63:${unitId}`]).toMatchObject({ unitTitle: "Narcolepsy", lectureTitle: "NB 62 Sleep-Wake", dueAt: T0 + 5 * 60000, step: 0 });
+  expect(recallStore.read(null).entries[`L63:${unitId}`]).toMatchObject({ unitTitle: "Narcolepsy", dueAt: T0 + 5 * 60000, step: 0, slides: 2 });
+  await act(async () => render());
+  expect(host.textContent).toContain("⏰ Recall in");
   act(() => root.unmount());
 
   vi.setSystemTime(T0 + 6 * 60000);
   ({ host, root, render } = await mount());
   expect(host.textContent).toContain("⏰ Recall due · Narcolepsy");
   await click(host, "⏰ Recall due");
-  expect(host.textContent).toContain("⏰ Recall check · Narcolepsy");
-  await write(host);
-  await act(async () => render());
-  expect(host.textContent).toContain("✓ Recall check passed");
+  expect(onQuiz.mock.calls.at(-1)[3]).toEqual({ recallUnitId: unitId, slides: 2 });
+  await act(async () => recordRecallQuiz({ userId: null, lectureId: "L63", unitId, slides: 2, correct: 3, total: 4, at: T0 + 6 * 60000 }));
   const recall = companionStore.read(null, "L63").progress[unitId].recall;
   expect(recall).toMatchObject({ step: 1, dueAt: T0 + 6 * 60000 + 15 * 60000 });
-  expect(recall.history.at(-1)).toMatchObject({ passed: true, independent: true, score: 1 });
-  expect(recallStore.read(null).entries[`L63:${unitId}`].step).toBe(1);
+  expect(recall.history.at(-1)).toMatchObject({ passed: true, mode: "questions", score: 0.75 });
+
+  // Done ✓: covered, timer kept, next section selected.
+  await act(async () => render());
+  await click(host, "Done ✓");
+  await act(async () => render());
+  expect(companionStore.read(null, "L63").progress[unitId].coverage).toBe("covered");
+  expect(host.textContent).toContain("Current unit: Obstructive sleep apnea");
   act(() => root.unmount());
   vi.useRealTimers();
 });
@@ -217,7 +217,7 @@ it("keeps the card simple and opens heavier surfaces in a focused sheet that Esc
   host.remove();
 });
 
-it("studies a slide range you pick without AI units, skips filler, remembers the range and offers the next one", async () => {
+it("studies by slide range without AI units: starts on the first teaching slide, steps, and never greys out questions", async () => {
   memory.clear();
   const long = ["Lecture NB 9 Title slide", "Copyright All materials are protected by copyright.", "Recommended Reading Some textbook",
     ...Array.from({ length: 12 }, (_, i) => `Teaching slide ${i + 4}: mechanism content about topic ${i + 4}`), "Questions?"].join("\f");
@@ -226,27 +226,31 @@ it("studies a slide range you pick without AI units, skips filler, remembers the
   const host = document.createElement("div"), root = createRoot(host);
   const render = () => root.render(<LectureCompanion userId={null} lecture={{ id: "L80" }} title="NB 9" text={long} objectives={objectives} planRows={[]} onQuiz={onQuiz} ai={ai} />);
   await act(async () => render()); await flush();
-  expect(host.textContent).toContain("Pick the slides you're studying");
+  const val = label => host.querySelector(`input[aria-label="${label}"]`).value;
+  expect([val("First slide"), val("Last slide")]).toEqual(["4", "9"]);
   expect(host.textContent).toContain("Skipped 4 slides (title, warnings, reading lists, closing)");
+  expect(host.textContent).not.toContain("slides 4–9 · slides 4–9");
   const set = async (label, value) => { const box = host.querySelector(`input[aria-label="${label}"]`); await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(box, value); box.dispatchEvent(new Event("input", { bubbles: true })); }); };
-  const submit = () => act(async () => host.querySelector('form[aria-label="Study a slide range"]').requestSubmit());
+  const submit = () => act(async () => host.querySelector('form[aria-label="Slides you\'re studying"]').requestSubmit());
   await set("First slide", "9"); await set("Last slide", "4");
   await submit();
   expect(host.querySelector('[role="alert"]').textContent).toContain("runs backwards");
   await set("First slide", "1"); await set("Last slide", "6");
   await submit(); await act(async () => render());
-  const dialog = () => host.querySelector('[role="dialog"]');
-  expect(dialog().textContent).toContain("Read · Slides 1–6");
-  expect(dialog().textContent).toContain("Slide 4 · 1 of 3 in this range");
-  expect(host.textContent).toContain("Current: Slides 1–6");
-  await click(host, "✕ Close");
+  expect([val("First slide"), val("Last slide")]).toEqual(["4", "6"]);
+  const quizRow = [...host.querySelectorAll("button")].find(b => b.textContent.includes("Generate clinical quiz"));
+  expect(quizRow.disabled).toBe(false);
   await click(host, "Generate clinical quiz");
-  expect(onQuiz.mock.calls.at(-1)[1].every(o => JSON.stringify(o._pageRanges) === "[[4,6]]")).toBe(true);
-  // Finish the range: the card offers the next range of the same length, starting on a teaching slide.
-  await act(async () => companionStore.change(null, "L80", s => ({ progress: { ...s.progress, "range:1-6": { ...s.progress["range:1-6"], coverage: "covered" } } })));
-  await act(async () => render());
-  expect(host.textContent).toContain("next: 7–12");
-  expect(companionStore.read(null, "L80").lastRange).toEqual({ start: 1, end: 6 });
+  expect(onQuiz.mock.calls.at(-1)[1].map(o => o._pageRange)).toEqual([[4, 6], [4, 6]]);
+  await click(host, "Study next section");
+  expect(host.querySelector('[role="dialog"]').textContent).toContain("Slide 4 · 1 of 3 in this range");
+  await click(host, "✕ Close");
+  await click(host, "Done ✓"); await act(async () => render());
+  expect(companionStore.read(null, "L80").progress["range:4-6"]).toMatchObject({ coverage: "covered", recall: { step: 0 } });
+  expect([val("First slide"), val("Last slide")]).toEqual(["7", "9"]);
+  await act(async () => host.querySelector('button[aria-label="Previous section"]').click()); await act(async () => render());
+  expect([val("First slide"), val("Last slide")]).toEqual(["4", "6"]);
+  expect(host.textContent).toContain("✓ Done");
   // Put a wrongly skipped slide back; the choice is saved for the lecture.
   await click(host, "show");
   await click(host, "3 reading lists");
@@ -255,3 +259,4 @@ it("studies a slide range you pick without AI units, skips filler, remembers the
   expect(host.textContent).toContain("Skipped 3 slides");
   act(() => root.unmount());
 });
+
