@@ -47,10 +47,11 @@ it("segments the lecture, walks read → rebuild → check, and launches a unit 
   const saved = companionStore.read(null, "L62");
   const unitId = saved.units[0].id;
   expect(saved.progress[unitId].coverage).toBe("in_progress");
-  expect(saved.progress[unitId].lastSlide).toBe(2);
+  // Slide 1 (title) and slide 2 (objectives) are skipped as filler: reading starts on slide 3.
+  expect(saved.progress[unitId].lastSlide).toBe(4);
 
   await click(host, "Quiz this unit");
-  expect(onQuiz).toHaveBeenCalledWith(5, [{ ...objectives[0], _pageRange: [1, 4] }], expect.stringContaining('"Narcolepsy" (lecture slides 1–4)'));
+  expect(onQuiz).toHaveBeenCalledWith(5, [{ ...objectives[0], _pageRanges: [[3, 4]] }], expect.stringContaining('"Narcolepsy" (lecture slides 1–4)'));
   await click(host, "Mark unit covered");
   await flush(); await act(async () => render());
   expect(companionStore.read(null, "L62").progress[unitId].coverage).toBe("covered");
@@ -214,4 +215,43 @@ it("keeps the card simple and opens heavier surfaces in a focused sheet that Esc
   expect(document.activeElement).toBe(trigger);
   act(() => root.unmount());
   host.remove();
+});
+
+it("studies a slide range you pick without AI units, skips filler, remembers the range and offers the next one", async () => {
+  memory.clear();
+  const long = ["Lecture NB 9 Title slide", "Copyright All materials are protected by copyright.", "Recommended Reading Some textbook",
+    ...Array.from({ length: 12 }, (_, i) => `Teaching slide ${i + 4}: mechanism content about topic ${i + 4}`), "Questions?"].join("\f");
+  const ai = vi.fn(() => new Promise(() => {})); // segmentation never finishes: the card must still work
+  const onQuiz = vi.fn();
+  const host = document.createElement("div"), root = createRoot(host);
+  const render = () => root.render(<LectureCompanion userId={null} lecture={{ id: "L80" }} title="NB 9" text={long} objectives={objectives} planRows={[]} onQuiz={onQuiz} ai={ai} />);
+  await act(async () => render()); await flush();
+  expect(host.textContent).toContain("Pick the slides you're studying");
+  expect(host.textContent).toContain("Skipped 4 slides (title, warnings, reading lists, closing)");
+  const set = async (label, value) => { const box = host.querySelector(`input[aria-label="${label}"]`); await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(box, value); box.dispatchEvent(new Event("input", { bubbles: true })); }); };
+  const submit = () => act(async () => host.querySelector('form[aria-label="Study a slide range"]').requestSubmit());
+  await set("First slide", "9"); await set("Last slide", "4");
+  await submit();
+  expect(host.querySelector('[role="alert"]').textContent).toContain("runs backwards");
+  await set("First slide", "1"); await set("Last slide", "6");
+  await submit(); await act(async () => render());
+  const dialog = () => host.querySelector('[role="dialog"]');
+  expect(dialog().textContent).toContain("Read · Slides 1–6");
+  expect(dialog().textContent).toContain("Slide 4 · 1 of 3 in this range");
+  expect(host.textContent).toContain("Current: Slides 1–6");
+  await click(host, "✕ Close");
+  await click(host, "Generate clinical quiz");
+  expect(onQuiz.mock.calls.at(-1)[1].every(o => JSON.stringify(o._pageRanges) === "[[4,6]]")).toBe(true);
+  // Finish the range: the card offers the next range of the same length, starting on a teaching slide.
+  await act(async () => companionStore.change(null, "L80", s => ({ progress: { ...s.progress, "range:1-6": { ...s.progress["range:1-6"], coverage: "covered" } } })));
+  await act(async () => render());
+  expect(host.textContent).toContain("next: 7–12");
+  expect(companionStore.read(null, "L80").lastRange).toEqual({ start: 1, end: 6 });
+  // Put a wrongly skipped slide back; the choice is saved for the lecture.
+  await click(host, "show");
+  await click(host, "3 reading lists");
+  expect(companionStore.read(null, "L80").unskipped).toEqual([3]);
+  await act(async () => render());
+  expect(host.textContent).toContain("Skipped 3 slides");
+  act(() => root.unmount());
 });
