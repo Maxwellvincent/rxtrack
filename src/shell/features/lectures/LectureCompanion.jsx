@@ -10,6 +10,7 @@ import { CompanionExport } from "./CompanionExport.jsx";
 import { relatedLecturesForUnits, relatedWeakSpots, relatedFocusNote } from "../../../engine/companionLinks.js";
 import { formatLectureLabel } from "../../../lectureTitle.js";
 import { AnkiSearchButton } from "../anki/AnkiSearchButton.jsx";
+import { CompanionSheet } from "./CompanionSheet.jsx";
 import {
   COVERAGE, COVERAGE_MARK, FRAMEWORKS, SEGMENT_SYSTEM, VERIFY_SYSTEM, currentUnitIndex, fallbackUnits, lecturePages, mergeWithNext,
   nextCoverage, normalizeUnits, scopeObjectivesToUnit, normalizeVerify, reconstructionScore, renameUnit, segmentPrompt, setUnitRange, splitUnit, unitCoverage,
@@ -43,7 +44,7 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
   const index = units.length ? currentUnitIndex(units, state) : -1;
   const unit = index >= 0 ? units[index] : null;
   const unitProgress = (unit && state.progress?.[unit.id]) || {};
-  const [stage, setStage] = useState("home"); // home | read | rebuild | verify | edit | dashboard
+  const [stage, setStage] = useState("home"); // home (the card) | a sheet: read | rebuild | verify | dashboard | anki | export | units | edit | settings
   const [working, setWorking] = useState("");
   const [error, setError] = useState("");
   const [microSize, setMicroSize] = useState(5);
@@ -185,110 +186,146 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
 
   if (!lectureId) return null;
   if (pages.length < 2) {
-    return <section aria-label="Lecture Companion" className="rounded-xl border border-border bg-panel p-4 text-sm text-text-2">
+    return <section aria-label="Lecture Companion" className="mx-auto w-full max-w-[640px] rounded-2xl border border-border bg-panel p-4 text-sm text-text-2">
       <h2 className="text-base font-semibold text-text-1">Lecture Companion</h2>
       <p className="mt-2">{text ? "⚠ This lecture's text has no slide breaks, so it can't be split into units yet. Re-extract it from Sources & tools." : "Loading the lecture slides…"}</p>
     </section>;
   }
 
-  return <section aria-label="Lecture Companion" className="flex max-w-4xl flex-col gap-3">
-    <div className="rounded-xl border border-border bg-panel p-4">
-      <div className="flex items-baseline justify-between gap-2"><h2 className="text-base font-semibold text-text-1">Lecture Companion</h2>
-        <span className="text-xs text-text-3">Studied {minutes(totalStudy)}</span></div>
-      <div className="mt-3 rounded-lg bg-bg p-4">
-        <div className="text-xs text-text-3">Active lecture</div>
-        <div className="mt-1 text-xl font-semibold text-text-1">{title}</div>
-        <div className="mt-2 text-sm text-text-2">{unit ? <>Current unit: <strong>{unit.title}</strong> · slides {unit.start}–{unit.end}</> : working || "No units yet"}</div>
+  const unitCovered = unit ? unitCoverage(state.progress, unit.id) === "covered" : false;
+  const nextIndex = unitCovered ? units.findIndex((u, i) => i > index && unitCoverage(state.progress, u.id) !== "covered") : index;
+  const nextTarget = units[nextIndex >= 0 ? nextIndex : index] || unit;
+  const recallNow = unit ? recallDue(unitProgress.recall, now) : false;
+  const canClinical = checkpointObjectives.length > 0 || unitObjectives.length > 0;
+  const generateClinicalQuiz = () => (checkpointObjectives.length ? clinicalCheckpoint() : quizUnit());
+  const close = () => setStage("home");
+  const saveIntervals = list => recallStore.settings.save(userId, list).catch(e => setError(e?.message || "Could not save the recall spacing."));
+  const sheetTitle = !unit && stage !== "edit" ? "" : {
+    read: `Study · ${unit?.title}`, rebuild: `Study · ${unit?.title}`, verify: `Study · ${unit?.title}`,
+    dashboard: "Objective coverage & mastery", anki: "Targeted Anki cards", export: "Export to Obsidian",
+    units: `Units · ${units.length}`, edit: "Edit units", settings: "Recall settings",
+  }[stage] || "";
+
+  return <section aria-label="Lecture Companion" className="mx-auto w-full max-w-[640px]">
+    <div className="rounded-2xl border border-border bg-panel p-3 shadow-sm">
+      <div className="rounded-xl bg-bg p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs uppercase tracking-wide text-text-3">Active lecture</span>
+          <RecallHeaderChip dueUnits={dueUnits} nextUnit={nextUnit} nextDue={nextDue} now={now} recall={unitProgress.recall} intervals={intervals} onRecall={recallUnit} />
+        </div>
+        <h2 className="mt-1 text-2xl font-semibold leading-tight text-text-1">{title}</h2>
+        <p className="mt-2 text-sm text-text-2">{unit ? <>Current unit: <strong className="text-text-1">{unit.title}</strong></> : working || "No units yet"}</p>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Slide position" value={unit ? `${unitProgress.lastSlide || unit.start}/${pages.length}` : "—"} />
-        <Stat label="Unit status" value={unitStatus || "—"} />
-        <Stat label="Coverage" value={`${coverageCounts.pct}%`} sub={`${coverageCounts.covered}/${units.length} units covered`} />
-        <Stat label="Mastery" value={masteryCounts.total ? `${masteryCounts.ready}/${masteryCounts.total}` : "—"} sub="objectives shown on questions" />
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <Tile label="Slide position" value={unit ? `${unitProgress.lastSlide || unit.start}/${pages.length}` : "—"} />
+        <Tile label="Unit status" value={unitStatus || "—"} />
       </div>
-      <RecallBar dueUnits={dueUnits} nextUnit={nextUnit} nextDue={nextDue} now={now} intervals={intervals} onRecall={recallUnit}
-        onSaveIntervals={minutes => recallStore.settings.save(userId, minutes).catch(e => setError(e?.message || "Could not save the recall spacing."))} />
-      {working && <p role="status" className="mt-3 text-sm text-text-2">◐ {working}</p>}
-      {error && <p role="alert" className="mt-3 text-sm text-text-2">{error}</p>}
-      {unit && stage === "home" && <div className="mt-3 flex flex-col gap-2">
-        <Action icon="📖" label={unitCoverage(state.progress, unit.id) === "covered" ? "Study next section" : `Study "${unit.title}"`} onClick={studyNext} />
-        <Action icon={recallDue(unitProgress.recall, now) ? "⏰" : "🧠"} label={recallDue(unitProgress.recall, now) ? "Recall check due · test independent recall" : "Test independent recall"} hint="slides hidden, then checked" onClick={() => goTo(index, "rebuild")} />
-        <Action icon="❓" label={`Quiz current section · ${microSize} questions`} disabled={busy || !unitObjectives.length}
-          hint={unitObjectives.length ? null : "link an objective to this unit under Edit units"} onClick={() => quizUnit()}
-          extra={<select aria-label="Micro quiz size" value={microSize} onChange={e => setMicroSize(Number(e.target.value))} onClick={e => e.stopPropagation()} className="rounded border border-border bg-panel px-1 text-xs">
-            {MICRO_SIZES.map(n => <option key={n} value={n}>{n}</option>)}</select>} />
-        <Action icon="🩺" label="Clinical checkpoint" disabled={busy || !checkpointObjectives.length}
-          hint={checkpointObjectives.length ? `${studiedUnits.length} studied unit${studiedUnits.length === 1 ? "" : "s"}` : "study a unit first"} onClick={clinicalCheckpoint} />
-        <Action icon="📊" label="Mastery dashboard" hint="each unit's coverage, mastery, retention and next step; objective matrix" onClick={() => setStage("dashboard")} />
-        <Action icon="🎯" label={retest ? `Retest weaknesses · ${retest.count} fresh questions` : "Retest weaknesses"} disabled={busy}
-          hint={retest ? `${retest.objectives.length} objective${retest.objectives.length === 1 ? "" : "s"} with open gaps${openMisconceptions.length ? ` · ⚠ ${openMisconceptions.length} recurring wrong association${openMisconceptions.length === 1 ? "" : "s"} first` : ""}` : "no open gaps on questions yet · opens Weak spots"} onClick={runRetest} />
+      {working && <p role="status" className="mt-3 px-1 text-sm text-text-2">◐ {working}</p>}
+      {error && <p role="alert" className="mt-3 px-1 text-sm text-text-2">{error}</p>}
+      {unit && <nav aria-label="Companion actions" className="mt-3 flex flex-col gap-2">
+        <Row icon="📖" label="Study next section" hint={nextTarget ? `${nextTarget.title} · slides ${nextTarget.start}–${nextTarget.end}` : null} onClick={studyNext} />
+        <Row icon={recallNow ? "⏰" : "🧠"} label={recallNow ? "Recall check due · test independent recall" : "Test independent recall"} hint="slides hidden, then checked" onClick={() => goTo(index, "rebuild")} />
+        <Row icon="🩺" label="Generate clinical quiz" disabled={busy || !canClinical}
+          hint={checkpointObjectives.length ? `${studiedUnits.length} studied unit${studiedUnits.length === 1 ? "" : "s"}` : unitObjectives.length ? "current unit" : "study a unit first"} onClick={generateClinicalQuiz} />
+        <Row icon="📊" label="Audit objective coverage" hint={`${coverageCounts.pct}% covered${masteryCounts.total ? ` · ${masteryCounts.ready}/${masteryCounts.total} shown` : ""}`} onClick={() => setStage("dashboard")} />
+        <Row icon="🎯" label={retest ? `Retest weaknesses · ${retest.count} fresh questions` : "Retest weaknesses"} disabled={busy}
+          hint={retest ? `${retest.objectives.length} open gap${retest.objectives.length === 1 ? "" : "s"}${openMisconceptions.length ? ` · ⚠ ${openMisconceptions.length} recurring` : ""}` : "opens Weak spots"} onClick={runRetest} />
+        <Row icon="🃏" label="Generate targeted Anki cards" hint="preview first" onClick={() => setStage("anki")} />
+      </nav>}
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-text-3">
+        {units.length > 0 && <button type="button" className="underline hover:text-text-1" onClick={() => setStage("units")}>☰ Units ({units.length})</button>}
+        {unit && <button type="button" className="underline hover:text-text-1" onClick={() => setStage("export")}>📝 Export to Obsidian</button>}
+        <button type="button" className="underline hover:text-text-1" onClick={() => setStage("settings")}>⏱ Recall settings</button>
+        <span className="ml-auto">Studied {minutes(totalStudy)}</span>
+      </div>
+    </div>
+
+    {stage !== "home" && sheetTitle && <CompanionSheet title={sheetTitle} onClose={close}>
+      {error && <p role="alert" className="mb-3 text-sm text-text-2">{error}</p>}
+      {unit && stage === "read" && <ReadUnit unit={unit} pages={pages} progress={unitProgress} objectives={unitObjectives} sourceUrl={sourceUrl} onOpenSource={onOpenSource}
+        onSlide={n => saveUnit(unit.id, () => ({ lastSlide: n }))} onDone={() => setStage("rebuild")} />}
+      {unit && stage === "rebuild" && <RebuildUnit unit={unit} pages={pages} objectives={objectives} progress={unitProgress} ai={ai}
+        dueNow={countsAsRecall(unitProgress.recall, now)}
+        onChecked={async (explanation, result) => {
+          const score = reconstructionScore(result) ?? 0, at = Date.now();
+          let recall = null;
+          await saveUnit(unit.id, p => {
+            // A due check is graded and moves the schedule; any other rebuild starts it if needed.
+            recall = countsAsRecall(p.recall, at) ? recordRecall(p.recall, { score, at }, intervals) : startRecall(p.recall, at, intervals);
+            return { reconstruction: { explanation: explanation.slice(0, 4000), result, score, at, recallCheck: countsAsRecall(p.recall, at) },
+              attempts: (p.attempts || 0) + 1, coverage: nextCoverage(p.coverage, "studied"), recall };
+          });
+          if (recall) await indexRecall(unit, recall);
+          setStage("verify");
+        }} />}
+      {unit && stage === "verify" && <VerifyUnit unit={unit} pages={pages} progress={unitProgress} now={now} busy={busy} canQuiz={unitObjectives.length > 0}
+        onRetry={() => setStage("rebuild")} onReread={() => setStage("read")}
+        onCovered={async () => {
+          let recall = null;
+          await saveUnit(unit.id, p => { recall = startRecall(p.recall, Date.now(), intervals); return { coverage: "covered", coveredAt: p.coveredAt || Date.now(), recall }; });
+          if (recall) await indexRecall(unit, recall);
+          setStage("home");
+        }} onQuiz={() => quizUnit()} />}
+      {stage === "dashboard" && <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-2 gap-3">
+          <Tile label="Coverage" value={`${coverageCounts.pct}%`} sub={`${coverageCounts.covered}/${units.length} units covered`} />
+          <Tile label="Mastery" value={masteryCounts.total ? `${masteryCounts.ready}/${masteryCounts.total}` : "—"} sub="objectives shown on questions" />
+        </div>
+        <Row icon="🏁" label={exam ? `Lecture mastery exam · ${exam.count} questions` : "Lecture mastery exam"} disabled={busy || !exam}
+          hint={exam ? "every objective, earlier misses first" : "link objectives to units first"} onClick={runExam} />
         {relatedWeak.length > 0 && <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm">
           <input type="checkbox" checked={withRelated} onChange={e => setWithRelated(e.target.checked)} />
           <span>Pull in {relatedWeak.length} related weak spot{relatedWeak.length === 1 ? "" : "s"} from {[...new Set(relatedWeak.map(s => s.label))].join(", ")} <span className="text-xs text-text-3">(retest and mastery exam)</span></span>
         </label>}
-        <Action icon="🏁" label={exam ? `Lecture mastery exam · ${exam.count} questions` : "Lecture mastery exam"} disabled={busy || !exam}
-          hint={exam ? "every objective, earlier misses first" : "link objectives to units first"} onClick={runExam} />
-        <Action icon="🗂" label="Edit units" hint="merge, split, rename, set slide ranges, link objectives" onClick={() => setStage("edit")} />
-        <Action icon="📝" label="Export to Obsidian" hint="lecture note + TaskNotes tasks for open gaps" onClick={() => setStage("export")} />
-        <Action icon="🃏" label="Targeted Anki cards" hint="cards from your weak spots only · preview before anything is added" onClick={() => setStage("anki")} />
-        <div className="rounded-lg border border-border px-3 py-2 text-sm"><span className="mr-2">🃏</span>Anki cards for this unit: <AnkiSearchButton userId={userId} objectives={unitObjectives} label="this unit's objectives" /></div>
+        <LectureMasteryDashboard units={units} objectives={objectives} planRows={planRows} progress={state.progress} evidence={evidence}
+          now={now} intervals={intervals} misconceptions={misconceptions} busy={busy} onUnitAction={onUnitAction} onRetest={runRetest} onExam={runExam} exam={exam}
+          userId={userId} totalSlides={pages.length} blockObjectives={blockObjectives} blockLectureIds={blockLectureIds} />
       </div>}
-      {unit && stage !== "home" && <button type="button" className="mt-3 text-sm text-accent underline" onClick={() => setStage("home")}>← Back to unit actions</button>}
-    </div>
-
-    {unit && stage === "read" && <ReadUnit unit={unit} pages={pages} progress={unitProgress} objectives={unitObjectives} sourceUrl={sourceUrl} onOpenSource={onOpenSource}
-      onSlide={n => saveUnit(unit.id, () => ({ lastSlide: n }))} onDone={() => setStage("rebuild")} />}
-    {unit && stage === "rebuild" && <RebuildUnit unit={unit} pages={pages} objectives={objectives} progress={unitProgress} ai={ai}
-      dueNow={countsAsRecall(unitProgress.recall, now)}
-      onChecked={async (explanation, result) => {
-        const score = reconstructionScore(result) ?? 0, at = Date.now();
-        let recall = null;
-        await saveUnit(unit.id, p => {
-          // A due check is graded and moves the schedule; any other rebuild starts it if needed.
-          recall = countsAsRecall(p.recall, at) ? recordRecall(p.recall, { score, at }, intervals) : startRecall(p.recall, at, intervals);
-          return { reconstruction: { explanation: explanation.slice(0, 4000), result, score, at, recallCheck: countsAsRecall(p.recall, at) },
-            attempts: (p.attempts || 0) + 1, coverage: nextCoverage(p.coverage, "studied"), recall };
-        });
-        if (recall) await indexRecall(unit, recall);
-        setStage("verify");
-      }} />}
-    {unit && stage === "verify" && <VerifyUnit unit={unit} pages={pages} progress={unitProgress} now={now} busy={busy} canQuiz={unitObjectives.length > 0}
-      onRetry={() => setStage("rebuild")} onReread={() => setStage("read")}
-      onCovered={async () => {
-        let recall = null;
-        await saveUnit(unit.id, p => { recall = startRecall(p.recall, Date.now(), intervals); return { coverage: "covered", coveredAt: p.coveredAt || Date.now(), recall }; });
-        if (recall) await indexRecall(unit, recall);
-        setStage("home");
-      }} onQuiz={() => quizUnit()} />}
-    {stage === "edit" && <EditUnits units={units} pages={pages} objectives={objectives} onSave={next => save(s => ({ units: next, source: "manual",
-      currentUnitId: next.some(u => u.id === s.currentUnitId) ? s.currentUnitId : next[0]?.id || null }))
-      .then(() => recallStore.pruneLecture(userId, lectureId, next.map(u => u.id)).catch(() => {}))} onResegment={segment} working={!!working} />}
-    {stage === "export" && <CompanionExport lecture={lecture} title={title} termName={termName} blockName={blockName} units={units} progress={state.progress} objectives={objectives}
-      planRows={planRows} evidence={evidence || {}} misconceptions={misconceptions} intervals={intervals} studyMs={totalStudy} />}
-    {stage === "anki" && <CompanionAnkiCards userId={userId} lectureTitle={title} units={units} progress={state.progress} objectives={objectives} evidence={evidence || {}}
-      misconceptions={misconceptions} pages={pages} added={state.anki?.added || []} ai={ai}
-      onAdded={texts => save(s => ({ anki: { ...(s.anki || {}), added: [...(s.anki?.added || []), ...texts].slice(-500), at: Date.now() } }))} />}
-    {stage === "dashboard" && <LectureMasteryDashboard units={units} objectives={objectives} planRows={planRows} progress={state.progress} evidence={evidence}
-      now={now} intervals={intervals} misconceptions={misconceptions} busy={busy} onUnitAction={onUnitAction} onRetest={runRetest} onExam={runExam} exam={exam}
-      userId={userId} totalSlides={pages.length} blockObjectives={blockObjectives} blockLectureIds={blockLectureIds} />}
-
-    {units.length > 0 && <div className="rounded-xl border border-border bg-panel p-4">
-      <h3 className="text-sm font-semibold text-text-1">Units · {units.length}</h3>
-      <ol className="mt-2 divide-y divide-border rounded-lg border border-border">
-        {units.map((u, i) => {
-          const coverage = unitCoverage(state.progress, u.id), mastery = unitMastery(u, planRows);
-          return <li key={u.id} className={`flex flex-wrap items-center gap-2 px-3 py-2 text-sm ${i === index ? "bg-bg" : ""}`}>
-            <span className="min-w-0 flex-1"><span className="font-medium text-text-1">{i === index ? "▸ " : ""}{u.title}</span> <span className="text-xs text-text-3">slides {u.start}–{u.end}</span></span>
-            <span className="text-xs text-text-2">{COVERAGE_MARK[coverage]} {COVERAGE[coverage]}</span>
-            {related[u.id]?.length > 0 && <span className="w-full text-xs text-text-3">↔ related in {related[u.id].map(r => `${r.label} (${r.terms.join(", ")})`).join(" · ")}</span>}
-            <span className="text-xs text-text-2">{mastery.mark} {mastery.label}</span>
-            <RecallChip recall={state.progress?.[u.id]?.recall} now={now} intervals={intervals} onRecall={() => recallUnit(u)} />
-            <button type="button" className="rounded border border-border px-2 py-0.5 text-xs" onClick={() => goTo(i, "read")}>{coverage === "unstudied" ? "Study" : "Open"}</button>
-          </li>;
-        })}
-      </ol>
-    </div>}
+      {stage === "anki" && <div className="flex flex-col gap-3">
+        <div className="rounded-lg border border-border px-3 py-2 text-sm"><span className="mr-2" aria-hidden="true">🃏</span>Existing cards for this unit: <AnkiSearchButton userId={userId} objectives={unitObjectives} label="this unit's objectives" /></div>
+        <CompanionAnkiCards userId={userId} lectureTitle={title} units={units} progress={state.progress} objectives={objectives} evidence={evidence || {}}
+          misconceptions={misconceptions} pages={pages} added={state.anki?.added || []} ai={ai}
+          onAdded={texts => save(s => ({ anki: { ...(s.anki || {}), added: [...(s.anki?.added || []), ...texts].slice(-500), at: Date.now() } }))} />
+      </div>}
+      {stage === "export" && <CompanionExport lecture={lecture} title={title} termName={termName} blockName={blockName} units={units} progress={state.progress} objectives={objectives}
+        planRows={planRows} evidence={evidence || {}} misconceptions={misconceptions} intervals={intervals} studyMs={totalStudy} />}
+      {stage === "units" && <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap gap-2">
+          <Row icon="❓" label={`Quiz current section · ${microSize} questions`} disabled={busy || !unitObjectives.length}
+            hint={unitObjectives.length ? unit?.title : "link an objective to this unit under Edit units"} onClick={() => quizUnit()}
+            extra={<select aria-label="Micro quiz size" value={microSize} onChange={e => setMicroSize(Number(e.target.value))} className="rounded border border-border bg-panel px-1 text-xs">
+              {MICRO_SIZES.map(n => <option key={n} value={n}>{n}</option>)}</select>} />
+        </div>
+        <ol className="divide-y divide-border rounded-lg border border-border">
+          {units.map((u, i) => {
+            const coverage = unitCoverage(state.progress, u.id), mastery = unitMastery(u, planRows);
+            return <li key={u.id} className={`flex flex-wrap items-center gap-2 px-3 py-2 text-sm ${i === index ? "bg-bg" : ""}`}>
+              <span className="min-w-0 flex-1"><span className="font-medium text-text-1">{i === index ? "▸ " : ""}{u.title}</span> <span className="text-xs text-text-3">slides {u.start}–{u.end}</span></span>
+              <span className="text-xs text-text-2">{COVERAGE_MARK[coverage]} {COVERAGE[coverage]}</span>
+              {related[u.id]?.length > 0 && <span className="w-full text-xs text-text-3">↔ related in {related[u.id].map(r => `${r.label} (${r.terms.join(", ")})`).join(" · ")}</span>}
+              <span className="text-xs text-text-2">{mastery.mark} {mastery.label}</span>
+              <RecallChip recall={state.progress?.[u.id]?.recall} now={now} intervals={intervals} onRecall={() => recallUnit(u)} />
+              <button type="button" className="rounded border border-border px-2 py-0.5 text-xs" onClick={() => goTo(i, "read")}>{coverage === "unstudied" ? "Study" : "Open"}</button>
+            </li>;
+          })}
+        </ol>
+        <button type="button" className="self-start rounded border border-border px-3 py-1.5 text-sm" onClick={() => setStage("edit")}>🗂 Edit units</button>
+      </div>}
+      {stage === "edit" && <EditUnits units={units} pages={pages} objectives={objectives} onSave={next => save(s => ({ units: next, source: "manual",
+        currentUnitId: next.some(u => u.id === s.currentUnitId) ? s.currentUnitId : next[0]?.id || null }))
+        .then(() => recallStore.pruneLecture(userId, lectureId, next.map(u => u.id)).catch(() => {}))} onResegment={segment} working={!!working} />}
+      {stage === "settings" && <RecallBar dueUnits={dueUnits} nextUnit={nextUnit} nextDue={nextDue} now={now} intervals={intervals} onRecall={recallUnit} onSaveIntervals={saveIntervals} />}
+    </CompanionSheet>}
   </section>;
+}
+
+function RecallHeaderChip({ dueUnits, nextUnit, nextDue, now, recall, intervals, onRecall }) {
+  const chip = "rounded-full border px-2.5 py-0.5 text-xs";
+  if (dueUnits.length) return <button type="button" onClick={() => onRecall(dueUnits[0])} className={`${chip} border-accent font-semibold text-accent`}>
+    ⏰ Recall due · {dueUnits[0].title}{dueUnits.length > 1 ? ` +${dueUnits.length - 1}` : ""}</button>;
+  if (Number.isFinite(nextDue) && nextUnit) return <span className={`${chip} border-border text-text-2`} title={`Next closed-book recall: ${nextUnit.title}`}>⏰ Recall in <span className="font-mono">{formatCountdown(nextDue - now)}</span></span>;
+  if (recall?.done) { const r = retentionStatus(recall, intervals); return <span className={`${chip} border-border text-text-2`}>{r.mark} {r.label}</span>; }
+  return null;
 }
 
 function RecallChip({ recall, now, intervals, onRecall }) {
@@ -333,15 +370,17 @@ function statusLabel(coverage, progress) {
   return COVERAGE[coverage];
 }
 
-function Stat({ label, value, sub }) {
-  return <div className="rounded-lg border border-border p-3"><div className="text-xs text-text-3">{label}</div>
+function Tile({ label, value, sub }) {
+  return <div className="rounded-xl border border-border px-4 py-3"><div className="text-xs text-text-3">{label}</div>
     <div className="mt-1 text-lg font-semibold text-text-1">{value}</div>{sub && <div className="text-[11px] text-text-3">{sub}</div>}</div>;
 }
 
-function Action({ icon, label, hint, onClick, disabled, extra }) {
-  return <div className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 hover:border-accent">
-    <button type="button" disabled={disabled} onClick={onClick} className="flex min-h-9 flex-1 items-center gap-3 text-left text-sm text-text-1 disabled:opacity-50">
-      <span aria-hidden="true">{icon}</span><span className="flex-1">{label}{hint && <span className="ml-2 text-xs text-text-3">{hint}</span>}</span><span aria-hidden="true">›</span>
+function Row({ icon, label, hint, onClick, disabled, extra }) {
+  return <div className="flex w-full items-center gap-2 rounded-xl border border-border px-4 py-1 transition-colors hover:border-accent">
+    <button type="button" disabled={disabled} onClick={onClick} className="flex min-h-11 flex-1 items-center gap-3 text-left text-sm text-text-1 disabled:opacity-50">
+      <span aria-hidden="true" className="text-base">{icon}</span>
+      <span className="min-w-0 flex-1"><span className="block font-medium">{label}</span>{hint && <span className="block truncate text-xs text-text-3">{hint}</span>}</span>
+      <span aria-hidden="true" className="text-text-3">›</span>
     </button>{extra}
   </div>;
 }

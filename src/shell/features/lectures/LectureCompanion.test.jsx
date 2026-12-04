@@ -28,10 +28,12 @@ it("segments the lecture, walks read → rebuild → check, and launches a unit 
   expect(companionStore.read(null, "L62").units.map(u => u.title)).toEqual(["Narcolepsy", "Obstructive sleep apnea"]);
   await act(async () => render());
   expect(host.textContent).toContain("Current unit: Narcolepsy");
-  expect(host.textContent).toContain("○ Unstudied");
+  expect(host.textContent).toContain("Unit status");
+  expect(host.textContent).toContain("Unstudied");
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
 
-  await click(host, 'Study "Narcolepsy"');
-  expect(host.textContent).toContain("Read · Narcolepsy");
+  await click(host, "Study next section");
+  expect(host.querySelector('[role="dialog"]').textContent).toContain("Read · Narcolepsy");
   await click(host, "Next →");
   await click(host, "Close slides");
   const box = host.querySelector('textarea[aria-label="Your reconstruction"]');
@@ -52,7 +54,10 @@ it("segments the lecture, walks read → rebuild → check, and launches a unit 
   await click(host, "Mark unit covered");
   await flush(); await act(async () => render());
   expect(companionStore.read(null, "L62").progress[unitId].coverage).toBe("covered");
-  expect(host.textContent).toContain("✓ Covered");
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(host.textContent).toContain("Covered · quizzed");
+  await click(host, "☰ Units");
+  expect(host.querySelector('[role="dialog"]').textContent).toContain("✓ Covered");
   act(() => root.unmount());
 });
 
@@ -90,7 +95,7 @@ it("schedules spaced recall after a rebuild, alerts when due, and a passed check
 
   vi.setSystemTime(T0 + 6 * 60000);
   ({ host, root, render } = await mount());
-  expect(host.textContent).toContain("⏰ Recall due:");
+  expect(host.textContent).toContain("⏰ Recall due · Narcolepsy");
   await click(host, "⏰ Recall due");
   expect(host.textContent).toContain("⏰ Recall check · Narcolepsy");
   await write(host);
@@ -116,12 +121,12 @@ it("retests weaknesses with fresh questions (misconceptions first), opens the ma
   const host = document.createElement("div"), root = createRoot(host);
   await act(async () => root.render(<LectureCompanion userId={null} lecture={{ id: "L64" }} title="NB 62" text={text} objectives={objectives} planRows={planRows} evidence={evidence} onQuiz={onQuiz} ai={vi.fn()} />));
   await flush();
-  expect(host.textContent).toContain("⚠ 1 recurring wrong association first");
+  expect(host.textContent).toContain("⚠ 1 recurring");
   await click(host, "Retest weaknesses · 4 fresh questions");
   expect(onQuiz).toHaveBeenLastCalledWith(4, [{ ...objectives[1], _pageRanges: [[5, 6]] }, { ...objectives[0], _pageRanges: [[1, 4]] }], expect.stringContaining('Picked "Central sleep apnea" on 2 questions'));
+  await click(host, "Audit objective coverage");
   await click(host, "Lecture mastery exam · 15 questions");
   expect(onQuiz).toHaveBeenLastCalledWith(15, [objectives[1], objectives[0]], expect.stringContaining("Lecture Mastery Exam (15 questions)"));
-  await click(host, "Mastery dashboard");
   expect(host.textContent).toContain("⚠ Recurring wrong associations · 1");
   expect(host.querySelector('[aria-label="Objective mastery matrix"]').textContent).toContain("Explain OSA");
   expect(host.textContent).toContain("Study this unit");
@@ -137,7 +142,7 @@ it("ends a unit on ✓ recalled at 5 and 15 min after passing both checks", asyn
   await act(async () => root.render(<LectureCompanion userId={null} lecture={{ id: "L65" }} title="NB 62" text={text} objectives={objectives} planRows={[]} onQuiz={vi.fn()} ai={vi.fn()} />));
   await flush();
   expect(host.textContent).toContain("✓ Recalled at 5 and 15 min");
-  await click(host, "Mastery dashboard");
+  await click(host, "Audit objective coverage");
   expect(host.textContent).not.toContain("Next recall in");
   act(() => root.unmount());
 });
@@ -154,9 +159,13 @@ it("shows related lectures on units and can pull related weak spots into a retes
   await act(async () => root.render(<LectureCompanion userId={null} lecture={{ id: "L66" }} title="NB 62" text={text} objectives={objs} planRows={[{ id: "o1", attempts: 3, correct: 1, ready: false, state: "struggling" }]}
     evidence={{ objectives: { x1: { attempts: 2, correct: 0 } } }} blockObjectives={blockObjectives} blockLectures={[{ id: "L61", lectureNumber: 61, lectureTitle: "Sleep" }]} onQuiz={onQuiz} ai={vi.fn()} />));
   await flush();
+  await click(host, "☰ Units");
   expect(host.textContent).toContain("↔ related in Lecture 61 · Sleep (hypocretin, neuron, cataplexy)");
+  await click(host, "✕ Close");
+  await click(host, "Audit objective coverage");
   const box = [...host.querySelectorAll('input[type="checkbox"]')].find(b => b.parentElement.textContent.includes("related weak spot"));
   await act(async () => box.click());
+  await click(host, "✕ Close");
   await click(host, "Retest weaknesses ·");
   expect(onQuiz.mock.calls.at(-1)[2]).toContain("- Lecture 61 · Sleep: Hypocretin neurons stabilize wakefulness");
   act(() => root.unmount());
@@ -173,7 +182,7 @@ it("shows learning trends in the mastery dashboard for the lecture and the block
   await act(async () => root.render(<LectureCompanion userId={null} lecture={{ id: "L67" }} title="NB 62" text={text} objectives={objectives} planRows={[]} evidence={evidence}
     blockObjectives={[...objectives.map(o => ({ ...o, linkedLecId: "L67" })), { id: "o9", linkedLecId: "L68", objective: "x" }]} onQuiz={vi.fn()} ai={vi.fn()} />));
   await flush();
-  await click(host, "Mastery dashboard");
+  await click(host, "Audit objective coverage");
   const table = () => host.querySelector('[aria-label="Learning trends"]').textContent;
   expect(table()).toContain("100% (1/1)");
   expect(table()).toContain("0% (0/1)");
@@ -181,4 +190,28 @@ it("shows learning trends in the mastery dashboard for the lecture and the block
   await click(host, "Whole block");
   expect(table()).toContain("50% (1/2)");
   act(() => root.unmount());
+});
+
+it("keeps the card simple and opens heavier surfaces in a focused sheet that Escape closes", async () => {
+  memory.clear();
+  companionStore.change(null, "L69", () => ({ units: [{ id: "a", title: "Narcolepsy", start: 1, end: 4, objectiveIds: ["o1"] }], currentUnitId: "a", source: "ai" }));
+  await flush();
+  const host = document.createElement("div"), root = createRoot(host);
+  document.body.appendChild(host);
+  await act(async () => root.render(<LectureCompanion userId={null} lecture={{ id: "L69" }} title="NB 62" text={text} objectives={objectives} planRows={[]} onQuiz={vi.fn()} ai={vi.fn()} />));
+  await flush();
+  const rows = [...host.querySelectorAll('nav[aria-label="Companion actions"] button')].map(b => b.querySelector(".font-medium")?.textContent);
+  expect(rows).toEqual(["Study next section", "Test independent recall", "Generate clinical quiz", "Audit objective coverage", "Retest weaknesses", "Generate targeted Anki cards"]);
+  expect(host.textContent).not.toContain("Units · 1");
+  const trigger = [...host.querySelectorAll("button")].find(b => b.textContent.includes("Audit objective coverage"));
+  trigger.focus();
+  await act(async () => trigger.click());
+  const dialog = host.querySelector('[role="dialog"]');
+  expect(dialog.getAttribute("aria-modal")).toBe("true");
+  expect(document.activeElement).toBe(dialog);
+  await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  act(() => root.unmount());
+  host.remove();
 });
