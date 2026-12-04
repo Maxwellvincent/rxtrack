@@ -44,6 +44,6 @@ export function LectureMasteryDashboard({ units, objectives, planRows, progress,
         {MATRIX_COLUMNS.map(c => <td key={c.key} className="px-1 text-center font-mono text-xs" aria-label={`${c.label}: ${m.cells[c.key] ? "yes" : "no"}`}>{m.cells[c.key] ? "✓" : "○"}</td>)}
       </tr>)}</tbody>
     </table></div>
-    <p className="text-xs text-text-3">✓ yes · ○ not yet. Reconstructed = rebuild scored 70%+. Applied = a correct clinical-application question. Retained = passed a recall check a day or more out.</p>
+    <p className="text-xs text-text-3">✓ yes · ○ not yet. Reconstructed = rebuild scored 70%+. Applied = a correct clinical-application question. Retained = passed every scheduled recall check.</p>
   </div>;
 }

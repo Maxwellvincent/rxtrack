@@ -1,4 +1,4 @@
-import { unitCoverage, unitMastery, recallDue, formatCountdown } from "./lectureCompanion.js";
+import { unitCoverage, unitMastery, recallDue, formatCountdown, retentionStatus } from "./lectureCompanion.js";
 import { isIndependentAttempt } from "./practiceAssistance.js";
 
 /**
@@ -102,7 +102,7 @@ export function unitDashboardRows(units = [], progress = {}, planRows = [], now 
     else if (mastery.mark === "⚠" || mastery.mark === "◐") next = { key: "retest", label: "Retest weaknesses" };
     else if (coverage !== "covered") next = { key: "cover", label: "Mark covered after checking" };
     else if (recall?.dueAt) next = { key: "wait", label: `Next recall in ${formatCountdown(recall.dueAt - now)}` };
-    else next = { key: "done", label: "✓ Nothing due" };
+    else next = { key: "done", label: recall?.done ? `✓ ${retentionStatus(recall).label}` : "✓ Nothing due" };
     return { unit: u, coverage, mastery, recall, next };
   });
 }
@@ -120,7 +120,8 @@ export const MATRIX_COLUMNS = [
  * studied: a linked unit is in progress or covered; reconstructed: a linked
  * unit's rebuild scored ≥ 70%; tested: any question answered; applied: a
  * correct second- or third-order (clinical application) answer; retained: a
- * linked unit passed a recall check a day or more out (or finished the schedule).
+ * linked unit finished its recall schedule (or passed a third check, when longer
+ * intervals are configured).
  */
 export function objectiveMatrix(objectives = [], units = [], progress = {}, planRows = [], evidence = {}) {
   return objectives.map(o => {

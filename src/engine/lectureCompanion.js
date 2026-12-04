@@ -248,7 +248,8 @@ export function scopeObjectivesToUnit(objectives = [], unit) {
 // After a unit is first rebuilt or marked covered, closed-book recall checks
 // come due at growing intervals (minutes). Passing moves the unit one step out;
 // missing moves it one step back, so the next check comes sooner.
-export const DEFAULT_RECALL_MINUTES = [5, 15, 1440, 4320, 10080, 20160];
+// Short-term recall only by default (5 then 15 min); longer checks can be added in the interval editor.
+export const DEFAULT_RECALL_MINUTES = [5, 15];
 export const RECALL_PASS = 0.7;
 const MIN = 60000;
 
@@ -291,15 +292,24 @@ export function recordRecall(recall, { score, at, mode = "write-up" }, minutes =
   const passed = Number(score) >= RECALL_PASS;
   const history = [...(current.history || []), { at, score: Number(score) || 0, passed, mode, step: current.step || 0, independent: true }].slice(-20);
   const step = passed ? (current.step || 0) + 1 : Math.max(0, (current.step || 0) - 1);
-  if (passed && step >= list.length) return { ...current, step, history, dueAt: null, done: true, doneAt: at };
+  if (passed && step >= list.length) return { ...current, step, history, dueAt: null, done: true, doneAt: at, recalledAt: list };
   return { ...current, step, history, dueAt: at + list[Math.min(step, list.length - 1)] * MIN, done: false };
 }
 
 /** Retention for a unit from its recall checks (separate from coverage and question mastery). */
+/** "Recalled at 5 and 15 min" / "Recalled at 5 min, 15 min and 1 d". */
+export function recalledLabel(minutes = DEFAULT_RECALL_MINUTES) {
+  const list = recallIntervals(minutes);
+  const allMin = list.every(m => formatInterval(m).endsWith(" min"));
+  const parts = allMin ? list.map(String) : list.map(formatInterval);
+  const joined = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+  return `Recalled at ${joined}${allMin ? " min" : ""}`;
+}
+
 export function retentionStatus(recall, minutes = DEFAULT_RECALL_MINUTES) {
   const total = recallIntervals(minutes).length;
   if (!recall) return { mark: "○", label: "No recall yet", key: "none" };
-  if (recall.done) return { mark: "✓", label: "Retention verified", key: "verified" };
+  if (recall.done) return { mark: "✓", label: recalledLabel(recall.recalledAt || minutes), key: "verified" };
   const last = recall.history?.at(-1);
   if (last && !last.passed) return { mark: "⚠", label: `Slipping · step ${recall.step}/${total}`, key: "slipping" };
   return { mark: "◐", label: `Recall ${recall.step}/${total}`, key: "building" };

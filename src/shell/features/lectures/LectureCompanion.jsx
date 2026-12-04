@@ -383,7 +383,7 @@ function VerifyUnit({ unit, pages, progress, now, busy, canQuiz, onRetry, onRere
   return <div className="rounded-xl border border-border bg-panel p-4">
     <h3 className="text-base font-semibold text-text-1">Checked against slides {unit.start}–{unit.end}</h3>
     <p className="mt-1 text-sm text-text-2">{score == null ? "" : `${Math.round(score * 100)}% of checked points right. `}{r.summary}</p>
-    {progress.reconstruction.recallCheck && <p className="mt-1 text-sm font-semibold text-text-1">{progress.reconstruction.score >= RECALL_PASS ? "✓ Recall check passed" : "✕ Recall check below 70%"}{progress.recall?.done ? " · retention verified" : progress.recall?.dueAt ? ` · next check in ${formatCountdown(progress.recall.dueAt - now)}` : ""}</p>}
+    {progress.reconstruction.recallCheck && <p className="mt-1 text-sm font-semibold text-text-1">{progress.reconstruction.score >= RECALL_PASS ? "✓ Recall check passed" : "✕ Recall check below 70%"}{progress.recall?.done ? ` · ✓ ${retentionStatus(progress.recall).label.toLowerCase()}` : progress.recall?.dueAt ? ` · next check in ${formatCountdown(progress.recall.dueAt - now)}` : ""}</p>}
     {!progress.reconstruction.recallCheck && progress.recall?.dueAt && <p className="mt-1 text-xs text-text-3">⏱ First recall check in {formatCountdown(progress.recall.dueAt - now)}.</p>}
     <Group title="✓ Correct" items={r.correct.map((t, i) => <li key={i}>{t}</li>)} />
     <Group title="○ Missing" items={r.missing.map((m, i) => <li key={i}>{m.point}{slide(m.slide)}</li>)} />

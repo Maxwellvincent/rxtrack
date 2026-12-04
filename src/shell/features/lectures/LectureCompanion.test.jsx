@@ -127,3 +127,17 @@ it("retests weaknesses with fresh questions (misconceptions first), opens the ma
   expect(host.textContent).toContain("Study this unit");
   act(() => root.unmount());
 });
+
+it("ends a unit on ✓ recalled at 5 and 15 min after passing both checks", async () => {
+  memory.clear();
+  companionStore.change(null, "L65", () => ({ units: [{ id: "a", title: "Narcolepsy", start: 1, end: 4, objectiveIds: ["o1"] }], currentUnitId: "a", source: "ai",
+    progress: { a: { coverage: "covered", recall: { step: 2, done: true, dueAt: null, recalledAt: [5, 15], history: [] } } } }));
+  await flush();
+  const host = document.createElement("div"), root = createRoot(host);
+  await act(async () => root.render(<LectureCompanion userId={null} lecture={{ id: "L65" }} title="NB 62" text={text} objectives={objectives} planRows={[]} onQuiz={vi.fn()} ai={vi.fn()} />));
+  await flush();
+  expect(host.textContent).toContain("✓ Recalled at 5 and 15 min");
+  await click(host, "Mastery dashboard");
+  expect(host.textContent).not.toContain("Next recall in");
+  act(() => root.unmount());
+});

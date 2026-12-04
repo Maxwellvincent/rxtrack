@@ -17,8 +17,8 @@ it("indexes, removes and prunes unit recall entries", async () => {
   expect(Object.keys(store.read(null).entries)).toEqual(["L1:u2"]);
 });
 
-it("saves custom intervals and defaults to 5 min, 15 min, 1 d …", async () => {
-  expect(store.settings.read(null).minutes).toEqual([5, 15, 1440, 4320, 10080, 20160]);
+it("saves custom intervals and defaults to 5 then 15 min", async () => {
+  expect(store.settings.read(null).minutes).toEqual([5, 15]);
   await store.settings.save(null, [10, 20]);
   expect(store.settings.read(null).minutes).toEqual([10, 20]);
 });
