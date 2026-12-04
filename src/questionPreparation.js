@@ -94,7 +94,7 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
   // Keep the cheaper routine model and the escalation model as capacity fallbacks.
   const cloudTiers = ["quality", "routine", "escalation"].filter(tier => advertisedCloudTiers.includes(tier));
   const remoteFallbacks = [...new Set(capability?.fallbackWriters || [])]
-    .filter(provider => ["openrouter", "openai"].includes(provider));
+    .filter(provider => ["claude", "openrouter", "openai"].includes(provider));
   // Gemini (fast, paid) is tried after Ollama Cloud and before Codex, which
   // averages ~50 seconds a call and shares the development quota.
   const geminiAvailable = capability?.geminiWriter === "gemini-api" || (capability?.fallbackWriters || []).includes("gemini-api");

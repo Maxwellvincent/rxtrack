@@ -283,3 +283,17 @@ it("tries Gemini after Ollama Cloud and before Codex, and never falls back to lo
   expect(backends).toEqual(["ollama-cloud", "gemini-api"]);
   expect(deps.localFallbackAvailable).toBe(false);
 });
+it("falls back to the Claude CLI when Codex, Ollama Cloud and Gemini are all limited", async () => {
+  questionPreparationCapabilities.mockResolvedValue({
+    writer: "codex", reviewer: "codex", fallbackWriter: "ollama-cloud", geminiWriter: "gemini-api",
+    fallbackWriters: ["ollama-cloud", "gemini-api", "claude"], cloudTiers: [{ tier: "routine" }],
+  });
+  const call = vi.fn()
+    .mockRejectedValueOnce(new Error("ollama-cloud HTTP 429"))
+    .mockRejectedValueOnce(new Error("gemini-api HTTP 402 prepayment credits are depleted"))
+    .mockRejectedValueOnce(new Error("Codex usage limit reached"))
+    .mockResolvedValue({ questions: [] });
+  const deps = await questionPreparationDeps(call);
+  await deps.callAIJSON("system", "draft");
+  expect(call.mock.calls.map(args => args[6].bridgeBackend).at(-1)).toBe("claude");
+});
