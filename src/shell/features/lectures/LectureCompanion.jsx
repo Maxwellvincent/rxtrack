@@ -5,6 +5,7 @@ import * as companionStore from "../../../stores/lectureCompanion.js";
 import * as recallStore from "../../../stores/recallSchedule.js";
 import { recurringMisconceptions, weaknessRetest, masteryExamPlan } from "../../../engine/lectureMastery.js";
 import { LectureMasteryDashboard } from "./LectureMasteryDashboard.jsx";
+import { CompanionAnkiCards } from "./CompanionAnkiCards.jsx";
 import { AnkiSearchButton } from "../anki/AnkiSearchButton.jsx";
 import {
   COVERAGE, COVERAGE_MARK, FRAMEWORKS, SEGMENT_SYSTEM, VERIFY_SYSTEM, currentUnitIndex, fallbackUnits, lecturePages, mergeWithNext,
@@ -210,6 +211,7 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
         <Action icon="🏁" label={exam ? `Lecture mastery exam · ${exam.count} questions` : "Lecture mastery exam"} disabled={busy || !exam}
           hint={exam ? "every objective, earlier misses first" : "link objectives to units first"} onClick={runExam} />
         <Action icon="🗂" label="Edit units" hint="merge, split, rename, set slide ranges, link objectives" onClick={() => setStage("edit")} />
+        <Action icon="🃏" label="Targeted Anki cards" hint="cards from your weak spots only · preview before anything is added" onClick={() => setStage("anki")} />
         <div className="rounded-lg border border-border px-3 py-2 text-sm"><span className="mr-2">🃏</span>Anki cards for this unit: <AnkiSearchButton userId={userId} objectives={unitObjectives} label="this unit's objectives" /></div>
       </div>}
       {unit && stage !== "home" && <button type="button" className="mt-3 text-sm text-accent underline" onClick={() => setStage("home")}>← Back to unit actions</button>}
@@ -242,6 +244,9 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
     {stage === "edit" && <EditUnits units={units} pages={pages} objectives={objectives} onSave={next => save(s => ({ units: next, source: "manual",
       currentUnitId: next.some(u => u.id === s.currentUnitId) ? s.currentUnitId : next[0]?.id || null }))
       .then(() => recallStore.pruneLecture(userId, lectureId, next.map(u => u.id)).catch(() => {}))} onResegment={segment} working={!!working} />}
+    {stage === "anki" && <CompanionAnkiCards userId={userId} lectureTitle={title} units={units} progress={state.progress} objectives={objectives} evidence={evidence || {}}
+      misconceptions={misconceptions} pages={pages} added={state.anki?.added || []} ai={ai}
+      onAdded={texts => save(s => ({ anki: { ...(s.anki || {}), added: [...(s.anki?.added || []), ...texts].slice(-500), at: Date.now() } }))} />}
     {stage === "dashboard" && <LectureMasteryDashboard units={units} objectives={objectives} planRows={planRows} progress={state.progress} evidence={evidence}
       now={now} intervals={intervals} misconceptions={misconceptions} busy={busy} onUnitAction={onUnitAction} onRetest={runRetest} onExam={runExam} exam={exam} />}
 
