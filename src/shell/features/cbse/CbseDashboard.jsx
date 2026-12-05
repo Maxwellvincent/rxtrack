@@ -26,6 +26,8 @@ import { studyDayKey, studyDayRange } from "../../../studyDay.js";
 import { ScoreReportUpload } from "../exam/ScoreReportUpload.jsx";
 import { ReportTargets } from "./ReportTargets.jsx";
 import { BsceMap } from "./BsceMap.jsx";
+import { Sheet } from "../../../ui/Sheet.jsx";
+import { PracticeModeTabs } from "../lectures/PracticeModeTabs.jsx";
 import { reportTargetRows } from "../../logic/reportTargets.js";
 import { GENERATED_TARGET, topUpCategoryQuestions } from "../../logic/reportTargetTopUp.js";
 import * as generatedStore from "../../../stores/generatedQuestions.js";
@@ -45,6 +47,10 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
   const examName = block.name || "CBSE Prep";
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [importBlock, setImportBlock] = useState("");
+  const [sheet, setSheet] = useState(null);
+  const closeSheet = useCallback(() => setSheet(null), []);
+  const [pageTab, setPageTab] = useState(() => { try { return localStorage.getItem("rxt-cbse-tab") || "systems"; } catch { return "systems"; } });
+  const chooseTab = id => { setPageTab(id); try { localStorage.setItem("rxt-cbse-tab", id); } catch { /* per-device convenience only */ } };
   const [examStart, setExamStart] = useState(block.examDate || "2026-12-09"), [examEnd, setExamEnd] = useState(block.examWindowEnd || "2026-12-10");
   useEffect(() => {
     let alive = true;
@@ -155,46 +161,72 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
   const countValid = Number.isInteger(Number(count)) && Number(count) >= 1 && Number(count) <= 80;
   const field = "mt-1 block rounded-lg border border-border bg-bg p-2";
   const grades = Object.values(schoolResults.data || {}).sort((a,b) => String(b.date).localeCompare(String(a.date))).slice(0,10);
-  return <div className="mx-auto max-w-6xl space-y-6 p-5 sm:p-8">
-    <header>
-      <h1 className="text-3xl font-bold">{examName}</h1>
-      <p className="mt-1 text-sm text-text-2">Exam {block.examDate || examStart} – {block.examWindowEnd || examEnd} · <strong className="text-text-1">{days} days left</strong>{!loading && progress.answered > 0 && <> · {progress.answered} answered · {percent(progress.accuracy)} correct</>}</p>
+  const esoftDone = esoftRows.filter(row => row.status === "done").length;
+  const tabs = [
+    { id: "systems", label: "Systems" },
+    ...(esoftRows.length ? [{ id: "esoft", label: "ESoft quizzes", badge: `${esoftDone}/${esoftRows.length}` }] : []),
+    { id: "reports", label: "Report targets" },
+    { id: "history", label: "History", badge: progress.history.length ? String(progress.history.length) : "" },
+  ];
+  const tab = tabs.some(item => item.id === pageTab) ? pageTab : "systems";
+  return <div className="mx-auto max-w-6xl space-y-5 p-5 sm:p-8">
+    <header className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 className="text-3xl font-bold">{examName}</h1>
+        <p className="mt-1 text-sm text-text-2">Exam {block.examDate || examStart} – {block.examWindowEnd || examEnd} · <strong className="text-text-1">{days} days left</strong>{!loading && progress.answered > 0 && <> · {progress.answered} answered · {percent(progress.accuracy)} correct</>}</p>
+      </div>
+      <button type="button" className="rounded-lg border border-border px-3 py-2 text-sm text-text-2 hover:text-text-1" onClick={() => setSheet("sources")}>Sources &amp; dates</button>
     </header>
     {loading && <p role="status">Loading school sources and performance across your terms…</p>}
     {(error || loadError) && <div role="alert" className="rounded-lg border border-bad p-3">{error || loadError}<button className="ml-3 underline" onClick={() => setRefresh(value => value+1)}>Reload results</button></div>}
-    {!loading && !loadError && <section aria-label="Practice" className="rounded-xl border-2 border-accent p-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div><h2 className="text-lg font-semibold">Today&apos;s set</h2><p className="mt-1 text-sm text-text-2">{daily.phase === "other-exam" ? `Exam day for your other block: no set planned (optional ${todayCount}).` : `${todayCount} timed questions across every term: misses from earlier days first, then weak areas and unseen.`}{daily.count > 0 && <> · {doneToday >= daily.count ? `✓ ${doneToday} answered today` : `${doneToday}/${daily.count} answered today`}</>}{daily.phase === "alongside" && ` · ${BSCE_PER_DAY} a day until ${daily.nextOther}, then a bigger set`}</p></div>
-        <div className="flex flex-wrap gap-2">
-          {open.map(s => <button key={s.sessionId} className="rounded-lg border border-accent px-4 py-3 font-semibold" onClick={() => { setReviewing(false); setActive(s.sessionId); }}>Resume {s.format === "exam" ? "exam" : "quiz"} · {s.questions?.length} Qs</button>)}
-          <button disabled={busy || !pool.questions.length} className="rounded-lg bg-accent px-5 py-3 font-semibold text-white disabled:opacity-40" onClick={startTodaySet}>Start today&apos;s set</button>
-        </div>
+    {!loading && !loadError && <section aria-label="Practice" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border-2 border-accent px-5 py-4">
+      <div className="min-w-0">
+        <h2 className="text-lg font-semibold">Today&apos;s set <span className="text-sm font-normal text-text-2">· {todayCount} timed{daily.count > 0 && <> · {doneToday >= daily.count ? `✓ ${doneToday} answered today` : `${doneToday}/${daily.count} answered today`}</>}</span></h2>
+        <p className="text-sm text-text-2">{daily.phase === "other-exam" ? `Exam day for your other block: no set planned (optional ${todayCount}).` : "Earlier misses first, then weak areas and unseen, across every term."}{daily.phase === "alongside" && ` ${BSCE_PER_DAY} a day until ${daily.nextOther}, then a bigger set.`}</p>
       </div>
-      <details className="mt-4 border-t border-border pt-3"><summary className="cursor-pointer text-sm font-semibold text-text-2">Custom practice</summary>
-        <div className="mt-3 flex flex-wrap items-end gap-3">
-          <label className="text-sm">Questions<input aria-label="Question count" type="number" min="1" max="80" value={count} onChange={e => setCount(e.target.value)} className={`${field} w-24`} /></label>
-          <label className="text-sm">Focus<select value={mode} onChange={e => setMode(e.target.value)} className={field}><option value="balanced">Mixed review</option><option value="weak">Weak areas & missed questions</option><option value="unseen">Unseen school questions</option></select></label>
-          <label className="text-sm">Source<select aria-label="Question source" value={source} onChange={e => setSource(e.target.value)} className={field}>{CBSE_SOURCE_OPTIONS.map(option => <option key={option.id} value={option.id} disabled={!sourceCounts[option.id]}>{option.label} ({sourceCounts[option.id] || 0})</option>)}</select></label>
-          <label className="text-sm">Term<select aria-label="Term" value={term} onChange={e => setTerm(e.target.value)} className={field}><option value="all">All terms</option>{poolTerms.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
-          <button disabled={busy || !countValid} className="rounded-lg bg-accent px-4 py-2.5 font-semibold text-white disabled:opacity-40" onClick={() => launch("practice")}>Practice quiz</button>
-          <button disabled={busy || !countValid} className="rounded-lg border border-accent px-4 py-2.5 font-semibold disabled:opacity-40" onClick={() => launch("exam")}>Timed practice exam</button>
-        </div>
-        <p className="mt-2 text-xs text-text-3">{term === "all" ? pool.questions.length : sourceCounts.all} eligible original questions{source !== "all" ? ` · ${sourceCounts[source] || 0} ${sourceLabel}` : ""} · timed at 72 s per question</p>
-      </details>
+      <div className="flex flex-wrap gap-2">
+        {open.map(s => <button key={s.sessionId} className="rounded-lg border border-accent px-4 py-2.5 font-semibold" onClick={() => { setReviewing(false); setActive(s.sessionId); }}>Resume {s.format === "exam" ? "exam" : "quiz"} · {s.questions?.length} Qs</button>)}
+        <button disabled={busy || !pool.questions.length} className="rounded-lg bg-accent px-5 py-2.5 font-semibold text-white disabled:opacity-40" onClick={startTodaySet}>Start today&apos;s set</button>
+        <button type="button" className="rounded-lg border border-border px-4 py-2.5 text-sm font-semibold text-text-2 hover:text-text-1" onClick={() => setSheet("custom")}>Custom…</button>
+      </div>
     </section>}
-    {!loading && !loadError && <EsoftChecklist rows={esoftRows} busy={busy} onPractice={practiceEsoft} missedOf={esoftMissed} blocks={fileBlocks} onFile={fileEsoft} guessOf={row => guessHomeBlock(row.id, fileBlocks)} />}
-    {!loading && !loadError && <BsceMap pool={pool.questions} itemHistory={progress.itemHistory} weakConcepts={weak.data || {}} sessions={sessions} calibration={calibration.data || {}} busy={busy} onPractice={practiceBsce} ask={callAI} />}
-    {!loading && !loadError && <ReportTargets userId={userId} weakConcepts={weak.data || {}} pool={pool.questions} sessions={sessions} calibration={calibration.data || {}} itemHistory={progress.itemHistory} lectureTitles={labels} blockNames={blockNames} busy={busy} refreshKey={refresh} onPractice={practiceCategory} onReviewLecture={onReviewLecture} />}
-    {!loading && <details className="rounded-xl border border-border p-5"><summary className="cursor-pointer font-semibold">History <span className="font-normal text-text-2">· {progress.history.length} attempts{grades.length ? ` · ${grades.length} school grades` : ""}</span></summary>
-      {!progress.history.length && <p className="mt-3 text-sm text-text-2">Your completed school quizzes and exams will appear here.</p>}
-      <ul className="mt-2">{progress.history.slice(0,10).map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2 text-sm"><span>{row.label}<small className="ml-2 text-text-3">{new Date(row.at).toLocaleDateString()}</small></span><span>{row.correct}/{row.answered} · {percent(row.correct/row.answered)}<button className="ml-3 text-accent underline" onClick={() => { setReviewing(true); setActive(row.id); }}>Review</button></span></li>)}</ul>
-      {!!grades.length && <><h3 className="mt-4 text-sm font-semibold">School grades</h3><ul>{grades.map(row => <li key={row.id} className="flex justify-between gap-3 border-b border-border py-2 text-sm"><span>{row.name} · {row.date}</span><strong>{Math.round(row.percent)}%</strong></li>)}</ul></>}
-    </details>}
-    <details id="cbse-sources" className="rounded-xl border border-border p-5"><summary className="cursor-pointer font-semibold">Sources, score reports & exam dates</summary>
-      <p className="mt-3 text-sm text-text-2">{pool.sources} uploaded banks · {pool.questions.length} questions · {pool.duplicates} duplicates merged · {pool.excluded} incomplete items left out.{onUploadBanks && <> <button type="button" className="font-semibold text-accent underline" onClick={onUploadBanks}>Upload {examName} question banks</button></>}</p>
-      <div className="mt-3 flex flex-wrap gap-2"><select aria-label="Original block for import" value={importBlock} onChange={e => setImportBlock(e.target.value)} className="rounded-lg border border-border bg-bg p-2"><option value="">Choose original block…</option>{originalBlocks.map(item => <option key={item.id} value={item.id}>{item.termName} · {item.name}</option>)}</select><button disabled={!importBlock} className="rounded-lg border border-border px-3 py-2 disabled:opacity-40" onClick={() => onManageSources(importBlock)}>Import school questions or reports</button></div>
-      <div className="mt-4"><ScoreReportUpload userId={userId} blocks={originalBlocks} lectures={lectures.data || []} objectivesForBlock={id => selectBlockObjectives(objectives.data, id)} /></div>
-      <div className="mt-4 flex flex-wrap items-end gap-3"><label className="text-sm">Earliest exam date<input type="date" value={examStart} onChange={e => setExamStart(e.target.value)} className="block rounded-lg border border-border bg-bg p-2" /></label><label className="text-sm">Latest exam date<input type="date" value={examEnd} onChange={e => setExamEnd(e.target.value)} className="block rounded-lg border border-border bg-bg p-2" /></label><button disabled={busy} className="rounded-lg border border-border px-3 py-2" onClick={saveDates}>Save exam window</button></div>
-    </details>
+    {!loading && !loadError && <PracticeModeTabs ariaLabel="CBSE sections" modes={tabs} value={tab} onChange={chooseTab} />}
+    {!loading && !loadError && tab === "systems" && <BsceMap pool={pool.questions} itemHistory={progress.itemHistory} weakConcepts={weak.data || {}} sessions={sessions} calibration={calibration.data || {}} busy={busy} onPractice={practiceBsce} ask={callAI} />}
+    {!loading && !loadError && tab === "esoft" && <EsoftChecklist bare rows={esoftRows} busy={busy} onPractice={practiceEsoft} missedOf={esoftMissed} blocks={fileBlocks} onFile={fileEsoft} guessOf={row => guessHomeBlock(row.id, fileBlocks)} />}
+    {!loading && !loadError && tab === "reports" && <ReportTargets bare userId={userId} weakConcepts={weak.data || {}} pool={pool.questions} sessions={sessions} calibration={calibration.data || {}} itemHistory={progress.itemHistory} lectureTitles={labels} blockNames={blockNames} busy={busy} refreshKey={refresh} onPractice={practiceCategory} onReviewLecture={onReviewLecture} />}
+    {!loading && !loadError && tab === "history" && <section aria-label="History" className="grid gap-6 lg:grid-cols-[2fr_1fr]">
+      <div>
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-text-3">Attempts</h3>
+        {!progress.history.length && <p className="mt-2 text-sm text-text-2">Your completed school quizzes and exams will appear here.</p>}
+        <ul className="mt-1">{progress.history.slice(0,15).map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2 text-sm"><span>{row.label}<small className="ml-2 text-text-3">{new Date(row.at).toLocaleDateString()}</small></span><span>{row.correct}/{row.answered} · {percent(row.correct/row.answered)}<button className="ml-3 text-accent underline" onClick={() => { setReviewing(true); setActive(row.id); }}>Review</button></span></li>)}</ul>
+      </div>
+      <div>
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-text-3">School grades</h3>
+        {!grades.length && <p className="mt-2 text-sm text-text-2">No school grades saved yet.</p>}
+        <ul className="mt-1">{grades.map(row => <li key={row.id} className="flex justify-between gap-3 border-b border-border py-2 text-sm"><span>{row.name} · {row.date}</span><strong>{Math.round(row.percent)}%</strong></li>)}</ul>
+      </div>
+    </section>}
+    <Sheet open={sheet === "custom"} title="Custom practice" onClose={closeSheet}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-sm">Questions<input aria-label="Question count" type="number" min="1" max="80" value={count} onChange={e => setCount(e.target.value)} className={`${field} w-full`} /></label>
+        <label className="text-sm">Focus<select value={mode} onChange={e => setMode(e.target.value)} className={`${field} w-full`}><option value="balanced">Mixed review</option><option value="weak">Weak areas & missed questions</option><option value="unseen">Unseen school questions</option></select></label>
+        <label className="text-sm">Source<select aria-label="Question source" value={source} onChange={e => setSource(e.target.value)} className={`${field} w-full`}>{CBSE_SOURCE_OPTIONS.map(option => <option key={option.id} value={option.id} disabled={!sourceCounts[option.id]}>{option.label} ({sourceCounts[option.id] || 0})</option>)}</select></label>
+        <label className="text-sm">Term<select aria-label="Term" value={term} onChange={e => setTerm(e.target.value)} className={`${field} w-full`}><option value="all">All terms</option>{poolTerms.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
+      </div>
+      <p className="mt-3 text-xs text-text-3">{term === "all" ? pool.questions.length : sourceCounts.all} eligible original questions{source !== "all" ? ` · ${sourceCounts[source] || 0} ${sourceLabel}` : ""} · timed at 72 s per question</p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button disabled={busy || !countValid} className="rounded-lg bg-accent px-4 py-2.5 font-semibold text-white disabled:opacity-40" onClick={() => { closeSheet(); void launch("practice"); }}>Practice quiz</button>
+        <button disabled={busy || !countValid} className="rounded-lg border border-accent px-4 py-2.5 font-semibold disabled:opacity-40" onClick={() => { closeSheet(); void launch("exam"); }}>Timed practice exam</button>
+      </div>
+    </Sheet>
+    <Sheet open={sheet === "sources"} title="Sources, score reports & exam dates" onClose={closeSheet} width="max-w-2xl">
+      <p className="text-sm text-text-2">{pool.sources} uploaded banks · {pool.questions.length} questions · {pool.duplicates} duplicates merged · {pool.excluded} incomplete items left out.{onUploadBanks && <> <button type="button" className="font-semibold text-accent underline" onClick={onUploadBanks}>Upload {examName} question banks</button></>}</p>
+      <h3 className="mt-5 text-xs font-semibold uppercase tracking-wide text-text-3">Exam window</h3>
+      <div className="mt-2 flex flex-wrap items-end gap-3"><label className="text-sm">Earliest<input type="date" value={examStart} onChange={e => setExamStart(e.target.value)} className={field} /></label><label className="text-sm">Latest<input type="date" value={examEnd} onChange={e => setExamEnd(e.target.value)} className={field} /></label><button disabled={busy} className="rounded-lg border border-border px-3 py-2" onClick={saveDates}>Save</button></div>
+      <h3 className="mt-5 text-xs font-semibold uppercase tracking-wide text-text-3">Import from a block</h3>
+      <div className="mt-2 flex flex-wrap gap-2"><select aria-label="Original block for import" value={importBlock} onChange={e => setImportBlock(e.target.value)} className="rounded-lg border border-border bg-bg p-2"><option value="">Choose original block…</option>{originalBlocks.map(item => <option key={item.id} value={item.id}>{item.termName} · {item.name}</option>)}</select><button disabled={!importBlock} className="rounded-lg border border-border px-3 py-2 disabled:opacity-40" onClick={() => onManageSources(importBlock)}>Import questions or reports</button></div>
+      <h3 className="mt-5 text-xs font-semibold uppercase tracking-wide text-text-3">Score reports</h3>
+      <div className="mt-2"><ScoreReportUpload userId={userId} blocks={originalBlocks} lectures={lectures.data || []} objectivesForBlock={id => selectBlockObjectives(objectives.data, id)} /></div>
+    </Sheet>
   </div>;
 }
