@@ -132,7 +132,7 @@ function MixedExamCard({ banks, busy, isReserved, onStart }) {
   </div>;
 }
 
-export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture, initialSessionId = null, onInitialSessionOpened = null }) {
+export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture, initialSessionId = null, onInitialSessionOpened = null, blocks = [] }) {
   const [activeSessionId, setActiveSessionId] = useState(initialSessionId);
   useEffect(() => { if (initialSessionId) onInitialSessionOpened?.(); }, [initialSessionId, onInitialSessionOpened]);
   const [showLaunchModal, setShowLaunchModal] = useState(false);
@@ -549,6 +549,24 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
       setBankStoreRevision((value) => value + 1);
     } catch (error) {
       setLaunchError(`Could not save the practice-set name: ${error?.message || String(error)}`);
+    } finally { setBankEditBusy(false); }
+  };
+
+  // A bank filed under the wrong block moves by changing its home block in
+  // metadata. Its questions and links stay; attempts stay with the old block.
+  const moveBank = async (bank, targetBlockId) => {
+    const target = blocks.find((item) => item.id === targetBlockId);
+    if (!target || targetBlockId === blockId) return;
+    const name = bank.displayName || cleanLectureTitle(bank.filename);
+    if (!window.confirm(`Move "${name}" to ${target.name || target.id}? It will show under that block's question banks instead of this one.`)) return;
+    setBankEditBusy(true);
+    setLaunchError(null);
+    try {
+      await updateQuestionBankMetadata(userId, bank, { blockId: targetBlockId }, questionBankMetaStore);
+      setOpenBankName(null);
+      setBankStoreRevision((value) => value + 1);
+    } catch (error) {
+      setLaunchError(`Could not move the question bank: ${error?.message || String(error)}`);
     } finally { setBankEditBusy(false); }
   };
 
@@ -1142,6 +1160,12 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
               <div data-testid="bank-management-actions" aria-label="Question bank management actions" className="flex flex-wrap gap-2 pt-1">
                 <Button variant="outline" disabled={!!bankLaunching || bankEditBusy} onClick={() => renameBank(bank)}>{bankEditBusy ? "Saving…" : "Rename"}</Button>
                 <Button variant="outline" disabled={!!bankLaunching || bankEditBusy} onClick={() => scheduleBank(bank)}>{bankEditBusy ? "Saving…" : bank.assignedDate ? "Change date" : "Assign date"}</Button>
+                {blocks.some((item) => item.id !== blockId) && <label className="flex items-center gap-2 text-sm text-text-2">Move to block
+                  <select aria-label="Move this bank to another block" value="" disabled={!!bankLaunching || bankEditBusy} onChange={(event) => moveBank(bank, event.target.value)} className="rounded-md border border-border bg-bg-elevated px-2 py-1 text-sm text-text-1">
+                    <option value="">Choose…</option>
+                    {blocks.filter((item) => item.id !== blockId).map((item) => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}
+                  </select>
+                </label>}
               </div>
             </div>
           </div>

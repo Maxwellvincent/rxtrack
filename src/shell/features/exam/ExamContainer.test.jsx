@@ -76,8 +76,11 @@ vi.mock("../../../stores/questionBanks.js", () => ({
   isHydrated: () => true,
 }));
 
+const questionBankMetaWriteAwaitMock = vi.fn(async () => {});
 vi.mock("../../../stores/questionBankMeta.js", () => ({
   read: (...args) => questionBankMetaReadMock(...args),
+  write: vi.fn(),
+  writeAwait: (...args) => questionBankMetaWriteAwaitMock(...args),
   newestForBlock: () => null,
   subscribe: () => () => {},
   isHydrated: () => true,
@@ -379,6 +382,24 @@ describe("ExamContainer", () => {
       questions,
     }));
     expect(host.querySelector('[data-testid="session-runner"]')?.textContent).toMatch(/bank-session/);
+    unmount();
+  });
+
+  it("moves a misfiled bank to another block from its detail view", async () => {
+    const questions = [{ id: "q1", stem: "Stem?", choices: { A: "a", B: "b" }, correct: "A" }];
+    questionBanksReadMock.mockReturnValue({ "ESoft.pdf": questions });
+    questionBankMetaReadMock.mockReturnValue({ bank1: { filename: "ESoft.pdf", blockId: "b1" } });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { host, unmount } = render(<ExamContainer blockId="b1" userId="u1" onNavigateToLecture={vi.fn()} blocks={[{ id: "b1", name: "NB 3" }, { id: "b2", name: "NB 2" }]} />);
+    const bankTab = Array.from(host.querySelectorAll("button")).find((button) => button.textContent.includes("Question banks"));
+    await act(async () => bankTab.click());
+    await act(async () => host.querySelector('button[aria-label="Open ESoft"]').click());
+    const select = host.querySelector('select[aria-label="Move this bank to another block"]');
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["Choose…", "NB 2"]);
+    await act(async () => { select.value = "b2"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+    expect(questionBankMetaWriteAwaitMock).toHaveBeenCalledWith("u1", { bank1: { filename: "ESoft.pdf", blockId: "b2" } });
+    confirm.mockRestore();
     unmount();
   });
 

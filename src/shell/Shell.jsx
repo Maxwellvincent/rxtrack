@@ -481,6 +481,7 @@ function ShellMain({ theme, toggle, userId }) {
               blockId={activeBlockId}
               blockName={active?.name}
               userId={userId}
+              blocks={blocks}
               initialSessionId={openExamSessionId}
               onInitialSessionOpened={() => setOpenExamSessionId(null)}
               onNavigateToLecture={(lectureId, repairContext = null) => {

@@ -1,7 +1,8 @@
 // Keeps a ready set of reviewed, unseen questions for this week's lectures so
 // a lecture quiz opens without waiting. Runs one small batch at a time while
 // the app is open and visible and no quiz is being prepared; uses the
-// subscription and Ollama Cloud routes only (never pay-per-call Gemini).
+// Codex and Ollama Cloud only: never pay-per-call Gemini, and never Claude,
+// whose subscription limit is kept for foreground work.
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { callAIJSON } from "../../aiClient.js";
 import { questionPreparationDeps } from "../../questionPreparation.js";
@@ -66,7 +67,7 @@ export async function buildReserveBatch({ userId, blockId, lecture, objectives, 
     questionCount: RESERVE_BATCH, exemplars, clinicalCorrelateLibrary,
     avoidStems: history.map(question => question.stem).filter(Boolean), avoidQuestions: history,
   }, {
-    ...await questionPreparationDeps(callAIJSON, { excludeBackends: ["gemini-api"] }),
+    ...await questionPreparationDeps(callAIJSON, { excludeBackends: ["gemini-api", "claude"] }),
     ensureObjectiveParts, maxPrepareAttempts: 1, maxPreparationMs: 240_000, prepareConcurrency: 1,
     onAccepted: batch => { saved += batch.length; generatedQuestionsStore.addQuestions(userId, lecture.id, batch); },
   });
