@@ -47,7 +47,7 @@ describe("question preparation routing", () => {
     expect(call.mock.calls.map(args => args[6].bridgeBackend)).toEqual(["codex", "ollama-cloud", "ollama-cloud"]);
     expect(call.mock.calls.slice(1).every(args => args[6].bridgeModelTier === "routine")).toBe(true);
   });
-  it("falls through on transient provider failures without disguising them as a usage limit", async () => {
+  it("falls through on any provider failure without disguising it as a usage limit", async () => {
     for (const message of ["network failure", "timeout", "invalid JSON"]) {
       const call = vi.fn().mockRejectedValueOnce(new Error(message)).mockResolvedValue({questions:[]});
       const deps = await questionPreparationDeps(call);
@@ -56,8 +56,9 @@ describe("question preparation routing", () => {
     }
     const contentFailure = vi.fn().mockRejectedValue(new Error("source review failed"));
     const deps = await questionPreparationDeps(contentFailure);
+    // Any provider error moves on to the next route; the last error surfaces once all fail.
     await expect(deps.callAIJSON("system", "draft")).rejects.toThrow("source review failed");
-    expect(contentFailure).toHaveBeenCalledTimes(1);
+    expect(contentFailure.mock.calls.map(args=>args[6].bridgeBackend)).toEqual(["codex","ollama-cloud"]);
   });
   it("preserves the original deadline when switching providers and rechecks Codex later", async () => {
     vi.useFakeTimers(); vi.setSystemTime(1000);

@@ -49,3 +49,4 @@ export function recoverPreparationFailure(job, error) {
   return {questions:[...(job.questions || [])],incomplete:true,error:reason,reason,
     ...(diagnostics?{diagnostics:{...diagnostics,accepted,calls:(diagnostics.calls || []).map(call=>call.status==="running"?{...call,status:"cancelled"}:call)}}:{})};
 }
+export const readPreparationJobs = () => jobs;

@@ -11,6 +11,7 @@ import {MissedQuestions} from '../../../ui/MissedQuestions.jsx';
 import {missedQuestionGroups} from '../../../engine/missedQuestions.js';
 import * as dismissedMissesStore from '../../../stores/dismissedMisses.js';
 import {PracticeModeTabs} from './PracticeModeTabs.jsx';
+import { lectureReadyCount, useReserveStatus } from "../../reserve/useQuestionReserveBuilder.js";
 import {repairTransferPlan,repairTransferPrompt} from "../../../engine/repairTransfer.js";
 import {isIndependentAttempt} from '../../../engine/practiceAssistance.js';
 import {ReviewSourceStatus} from './ReviewSourceStatus.jsx';
@@ -153,6 +154,24 @@ export function NextQuizButton({ plan, onRun, disabled = false, busyLabel = "" }
 const LAST_WORKSPACE_KEY='rxt-lecture-workspace-last';
 function readLastWorkspace(){ try{ return globalThis.localStorage?.getItem(LAST_WORKSPACE_KEY)==='companion'?'companion':'practice'; }catch{ return 'practice'; } }
 function writeLastWorkspace(value){ try{ globalThis.localStorage?.setItem(LAST_WORKSPACE_KEY,value); }catch{ /* storage unavailable */ } }
+
+/** "⚡ N ready to go" for this lecture's background-built question reserve. */
+function ReserveLine({ userId, lectureId }) {
+  const reserveStatus = useReserveStatus();
+  useStoreResource(generatedQuestionsStore, userId);
+  if (!userId || !lectureId) return null;
+  const ready = lectureReadyCount(userId, lectureId);
+  const building = reserveStatus.running?.lectureId === lectureId;
+  if (!ready && !building) return null;
+  return <p className="text-xs text-text-2">⚡ {ready} question{ready === 1 ? "" : "s"} ready to go{building ? " · adding more in the background…" : " · built in the background, so quizzes open without waiting"}</p>;
+}
+
+const DIFFICULTY_LEVELS = ["easy", "medium", "hard", "expert"];
+function difficultyGap(question, wanted) {
+  const have = DIFFICULTY_LEVELS.indexOf(String(question?.difficulty || "").toLowerCase());
+  const want = DIFFICULTY_LEVELS.indexOf(String(wanted || "").toLowerCase());
+  return have < 0 || want < 0 ? 0 : Math.abs(have - want);
+}
 
 export function LectureStudyFlow({
   lecture, blockId, blockName = "", userId, logActivity, examDates, onClose, onLectureRenamed = null,
@@ -817,8 +836,11 @@ export function LectureStudyFlow({
       .filter((question) => !questionRatingsStore.ratingFor(userId, question)?.sourceIssue)
       .filter(generatedQuestionsStore.isQuestionUnseen)
       .filter(question => !previouslyPresented.has(question.stem))
-      .filter((question) => !question.difficulty || String(question.difficulty).toLowerCase() === difficulty)
+      // Reserve questions built in the background may sit one level off the
+      // requested difficulty; use them (exact level first) rather than wait.
+      .filter((question) => difficultyGap(question, difficulty) <= 1)
       .sort((a, b) => {
+        if (difficultyGap(a, difficulty) !== difficultyGap(b, difficulty)) return difficultyGap(a, difficulty) - difficultyGap(b, difficulty);
         const questionRank = (question) => Math.min(
           ...(question.objectiveIds || []).map((id) => adaptiveRank.get(id) ?? Number.MAX_SAFE_INTEGER),
           Number.MAX_SAFE_INTEGER
@@ -1630,6 +1652,7 @@ export function LectureStudyFlow({
           <div className="flex flex-col gap-2">
             <NextQuizButton plan={nextQuiz} disabled={!!busy||checkpointPreparing} busyLabel={busyLabel}
               onRun={runNextQuiz} />
+            <ReserveLine userId={userId} lectureId={lecture?.id} />
             <LectureQuestionMixToggle userId={userId} blockId={blockId} title={title} detected={slideQuestions} saved={savedSlideQuestions}
               objectives={lectureObjectives} lectureText={text} on={mixLectureQs} onChange={setMixLectureQs} disabled={!!busy||checkpointPreparing} />
             {variantTargets.length > 0 && <p className="text-xs text-text-2">↻ {schoolVariantRows.filter(row => row.state !== "waiting").length} missed school question{schoolVariantRows.filter(row => row.state !== "waiting").length === 1 ? "" : "s"} from this lecture: your next quizzes include same-pattern questions in new cases until you get one right, then one more a day later.</p>}

@@ -1175,7 +1175,7 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
         <ul className="divide-y divide-border rounded-xl border border-border bg-bg-elevated">{categoryBanks.map((bank) => {
           const view = bankView(bank);
           return <li key={bank.filename} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <button type="button" onClick={() => setOpenBankName(bank.filename)} className="group min-w-0 flex-1 text-left" aria-label={`Open ${bank.displayName || cleanLectureTitle(bank.filename)}`}>
+            <button type="button" onClick={() => setOpenBankName(bank.filename)} className="group min-w-0 flex-1 basis-64 text-left" aria-label={`Open ${bank.displayName || cleanLectureTitle(bank.filename)}`}>
               <div className="truncate text-[13px] font-medium text-text-1 group-hover:text-accent">{bank.displayName || cleanLectureTitle(bank.filename)} <span aria-hidden="true" className="text-text-3">›</span></div>
               <div className="font-mono text-[11px] text-text-3">{bankMeta(bank, view)}{view.incomplete ? " · ⚠ incomplete import" : ""}{view.reserved ? " · reserved" : ""}</div>
               {bankProgressLine(view)}

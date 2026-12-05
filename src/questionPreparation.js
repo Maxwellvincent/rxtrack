@@ -81,7 +81,10 @@ export function resetQuestionProviderLimit() {
 // Codex writes and independently reviews by default. A genuine usage-limit
 // response switches both requests together. Local Ollama remains available when
 // both subscription and cloud capacity are exhausted; all reviews still run.
-export async function questionPreparationDeps(callAIJSON, { allowCodexFallback = true } = {}) {
+export async function questionPreparationDeps(callAIJSON, { allowCodexFallback = true, excludeBackends = [] } = {}) {
+  // Background reserve building passes ["gemini-api"] so it never spends
+  // pay-per-call credit; quizzes the learner starts keep the full chain.
+  const excluded = new Set(excludeBackends);
   const capability = await questionPreparationCapabilities();
   let recordedAt=limitedAt;
   try {recordedAt=Math.max(recordedAt,Number(localStorage.getItem(LIMIT_AT_KEY)) || 0);}catch{/* optional local storage */}
@@ -94,10 +97,10 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
   // Keep the cheaper routine model and the escalation model as capacity fallbacks.
   const cloudTiers = ["quality", "routine", "escalation"].filter(tier => advertisedCloudTiers.includes(tier));
   const remoteFallbacks = [...new Set(capability?.fallbackWriters || [])]
-    .filter(provider => ["claude", "openrouter", "openai"].includes(provider));
+    .filter(provider => ["claude", "openrouter", "openai"].includes(provider) && !excluded.has(provider));
   // Gemini (fast, paid) is tried after Ollama Cloud and before Codex, which
   // averages ~50 seconds a call and shares the development quota.
-  const geminiAvailable = capability?.geminiWriter === "gemini-api" || (capability?.fallbackWriters || []).includes("gemini-api");
+  const geminiAvailable = !excluded.has("gemini-api") && (capability?.geminiWriter === "gemini-api" || (capability?.fallbackWriters || []).includes("gemini-api"));
   const localAvailable = capability?.localWriter === "ollama" || capability?.writer === "ollama";
   const codexAvailable = capability?.writer === "codex" || capability?.reviewer === "codex";
   if ((!cloudAvailable && !localAvailable && !codexAvailable && !geminiAvailable) || !["codex", "ollama-cloud", "ollama"].includes(capability?.reviewer)) {
@@ -221,7 +224,8 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
         if (capacityKind(error)) cloudLimitErrors.set(primaryCloudTier, Object.assign(error instanceof Error ? error : new Error(String(error)), {
           retryAt: Math.max(Number(error?.retryAt) || 0, Date.now() + RECHECK_MS),
         }));
-        else if (!isRetryableQuestionProviderFailure(error)) throw error;
+        // Any other provider failure (HTTP 4xx/5xx, unknown model, bad
+        // reply) falls through to the next route; only a cancel stops here.
       }
     }
     // Exam preparation can explicitly isolate the user's Codex development
@@ -229,9 +233,7 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
     // local Ollama instead of silently consuming Codex after a cloud failure.
     if (geminiAvailable) {
       try { return await geminiCall(); }
-      catch (error) {
-        if (!isRetryableQuestionProviderFailure(error) && !/gemini-api HTTP/i.test(String(error?.message || error))) throw error;
-      }
+      catch (error) { options.signal?.throwIfAborted(); }
     }
     if (cloudAvailable && !allowCodexFallback) return fallbackCall();
     if (!codexAvailable || Date.now() < limitDeadline()) return fallbackCall();
@@ -239,7 +241,6 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
     catch (error) {
       options.signal?.throwIfAborted();
       const usageLimited = isCodexUsageLimit(error);
-      if (!usageLimited && !isRetryableQuestionProviderFailure(error)) throw error;
       if (usageLimited) recordLimit(error);
       try { return await fallbackCall(); }
       catch(cloudError){

@@ -49,6 +49,7 @@ import * as lectureRoundsStore from "../stores/lectureRounds.js";
 import { selectBlockObjectives, setStatus } from "./logic/objectives.js";
 import { useLectures } from "./hooks/useLectures.js";
 import { useObjectives } from "./hooks/useObjectives.js";
+import { useQuestionReserveBuilder } from "./reserve/useQuestionReserveBuilder.js";
 import { BackgroundJobCenter } from "./BackgroundJobCenter.jsx";
 import { RecallDueBanner } from "./features/lectures/RecallDueBanner.jsx";
 import { formatLectureLabel } from "../lectureTitle.js";
@@ -284,6 +285,8 @@ function ShellMain({ theme, toggle, userId }) {
   const { logActivity } = useToday(activeBlockId, userId);
   const allLectures = useLectures(null, userId);
   const allObjectives = useObjectives(null, userId);
+  // Ready-to-go questions for this week's lectures, built while the app is idle.
+  useQuestionReserveBuilder({ userId, blockId: activeBlockId, lectures: allLectures.data, objectives: allObjectives.loading ? null : allObjectives.data });
 
   // The block on screen is the one App must still find in localStorage: the
   // objectives store keeps only recently-worked blocks mirrored there.
