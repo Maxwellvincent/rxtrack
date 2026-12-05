@@ -70,7 +70,7 @@ import { namePreparedReplacementAttempt } from "./preparedSetNaming.js";
 import { updateQuestionBankMetadata } from "../../logic/questionBankMetadataEdits.js";
 import { prepareBankQuestionSet, scoreAnsweredQuestions } from "./questionBankLinks.js";
 import { BPM_BLUEPRINTS, questionSlot } from "./bpmBlueprint.js";
-import { listedForBlock } from '../../logic/bankExamBlocks.js';
+import { listedForBlock, withBankMoved } from '../../logic/bankExamBlocks.js';
 import { BankExamMaterial } from './BankExamMaterial.jsx';
 
 const DEFAULT_QUESTION_COUNT_FALLBACK = 20;
@@ -377,14 +377,16 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
     const scoped = new Set(Object.values(meta).filter((entry) => listedForBlock(entry, blockId) && banks[entry.filename]).map((entry) => entry.filename));
     // Older uploads can have questions stamped with a block but no surviving
     // metadata row. Keep them visible instead of hiding a valid homework bank.
+    // A bank with metadata follows its metadata, so a moved bank leaves.
+    const withMeta = new Set(Object.values(meta).map((entry) => entry?.filename).filter(Boolean));
     for (const [filename, questions] of Object.entries(banks)) {
-      if (questions?.some((question) => question?.blockId === blockId)) scoped.add(filename);
+      if (!withMeta.has(filename) && questions?.some((question) => question?.blockId === blockId)) scoped.add(filename);
     }
     const filenames = [...scoped];
     return filenames.sort((a, b) => cleanLectureTitle(a).localeCompare(cleanLectureTitle(b), undefined, { numeric: true })).map((filename) => {
       const entry = Object.values(meta).find((item) => item?.filename === filename);
       const questions = banks[filename] || [];
-      return { filename, questions, aliases: entry?.aliases || [], displayName: entry?.displayName || "", assignedDate: entry?.assignedDate || null, weekNumber: entry?.weekNumber ?? null, sourceKind: entry?.sourceKind || questions[0]?.sourceKind || "school", expectedQuestions: entry?.expectedQuestions ?? null, analysis: questionBankAnalysisStore.read(userId, filename), blockId: entry?.blockId || questions.find((question) => question?.blockId)?.blockId || null };
+      return { filename, questions, homeBlockId: entry?.blockId || null, aliases: entry?.aliases || [], displayName: entry?.displayName || "", assignedDate: entry?.assignedDate || null, weekNumber: entry?.weekNumber ?? null, sourceKind: entry?.sourceKind || questions[0]?.sourceKind || "school", expectedQuestions: entry?.expectedQuestions ?? null, analysis: questionBankAnalysisStore.read(userId, filename), blockId: entry?.blockId || questions.find((question) => question?.blockId)?.blockId || null };
     });
     // Hydration flags deliberately trigger a fresh synchronous store read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -408,7 +410,7 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
     }).map((filename) => {
       const entry = Object.values(meta).find((item) => item?.filename === filename);
       const questions = banks[filename] || [];
-      return { filename, questions, aliases: entry?.aliases || [], displayName: entry?.displayName || "", assignedDate: entry?.assignedDate || null, weekNumber: entry?.weekNumber ?? null, sourceKind: entry?.sourceKind || questions[0]?.sourceKind || "imcq", analysis: questionBankAnalysisStore.read(userId, filename), blockId: entry?.blockId || null };
+      return { filename, questions, homeBlockId: entry?.blockId || null, aliases: entry?.aliases || [], displayName: entry?.displayName || "", assignedDate: entry?.assignedDate || null, weekNumber: entry?.weekNumber ?? null, sourceKind: entry?.sourceKind || questions[0]?.sourceKind || "imcq", analysis: questionBankAnalysisStore.read(userId, filename), blockId: entry?.blockId || null };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, questionBanksHydrated, questionBankMetaHydrated, bankStoreRevision, blockQuestionBanks]);
@@ -552,8 +554,9 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
     } finally { setBankEditBusy(false); }
   };
 
-  // A bank filed under the wrong block moves by changing its home block in
-  // metadata. Its questions and links stay; attempts stay with the old block.
+  // A bank in the wrong block moves by changing its home block in metadata
+  // and dropping any "also this block's exam material" mark that listed it
+  // here. Its questions and links stay; attempts stay with the old block.
   const moveBank = async (bank, targetBlockId) => {
     const target = blocks.find((item) => item.id === targetBlockId);
     if (!target || targetBlockId === blockId) return;
@@ -562,7 +565,7 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
     setBankEditBusy(true);
     setLaunchError(null);
     try {
-      await updateQuestionBankMetadata(userId, bank, { blockId: targetBlockId }, questionBankMetaStore);
+      await questionBankMetaStore.writeAwait(userId, withBankMoved(questionBankMetaStore.read(userId) || {}, bank.filename, blockId, targetBlockId));
       setOpenBankName(null);
       setBankStoreRevision((value) => value + 1);
     } catch (error) {
@@ -1141,6 +1144,7 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
         return <section aria-label="Question bank detail" className="space-y-5">
           <DrillHeader back={activeBankCategory || "Question banks"} onBack={() => setOpenBankName(null)} title={bank.displayName || cleanLectureTitle(bank.filename)} meta={bankMeta(bank, view)} />
           {bankProgressLine(view)}
+          {bank.homeBlockId && bank.homeBlockId !== blockId && <p className="text-xs text-text-2">◐ Filed under {blocks.find((item) => item.id === bank.homeBlockId)?.name || "another block"} · listed here as this block's exam material. Move it to its home block below to take it off this list.</p>}
           {bankStudyActions(bank, view)}
           {view.reserved && <p className="text-xs text-accent-text">Reserved for assessment · excluded from generation examples. Prior exposure is checked at launch.</p>}
           {view.incomplete && <p className="text-xs font-bold text-bad">⚠ Incomplete import: {bank.questions.length}/{view.expectedCount}. Re-upload this PDF once to replace the old parse.</p>}

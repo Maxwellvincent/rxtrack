@@ -51,6 +51,17 @@ export function withHomeBlock(meta = {}, filename, blockId) {
   return next;
 }
 
+/**
+ * Meta with `filename` taken out of `fromBlockId`'s bank list and filed under
+ * `toBlockId`. A bank listed in `fromBlockId` only because it was marked as
+ * that block's exam material is unmarked there, so the move always removes it
+ * from the block it was moved out of.
+ */
+export function withBankMoved(meta = {}, filename, fromBlockId, toBlockId) {
+  if (!filename || !toBlockId || fromBlockId === toBlockId) return meta || {};
+  return withExamBlock(withHomeBlock(meta, filename, toBlockId), filename, fromBlockId, false);
+}
+
 const compact = value => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 /**
  * Block a quiz most likely belongs to, from its name: the words before

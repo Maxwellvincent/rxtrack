@@ -398,7 +398,25 @@ describe("ExamContainer", () => {
     expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["Choose…", "NB 2"]);
     await act(async () => { select.value = "b2"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     await flush();
-    expect(questionBankMetaWriteAwaitMock).toHaveBeenCalledWith("u1", { bank1: { filename: "ESoft.pdf", blockId: "b2" } });
+    expect(questionBankMetaWriteAwaitMock).toHaveBeenCalledWith("u1", { bank1: { filename: "ESoft.pdf", blockId: "b2", examBlockIds: [] } });
+    confirm.mockRestore();
+    unmount();
+  });
+
+  it("moving a bank listed only as this block's exam material takes it off this block", async () => {
+    const questions = [{ id: "q1", stem: "Stem?", choices: { A: "a", B: "b" }, correct: "A", blockId: "b2" }];
+    questionBanksReadMock.mockReturnValue({ "ESoft.pdf": questions });
+    questionBankMetaReadMock.mockReturnValue({ bank1: { filename: "ESoft.pdf", blockId: "b2", examBlockIds: ["b1"] } });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { host, unmount } = render(<ExamContainer blockId="b1" userId="u1" onNavigateToLecture={vi.fn()} blocks={[{ id: "b1", name: "NB 3" }, { id: "b2", name: "NB 2" }]} />);
+    const bankTab = Array.from(host.querySelectorAll("button")).find((button) => button.textContent.includes("Question banks"));
+    await act(async () => bankTab.click());
+    await act(async () => host.querySelector('button[aria-label="Open ESoft"]').click());
+    expect(host.textContent).toContain("Filed under NB 2");
+    const select = host.querySelector('select[aria-label="Move this bank to another block"]');
+    await act(async () => { select.value = "b2"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+    expect(questionBankMetaWriteAwaitMock).toHaveBeenLastCalledWith("u1", { bank1: { filename: "ESoft.pdf", blockId: "b2", examBlockIds: [] } });
     confirm.mockRestore();
     unmount();
   });

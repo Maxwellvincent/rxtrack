@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bankBlockIds, guessHomeBlock, listedForBlock, markedExamBlockIds, withExamBlock, withHomeBlock } from "./bankExamBlocks.js";
+import { bankBlockIds, guessHomeBlock, listedForBlock, markedExamBlockIds, withBankMoved, withExamBlock, withHomeBlock } from "./bankExamBlocks.js";
 
 const meta = {
   a: { filename: "NB IMCQ 7", blockId: "cbse-prep", mappingProgress: { scope: { homeBlockId: "nb2" } } },
@@ -49,5 +49,19 @@ describe("home block", () => {
     expect(guess("NB ESOFT 2 Answer Explanations")).toBe("e");
     expect(guess("NB IMCQ quiz")).toBe(null); // NB 2 and NB 3 both match: no guess
     expect(guess("Lecture notes")).toBe(null);
+  });
+});
+
+describe("withBankMoved", () => {
+  it("refiles a bank and drops the mark that listed it in the block it left", () => {
+    const meta = { a: { filename: "Q7", blockId: "nb2", examBlockIds: ["nb3"] }, b: { filename: "Other", blockId: "nb3" } };
+    expect(withBankMoved(meta, "Q7", "nb3", "nb2")).toEqual({ a: { filename: "Q7", blockId: "nb2", examBlockIds: [] }, b: { filename: "Other", blockId: "nb3" } });
+    expect(listedForBlock(withBankMoved(meta, "Q7", "nb3", "nb2").a, "nb3")).toBe(false);
+  });
+  it("files a bank from its home block into another block", () => {
+    const moved = withBankMoved({ a: { filename: "Q7", blockId: "nb3" } }, "Q7", "nb3", "nb2");
+    expect(moved.a.blockId).toBe("nb2");
+    expect(listedForBlock(moved.a, "nb3")).toBe(false);
+    expect(listedForBlock(moved.a, "nb2")).toBe(true);
   });
 });
