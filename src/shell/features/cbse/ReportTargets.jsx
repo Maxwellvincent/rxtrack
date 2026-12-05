@@ -22,7 +22,7 @@ export function formatCounts(formats = {}) {
  * objectives, matching school questions by format, practice since the report,
  * and a launch for that category's questions.
  */
-export function ReportTargets({ userId, weakConcepts, pool, sessions, calibration, itemHistory, lectureTitles = {}, blockNames = {}, busy = false, refreshKey = 0, onPractice, onReviewLecture, bare = false }) {
+export function ReportTargets({ userId, weakConcepts, pool, sessions, calibration, itemHistory, lectureTitles = {}, blockNames = {}, busy = false, refreshKey = 0, onPractice, onReviewLecture }) {
   // Prepared, unused generated questions on the categories' lectures.
   const targetLectureKey = useMemo(() => [...new Set(Object.values(weakConcepts || {}).flatMap(entries => (Array.isArray(entries) ? entries : []).flatMap(entry => entry?.reportTarget?.lectureIds || [])))].sort().join(","), [weakConcepts]);
   const [generated, setGenerated] = useState({ key: null, questions: [], error: "" });
@@ -82,9 +82,9 @@ export function ReportTargets({ userId, weakConcepts, pool, sessions, calibratio
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lowKey, userId]);
 
-  if (!rows.length) return bare ? <p className="text-sm text-text-2">No score-report categories yet. Upload a score report under Sources &amp; dates.</p> : null;
-  return <section aria-label="Report targets" className={bare ? "" : "rounded-xl border border-border p-5"}>
-    {!bare && <h2 className="text-lg font-semibold">Report targets</h2>}
+  if (!rows.length) return null;
+  return <section aria-label="Report targets" className="rounded-xl border border-border p-5">
+    <h2 className="text-lg font-semibold">Report targets</h2>
     <p className="mt-1 text-sm text-text-2">Weak categories from your score reports, biggest gap first. ✓ improved = {IMPROVED_MIN_ANSWERS}+ answers at {pct(IMPROVED_ACCURACY)}+ over {IMPROVED_MIN_DAYS}+ days since the report.</p>
     {unmappedBlocks.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
       <span>⚠ {rows.filter(row => !row.mapped).length} categories not linked to lectures and school questions yet.</span>

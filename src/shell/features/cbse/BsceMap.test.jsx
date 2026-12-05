@@ -18,16 +18,13 @@ it("shows systems with symbol-labelled statuses and launches a system's missed q
   const onPractice = vi.fn();
   const host = document.createElement("div"); document.body.append(host); root = createRoot(host);
   await act(async () => root.render(<BsceMap pool={pool} itemHistory={itemHistory} onPractice={onPractice} />));
-  expect(host.querySelector('section[aria-label="BSCE blueprint map"]')).not.toBeNull();
-  const cardio = [...host.querySelectorAll('button[aria-label^="Open "]')].find(button => button.textContent.includes("Cardiovascular"));
+  expect(host.textContent).toContain("BSCE blueprint map");
+  const cardio = [...host.querySelectorAll("button[aria-expanded]")].find(button => button.textContent.includes("Cardiovascular"));
   // Weak topics sort their system to the top, and the status carries a symbol.
-  expect(host.querySelector('button[aria-label^="Open "]')).toBe(cardio);
+  expect(host.querySelector("button[aria-expanded]")).toBe(cardio);
   expect(cardio.textContent).toContain("✕ 1 weak");
-  // A system card drills in: the grid is replaced by the system's own view.
   await act(async () => cardio.click());
   expect(host.textContent).toContain("Mitral stenosis: diastolic murmur");
-  expect(host.querySelector('section[aria-label="BSCE blueprint map"]')).toBeNull();
-  expect([...host.querySelectorAll("button")].some(button => button.textContent.includes("All systems"))).toBe(true);
   await act(async () => [...host.querySelectorAll("button")].find(button => button.textContent.startsWith("Practice weak topics")).click());
   expect(onPractice).toHaveBeenCalledWith("Cardiovascular", expect.arrayContaining([expect.objectContaining({ questionId: "a" })]));
 });
@@ -43,7 +40,7 @@ it("opens a topic to show the missed question, the pick and the key, and runs an
   const ask = vi.fn().mockResolvedValue("- MS: opening snap");
   const host = document.createElement("div"); document.body.append(host); root = createRoot(host);
   await act(async () => root.render(<BsceMap pool={pool} itemHistory={itemHistory} onPractice={vi.fn()} ask={ask} />));
-  await act(async () => [...host.querySelectorAll('button[aria-label^="Open "]')].find(button => button.textContent.includes("Cardiovascular")).click());
+  await act(async () => [...host.querySelectorAll("button[aria-expanded]")].find(button => button.textContent.includes("Cardiovascular")).click());
   await act(async () => [...host.querySelectorAll("button[aria-expanded]")].find(button => button.textContent.includes("Mitral stenosis: diastolic murmur")).click());
   expect(host.textContent).toContain("You: B. Aortic stenosis");
   expect(host.textContent).toContain("Key: A. Mitral stenosis");

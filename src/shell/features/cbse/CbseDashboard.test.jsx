@@ -25,7 +25,6 @@ it("renders the dashboard with answered stats and launches saved original questi
   expect(host.textContent).toContain("CBSE Prep"); expect(host.textContent).toContain("6");
   expect(host.textContent).toContain("6 answered");
   writeFileSync('/tmp/rxt-cbse-dashboard-preview.html', host.innerHTML);
-  await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Custom…').click());
   await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Practice quiz').click());
   expect(fixture.created).toMatchObject({blockId:"cbse-prep",contentScope:"cbse:all-terms",sourceType:"question-bank"});
   expect(fixture.created.questions).toHaveLength(15);
@@ -39,9 +38,7 @@ it("offers an upload for CBSE-owned banks and practices them alongside school ba
   const onUploadBanks=vi.fn();
   const host=document.createElement("div");document.body.append(host);root=createRoot(host);
   await act(async()=>root.render(<CbseDashboard userId="test" block={{examDate:"2026-12-09"}} onReviewLecture={()=>{}} onManageSources={()=>{}} onUploadBanks={onUploadBanks} />));
-  await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Custom…').click());
   expect(host.textContent).toContain("3 eligible original questions");
-  await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Sources & dates').click());
   act(()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Upload CBSE Prep question banks').click());
   expect(onUploadBanks).toHaveBeenCalled();
 });
@@ -52,7 +49,6 @@ it("practices only IMCQ questions across terms when that source is chosen", asyn
   fixture.terms=[{id:"t1",name:"Term 1",blocks:[{id:"b1",name:"D&M"}]},{id:"t2",name:"Term 2",blocks:[{id:"b2",name:"NB 2"}]}]; fixture.sessions=[]; fixture.created=null;
   const host=document.createElement("div");document.body.append(host);root=createRoot(host);
   await act(async()=>root.render(<CbseDashboard userId="test" block={{examDate:"2026-12-09"}} onReviewLecture={()=>{}} onManageSources={()=>{}} />));
-  await act(async()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Custom…').click());
   const source=host.querySelector('select[aria-label="Question source"]');
   expect([...source.options].map(o=>o.textContent)).toEqual(expect.arrayContaining(["IMCQs (2)","ESoft quizzes (1)"]));
   await act(async()=>{ source.value="imcq"; source.dispatchEvent(new Event("change",{bubbles:true})); });

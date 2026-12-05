@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { Button } from "../../../ui/Button.jsx";
 import { callAIJSON } from "../../../aiClient.js";
 import { questionPreparationDeps } from "../../../questionPreparation.js";
 import { retrieveLectureEvidence } from "../../../engine/schoolAlignment.js";
 import * as questionBanksStore from "../../../stores/questionBanks.js";
 import * as questionBankMetaStore from "../../../stores/questionBankMeta.js";
-import { KEY_SYSTEM, LECTURE_QUESTION_KIND, applyLectureQuestionKeys, keyLectureQuestionsPrompt, lectureQuestionBankName, lectureQuestionForPractice } from "../../../engine/lectureSlideQuestions.js";
+import { KEY_SYSTEM, LECTURE_QUESTION_KIND, applyLectureQuestionKeys, keyLectureQuestionsPrompt, lectureQuestionBankName } from "../../../engine/lectureSlideQuestions.js";
 
 /** Key detected in-lecture questions (one AI call) and save them as this lecture's bank. */
 export async function prepareLectureSlideQuestions({ userId, blockId, title, detected, objectives = [], lectureText = "" }, deps = {}) {
@@ -28,41 +27,35 @@ export async function prepareLectureSlideQuestions({ userId, blockId, title, det
   return stored;
 }
 
-export function LectureSlideQuestions({ userId, blockId, title, detected = [], saved = null, objectives = [], lectureText = "", busy = false, onPractice }) {
+/**
+ * Optional mix-in: the lecturer's own slide questions join this lecture's
+ * quizzes (about a quarter, unanswered first). Turning it on the first time
+ * keys them from the answer slides (one AI read) and saves them.
+ */
+export function LectureQuestionMixToggle({ userId, blockId, title, detected = [], saved = null, objectives = [], lectureText = "", on = false, onChange, disabled = false }) {
   const [working, setWorking] = useState(false), [notice, setNotice] = useState("");
-  const questions = saved?.length ? saved : detected;
-  const keyed = questions.filter(q => q.correct);
-  const fromSlides = keyed.filter(q => q.answerKeySource !== "lecture-text-ai").length;
-  const ready = saved?.length && saved.length >= detected.length && keyed.length;
-  const practice = async () => {
+  const total = saved?.length || detected.length;
+  if (!total) return null;
+  const keyed = (saved || []).filter(q => q.correct).length;
+  const ready = saved?.length >= detected.length && keyed > 0;
+  const toggle = async checked => {
     setNotice("");
-    let list = saved;
+    if (!checked) { onChange(false); return; }
     if (!ready) {
       setWorking(true);
-      try { list = await prepareLectureSlideQuestions({ userId, blockId, title, detected, objectives, lectureText }); }
-      catch (error) { setNotice(`Could not key the questions: ${error?.message || error}. Nothing was saved.`); return; }
+      try { await prepareLectureSlideQuestions({ userId, blockId, title, detected, objectives, lectureText }); }
+      catch (error) { setNotice(`Could not read the answer slides: ${error?.message || error}. Not turned on.`); return; }
       finally { setWorking(false); }
     }
-    const items = (list || []).filter(q => q.correct).map(lectureQuestionForPractice);
-    if (!items.length) { setNotice("No answer could be determined for these questions. Check the answer slides in your lecture."); return; }
-    onPractice(items);
+    onChange(true);
   };
-  if (!detected.length && !saved?.length) return <p className="text-sm text-text-2">No practice questions were found on this lecture's slides. Questions your lecturer writes on slides (practice, post-lecture, formative) appear here automatically.</p>;
-  return <div className="flex flex-col gap-2">
-    <p className="text-sm text-text-2">
-      {questions.length} question{questions.length === 1 ? "" : "s"} your lecturer put on the slides (slides {questions.map(q => q.sourcePage).join(", ")}).
-      {" "}{saved?.length ? <>✓ {keyed.length} keyed — {fromSlides} from the lecturer's answer slides{keyed.length > fromSlides ? `, ${keyed.length - fromSlides} from the lecture text (check those)` : ""}.</> : "○ Not keyed yet — one AI read of the answer slides when you start."}
-    </p>
-    <p className="text-xs text-text-3">Lecturer-written questions are also used as the closest style examples when this lecture's quizzes are generated, and count toward High-Yield.</p>
-    <div className="flex flex-wrap items-center gap-3">
-      <Button onClick={practice} disabled={busy || working}>{working ? "Reading the answer slides…" : `▸ Practice ${ready ? keyed.length : questions.length} lecture question${(ready ? keyed.length : questions.length) === 1 ? "" : "s"}`}</Button>
-      {saved?.length > 0 && <button type="button" className="text-xs text-text-2 underline" disabled={busy || working} onClick={async () => {
-        setWorking(true); setNotice("");
-        try { await prepareLectureSlideQuestions({ userId, blockId, title, detected: detected.map(q => ({ ...q, correct: q.answerKeySource === "slide-text" ? q.correct : null })), objectives, lectureText }); setNotice("✓ Re-read and saved."); }
-        catch (error) { setNotice(`Re-read failed: ${error?.message || error}`); }
-        finally { setWorking(false); }
-      }}>Re-read answer slides</button>}
-    </div>
-    {notice && <p role="status" className="text-sm">{notice}</p>}
+  return <div className="text-xs text-text-2">
+    <label className="flex items-center gap-2">
+      <input type="checkbox" checked={on && !working} disabled={disabled || working} onChange={event => toggle(event.target.checked)} />
+      <span>Mix in this lecture's own slide questions ({total} on slides {(saved || detected).map(q => q.sourcePage).join(", ")})</span>
+    </label>
+    {working && <p role="status" className="mt-1">Reading the lecturer's answer slides…</p>}
+    {on && ready && <p className="mt-1 text-text-3">✓ {keyed} keyed{(saved || []).some(q => q.answerKeySource === "lecture-text-ai") ? " · keys marked “check against your slides” came from lecture text, not an answer slide" : ""}. About a quarter of each new quiz, unanswered ones first.</p>}
+    {notice && <p role="status" className="mt-1">{notice}</p>}
   </div>;
 }

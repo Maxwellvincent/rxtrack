@@ -150,6 +150,7 @@ export function applyLectureQuestionKeys(questions = [], reply = {}, objectives 
 export function lectureQuestionForPractice(question) {
   const slide = `slide ${question.sourcePage}`;
   return {
+    id: question.id,
     stem: question.imageDependent ? `(Look at ${slide} in your lecture.) ${question.stem}` : question.stem,
     choices: question.choices,
     correct: question.correct,

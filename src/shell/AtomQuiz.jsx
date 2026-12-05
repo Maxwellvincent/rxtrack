@@ -1,3 +1,4 @@
+import { variantIdOf } from "../engine/schoolMissVariants.js";
 import {ConnectionFeedback} from '../ui/ConnectionFeedback.jsx';
 import {HelpMeReason} from '../ui/HelpMeReason.jsx';
 import {assistanceFields,compactCoachState} from '../engine/practiceAssistance.js';
@@ -192,6 +193,7 @@ export function AtomQuiz({ questions, blockId = "lecture-extract", blockName = "
       objectiveFacetId:q.objectiveFacetId || null,objectivePartId:q.objectivePartId || null,objectivePartIds:Array.isArray(q.objectivePartIds)?q.objectivePartIds:[],sourceRelationshipIds:q.sourceRelationshipIds || [],relationshipSourceVersion:q.relationshipSourceVersion || null,
       difficulty: q.difficulty || null,
       learningContext: missContextForAnswer(q,picked,isCorrect,assisted),
+      ...(variantIdOf(q) ? { schoolVariantOf: variantIdOf(q) } : {}),
       misconception: !isCorrect ? (level >= 4 ? "landmine" : "knowledge-gap") : null,
       responseMs,
       taskType: q.taskType || classifyLeadIn(q.stem),

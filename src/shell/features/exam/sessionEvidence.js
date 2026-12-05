@@ -1,3 +1,4 @@
+import { variantIdOf } from "../../../engine/schoolMissVariants.js";
 import {assistanceFields} from '../../../engine/practiceAssistance.js';
 import {schoolQuestionIdentity} from './schoolSourceIdentity.js';
 import { missContextForAnswer } from "../../../engine/learningLoop.js";
@@ -21,6 +22,7 @@ export function sessionEvidenceEvent(session, question, answer) {
     objectiveFacetId:question.objectiveFacetId || null,objectivePartId:question.objectivePartId || null,objectivePartIds:Array.isArray(question.objectivePartIds)?question.objectivePartIds:[],sourceRelationshipIds:question.sourceRelationshipIds || [],relationshipSourceVersion:question.relationshipSourceVersion || null,
     atomKey: question.atomKey || null, sourceConceptKeys: question.sourceConceptKeys || [], objectiveFacet: question.objectiveFacet || null, correct, difficulty: question.difficulty || null,
     learningContext: missContextForAnswer(question,answer.value,correct,!!question.assistance?.used),
+    ...(variantIdOf(question) ? { schoolVariantOf: variantIdOf(question) } : {}),
     misconception: correct ? null : "exam-error", responseMs: answer.responseMs ?? null,
     answerChanges: answer.answerChanges || 0, taskType: question.taskType || classifyLeadIn(question.stem),
     reasoningDepth: question.reasoningDepth || null, orderLevel: question.orderLevel || null,

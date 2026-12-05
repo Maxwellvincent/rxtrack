@@ -25,8 +25,10 @@ import {relationshipPages,relationshipCoverage} from '../../../engine/sourceRela
 import {useLectureWorkspace} from "./useLectureWorkspace.js";
 import {LectureWorkspaceNav,LecturePanel} from './LectureWorkspaceNav.jsx';
 import {LectureCompanion} from './LectureCompanion.jsx';
-import { LectureSlideQuestions } from './LectureSlideQuestions.jsx';
-import { findLectureSlideQuestions, lectureQuestionBankName } from '../../../engine/lectureSlideQuestions.js';
+import { LectureQuestionMixToggle } from './LectureSlideQuestions.jsx';
+import { schoolMissVariantPlan, schoolVariantTargets } from '../../../engine/schoolMissVariants.js';
+import { questionEvidenceKey } from '../../../stores/learnerEvidence.js';
+import { findLectureSlideQuestions, lectureQuestionBankName, lectureQuestionForPractice } from '../../../engine/lectureSlideQuestions.js';
 import {recordRecallQuiz} from './companionRecall.js';
 import * as sourceUseStore from "../../../stores/sourceUse.js";
 import { hasReusableQuestionReview, isReusableForObjective } from "../../../engine/questionReuse.js";
@@ -304,6 +306,9 @@ export function LectureStudyFlow({
   // for these (there is no "next round" to resume into) but still updates atom/objective
   // mastery exactly the same way. One runner, two ways in.
   const [adHocQuiz, setAdHocQuiz] = useState(false);
+  // Optional: mix the lecturer's own slide questions into lecture quizzes.
+  const [mixLectureQs, setMixLectureQsState] = useState(() => { try { return localStorage.getItem("rxt-mix-lecture-qs") === "1"; } catch { return false; } });
+  const setMixLectureQs = value => { setMixLectureQsState(value); try { localStorage.setItem("rxt-mix-lecture-qs", value ? "1" : "0"); } catch { /* optional */ } };
   useEffect(() => {
     const refresh = () => setSavedLectureQuizzes(lectureQuizSessionsStore.read(userId, lecture?.id, blockId));
     refresh();
@@ -722,6 +727,8 @@ export function LectureStudyFlow({
   const dismissedMisses=useStoreResource(dismissedMissesStore,userId);
   const slideQuestions=useMemo(()=>findLectureSlideQuestions(connectionScope.pages,{lectureId:lecture?.id,blockId,title}),[connectionScope.pages,lecture?.id,blockId,title]);
   const savedSlideQuestions=questionBanksRes.data?.[lectureQuestionBankName(title)]||null;
+  const schoolVariantRows=useMemo(()=>schoolMissVariantPlan(learnerEvidence.data||{},{blockId,lectureId:lecture?.id,objectiveIds:lectureObjectives.map(o=>o.id)}),[learnerEvidence.data,blockId,lecture?.id,lectureObjectives]);
+  const variantTargets=useMemo(()=>schoolVariantTargets(schoolVariantRows,3),[schoolVariantRows]);
   const missedCount=useMemo(()=>missedQuestionGroups(learnerEvidence.data||{},{blockId,lectureId:lecture?.id,dismissed:dismissedMisses.data}).reduce((n,group)=>n+group.questions.length,0),[learnerEvidence.data,blockId,lecture?.id,dismissedMisses.data]);
 
   const [, setPreparationDetails] = useState(null);
@@ -853,6 +860,20 @@ export function LectureStudyFlow({
       answeredKeys: answeredQuestionKeys(learnerEvidence.data?.evidenceJournal || []),
     }) : [];
     reserve.push(...originalSchoolItems);
+    if (!continuing && mixLectureQs && savedSlideQuestions?.length) {
+      // Unanswered lecturer questions first, then ones missed before; about a quarter of the quiz.
+      const journal = learnerEvidence.data?.evidenceJournal || [];
+      const answered = answeredQuestionKeys(journal);
+      const missedKeys = new Set(journal.filter(event => event.correct === false).map(event => event.questionKey));
+      const inQuiz = new Set(reserve.map(question => String(question?.stem || "").trim().toLowerCase()));
+      const candidates = savedSlideQuestions.filter(question => question.correct).map(lectureQuestionForPractice)
+        .filter(question => !inQuiz.has(String(question.stem).trim().toLowerCase()))
+        .map(question => ({ question, key: questionEvidenceKey(question.id) }))
+        .filter(({ key }) => !answered.has(key) || missedKeys.has(key))
+        .sort((a, b) => Number(answered.has(a.key)) - Number(answered.has(b.key)));
+      const room = Math.max(0, Math.min(Math.max(1, Math.round(count / 4)), count - reserve.length));
+      reserve.push(...candidates.slice(0, room).map(({ question }) => question));
+    }
     if (originalSchoolItems.length) setObjectiveNotice(`Added ${originalSchoolItems.length} unseen original school question${originalSchoolItems.length === 1 ? "" : "s"} to continue this quiz. Original wording and answer keys are preserved.`);
     const missing = Math.max(0, count - reserve.length);
     if (!missing) {
@@ -944,6 +965,7 @@ export function LectureStudyFlow({
         questionCount: missing,
         userId,
         exemplars: schoolExemplars,
+        schoolVariantTargets: variantTargets,
         clinicalCorrelateLibrary,
         feedback: questionRatingsStore.feedbackFor(userId, lecture?.id, generationVersion),
         avoidStems: generatedHistory.map((q) => q.stem).filter(Boolean),
@@ -1070,7 +1092,7 @@ export function LectureStudyFlow({
     } catch (error) {
       if (preparationRunRef.current === runId) { setBusy(""); setQuizPreparation(null); setError(error?.message || "Quiz preparation failed. Please retry."); }
     }
-  }, [checkpointPreparing, orderedObjectives, title, text, blockId, atoms, userId, lecture?.id, logActivity, startQuizSession, schoolExemplars, schoolExamplesLoading, clinicalCorrelateLibrary, objectiveById, learnerEvidence.data, mismatchedLectureObjectives.length, questionBanksRes.data, questionBankMetaRes.data, lecture, connectionScope, relationshipResource.data, objectiveResource.data, lectureObjectives]);
+  }, [mixLectureQs, savedSlideQuestions, variantTargets, checkpointPreparing, orderedObjectives, title, text, blockId, atoms, userId, lecture?.id, logActivity, startQuizSession, schoolExemplars, schoolExamplesLoading, clinicalCorrelateLibrary, objectiveById, learnerEvidence.data, mismatchedLectureObjectives.length, questionBanksRes.data, questionBankMetaRes.data, lecture, connectionScope, relationshipResource.data, objectiveResource.data, lectureObjectives]);
 
   // Prepare at most one small reserve batch per active quiz, never on page load.
   // Background work only saves unseen questions; it does not create a session or grade answers.
@@ -1094,14 +1116,14 @@ export function LectureStudyFlow({
       objectives: orderedObjectives, evidenceModel: learnerEvidence.data,
       lectureTitle: title, lectureText: text, lectureIdHint: lecture.id, blockId, atoms, userId,
       difficulty: questions[0]?.difficulty || resolveDefaultDifficulty(qStats.accuracy), generationVersion: "v2",
-      questionCount: PREPARE_BATCH_SIZE, exemplars: schoolExemplars, clinicalCorrelateLibrary,
+      questionCount: PREPARE_BATCH_SIZE, exemplars: schoolExemplars, schoolVariantTargets: variantTargets, clinicalCorrelateLibrary,
       avoidStems: [...history, ...questions].map(question => question.stem).filter(Boolean),
       avoidQuestions: [...history, ...questions],
     }, {
       ...await questionPreparationDeps(callAIJSON), ensureObjectiveParts, maxPrepareAttempts: 1, maxPreparationMs: 90000, prepareConcurrency: 1,
       onAccepted: batch => generatedQuestionsStore.addQuestions(userId, lecture.id, batch),
     }))().catch(() => {}).finally(() => { prefetchInFlightRef.current = false; });
-  }, [quizPreparation, busy, questions, activeRequestedCount, pendingQuiz, lecture?.id, userId, quizSessionId, schoolExamplesLoading, orderedObjectives,
+  }, [variantTargets, quizPreparation, busy, questions, activeRequestedCount, pendingQuiz, lecture?.id, userId, quizSessionId, schoolExamplesLoading, orderedObjectives,
     learnerEvidence.data, title, text, blockId, atoms, schoolExemplars, clinicalCorrelateLibrary, qStats.accuracy]);
 
   const reviewableQuizQuestions = lecture?.id
@@ -1602,13 +1624,15 @@ export function LectureStudyFlow({
           { id: "quiz", label: "Quiz" },
           { id: "weak", label: "Weak spots", badge: lectureWeakConcepts.length || null },
           { id: "missed", label: "Missed", badge: missedCount || null },
-          { id: "lecture", label: "Lecture Qs", badge: (savedSlideQuestions?.length || slideQuestions.length) || null },
           { id: "checkpoint", label: "Checkpoint" },
         ]} />
         {practiceMode === "quiz" && (stage === "quiz" && atoms.length > 0 ? <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-2">
             <NextQuizButton plan={nextQuiz} disabled={!!busy||checkpointPreparing} busyLabel={busyLabel}
               onRun={runNextQuiz} />
+            <LectureQuestionMixToggle userId={userId} blockId={blockId} title={title} detected={slideQuestions} saved={savedSlideQuestions}
+              objectives={lectureObjectives} lectureText={text} on={mixLectureQs} onChange={setMixLectureQs} disabled={!!busy||checkpointPreparing} />
+            {variantTargets.length > 0 && <p className="text-xs text-text-2">↻ {schoolVariantRows.filter(row => row.state !== "waiting").length} missed school question{schoolVariantRows.filter(row => row.state !== "waiting").length === 1 ? "" : "s"} from this lecture: your next quizzes include same-pattern questions in new cases until you get one right, then one more a day later.</p>}
             <details className="text-xs text-text-3">
               <summary className="cursor-pointer">Custom size</summary>
               <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -1712,9 +1736,8 @@ export function LectureStudyFlow({
             })}
           </ul>
         </div> : <p className="text-sm text-text-3">✓ No active weak concepts in this lecture.</p>)}
-        {practiceMode === "lecture" && <LectureSlideQuestions userId={userId} blockId={blockId} title={title} detected={slideQuestions} saved={savedSlideQuestions} objectives={lectureObjectives} lectureText={text} busy={!!busy || checkpointPreparing || !!questions} onPractice={items=>{setAdHocQuiz(true);startQuizSession(items);}} />}
         {practiceMode === "missed" && <MissedQuestions bare userId={userId} evidence={learnerEvidence.data || {}} blockId={blockId} lectureId={lecture?.id} lectures={[lecture]} busy={!!busy||checkpointPreparing || !!questions} onReplay={items=>{setAdHocQuiz(true);startQuizSession(items);}} onStudy={()=>setWorkspace('learn')} />}
-        {practiceMode === "checkpoint" && <LectureCheckpoint bare userId={userId} lecture={lecture} blockId={blockId} busy={!!busy||checkpointPreparing||!!questions||schoolExamplesLoading||learnerEvidence.loading} onOpenSession={setCheckpointSession} onWorkingChange={setCheckpointPreparing} config={{objectives:objectivesWithConnectionGaps(orderedObjectives,relationshipResource.data,learnerEvidence.data||{},connectionScope),evidenceModel:learnerEvidence.data,lectureText:text,sourcePages:connectionScope.pages,atoms,exemplars:schoolExemplars,difficulty:resolveDefaultDifficulty(qStats.accuracy)}} />}
+        {practiceMode === "checkpoint" && <LectureCheckpoint bare userId={userId} lecture={lecture} blockId={blockId} busy={!!busy||checkpointPreparing||!!questions||schoolExamplesLoading||learnerEvidence.loading} onOpenSession={setCheckpointSession} onWorkingChange={setCheckpointPreparing} config={{objectives:objectivesWithConnectionGaps(orderedObjectives,relationshipResource.data,learnerEvidence.data||{},connectionScope),evidenceModel:learnerEvidence.data,lectureText:text,sourcePages:connectionScope.pages,atoms,exemplars:schoolExemplars,schoolVariantTargets:variantTargets,difficulty:resolveDefaultDifficulty(qStats.accuracy)}} />}
       </section>
 
       </LecturePanel>

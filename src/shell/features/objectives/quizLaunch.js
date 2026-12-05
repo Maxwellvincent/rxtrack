@@ -1,3 +1,4 @@
+import { resolveVariantTargets } from '../../../engine/mcq.js';
 import {integrationConnectionTargets,planThirdOrderQuestions} from '../../../engine/thirdOrderConstruction.js';
 import { sourceGapOutcome } from "../../../engine/objectiveSourceGaps.js";
 import {objectivesWithConnectionGaps} from '../../../engine/objectiveConnections.js';
@@ -101,6 +102,31 @@ function objectiveStatus(objective) {
  * when available; weaknesses use the rest. A single objective is
  * capped before the plan cycles so one label cannot consume the whole quiz.
  */
+/**
+ * Make room for the objectives of missed school questions so their variants
+ * are written: up to a third of the quiz, taking slots from the objective
+ * holding the most.
+ */
+export function withVariantObjectives(plan = [], objectives = [], targets = [], questionCount = 1) {
+  const room = Math.max(1, Math.floor(Math.max(1, Number(questionCount) || 1) / 3));
+  const idOf = objective => String(objective?.id || objective?.code);
+  let next = plan.map(objective => ({ ...objective }));
+  let added = 0;
+  for (const target of targets) {
+    if (added >= room) break;
+    const wanted = (target.objectiveIds || []).map(String);
+    if (next.some(objective => wanted.includes(idOf(objective)))) { added++; continue; }
+    const objective = objectives.find(item => wanted.includes(idOf(item)));
+    if (!objective) continue;
+    const donor = [...next].sort((a, b) => (b._targetQuestionCount || 1) - (a._targetQuestionCount || 1))[0];
+    if (donor && (donor._targetQuestionCount || 1) > 1) donor._targetQuestionCount -= 1;
+    else if (donor && next.length >= Math.max(1, Number(questionCount) || 1)) next = next.filter(item => item !== donor);
+    next.push({ ...objective, _targetQuestionCount: 1, _schoolVariant: true });
+    added++;
+  }
+  return next;
+}
+
 export function buildAdaptiveObjectivePlan(objectives, questionCount) {
   const pool = objectives || [];
   const hasUnready = pool.some(objective => objectiveStatus(objective) !== "mastered");
@@ -425,6 +451,8 @@ export function buildQuizConfig({
   feedback = null,
   writerIntegrationPlans = [],
   sourcePages: suppliedSourcePages = null,
+  templatePriority = null,
+  schoolVariantTargets = [],
 }) {
   const learnerModel = evidenceModel || readLearnerEvidence(userId);
   const pool = sortWeakestFirst(withLadderTargets(withSchoolEmphasis(connectionAwareObjectives(objectivesWithConceptGaps(objectivesWithPracticeEvidence(objectives, learnerModel), atoms, learnerModel),{lectures,lectureIdHint,lectureText:suppliedLectureText,sourcePages:suppliedSourcePages,blockId,userId},learnerModel), exemplars), learnerModel, { now: Date.now() }, objective => ladderOrderProfile(objective).allowed));
@@ -473,6 +501,8 @@ export function buildQuizConfig({
       styleProfile: currentStyleProfile,
       avoidStems,
       difficulty,
+      templatePriority,
+      schoolVariantTargets,
       count,
       studyMode,
       reasoningPolicy,
@@ -817,6 +847,11 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
   const plannedEvidence = args.evidenceModel || readLearnerEvidence(args.userId);
   const plannedObjectives = withSchoolEmphasis(connectionAwareObjectives(objectivesWithConceptGaps(objectivesWithPracticeEvidence(args.objectives || [], plannedEvidence), args.atoms || [], plannedEvidence),args,plannedEvidence), args.exemplars || []);
   let allocationPlan = buildAdaptiveObjectivePlan(plannedObjectives, args.plannedCount || requested);
+  if ((args.schoolVariantTargets || []).length) {
+    const resolved = resolveVariantTargets(args.schoolVariantTargets, plannedObjectives);
+    args = { ...args, schoolVariantTargets: resolved };
+    allocationPlan = withVariantObjectives(allocationPlan, plannedObjectives, resolved, args.plannedCount || requested);
+  }
   // Kept for the source-gap report: what this run set out to cover.
   const initialPlan = allocationPlan;
   let providerStopped = false;

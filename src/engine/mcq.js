@@ -182,6 +182,21 @@ export function exemplarSourceTier(question) {
   return "school";
 }
 
+/**
+ * Hard quizzes and Checkpoints train to the hardest school questions: IMCQ
+ * items lead the template order there. Other quizzes keep ExamSoft first.
+ */
+export function challengeTemplates(cfg = {}) {
+  return cfg?.templatePriority === "imcq" || String(cfg?.difficulty || "").toLowerCase() === "hard";
+}
+const TEMPLATE_ORDER = { standard: ["examsoft", "school", "homework", "imcq", "clicker"], challenge: ["imcq", "examsoft", "school", "homework", "clicker"] };
+export function templateSourceRank(question, cfg = {}) {
+  const order = TEMPLATE_ORDER[challengeTemplates(cfg) ? "challenge" : "standard"];
+  const index = order.indexOf(exemplarSourceTier(question));
+  return index < 0 ? order.length : index;
+}
+const imcqLabel = (q, cfg) => q.sourceKind === "imcq" ? (challengeTemplates(cfg) ? " (IMCQ — match this difficulty and reasoning depth)" : " (IMCQ challenge reference; not a calibrated exam-difficulty benchmark)") : "";
+
 const TASK_FAMILY_LABELS = {
   localization: "anatomic location or lesion localization",
   mechanism: "mechanism or explanation",
@@ -394,9 +409,19 @@ function clinicalTemplates(cfg, requireObjectiveMatch = false) {
       && /\bpatient|\byear[- ]old|\bhistory of|\bexamination\b/i.test(q.stem);
   });
 }
+/** Usable missed-school-question targets; unlinked ones are matched to an objective by content. */
+export function resolveVariantTargets(targets = [], objectives = []) {
+  return (targets || []).filter(target => target?.id && target.stem && target.choices && target.correct).map(target => {
+    if (target.objectiveIds?.length) return target;
+    const links = alignSchoolQuestions([{ stem: target.stem, choices: target.choices, correct: target.correct }], objectives || [], [])[0]?.links || [];
+    const best = links.filter(link => link.kind === "objective").sort((a, b) => (b.score || 0) - (a.score || 0))[0];
+    return best ? { ...target, objectiveIds: [String(best.targetId)] } : target;
+  });
+}
+
 export function buildSchoolTemplatePlan(cfg = {}) {
   cfg={...cfg,examples:(cfg.examples||[]).map(cleanSchoolExemplar)};
-  const ranked = selectStyleExemplars(cfg.examples || [], 6, cfg.difficulty, { objectives: cfg.objectives, atoms: cfg.atoms });
+  const ranked = selectStyleExemplars(cfg.examples || [], 6, cfg.difficulty, { objectives: cfg.objectives, atoms: cfg.atoms, templatePriority: cfg.templatePriority });
   const eligible = (cfg.examples || []).filter(q => usableSchoolExemplar(q) && !requiresSchoolFigure(q));
   const phraseMatch = (question, objective) => {
     const normalize = text => String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -433,12 +458,24 @@ export function buildSchoolTemplatePlan(cfg = {}) {
     stem: reference.question.stem, choices: reference.question.choices,
     candidateObjectiveLinks: reference.links.filter(link => link.kind === "objective").map(link => ({ objectiveId: link.targetId, basis: link.basis })),
   });
+  // Misses without a stored objective link are matched by content to this batch's objectives.
+  const variantQueue = resolveVariantTargets(cfg.schoolVariantTargets, cfg.objectives);
   return (cfg.objectives || []).slice(0, 6).map(objective => {
     const objectiveId = objective.id || objective.code;
+    // A school question the learner missed outranks every other template.
+    const variantIndex = variantQueue.findIndex(target => (target.objectiveIds || []).map(String).includes(String(objectiveId)));
+    if (variantIndex >= 0) {
+      const [target] = variantQueue.splice(variantIndex, 1);
+      return { objectiveId, targetOrder: objective._targetOrder || null, templateId: target.id, variantOf: target.questionKey, supportingExamples: [],
+        example: { templateId: target.id, sourceKind: "missed-school-question", sourceFile: target.sourceFile || null, stem: target.stem, choices: target.choices,
+          keyed: target.correct, learnerChose: target.selected || null,
+          instruction: "The learner missed this real school question. Write a variant: same tested relationship, same task and lead-in type, and the same discrimination between the keyed answer and the learner's choice, in a new patient/case with new wording and reordered choices. Never reuse the stem. Facts still come from lecture evidence." } };
+    }
     const matching = references.filter(row => row.links.some(link => link.kind === "objective" && link.targetId === objectiveId));
-    const sourceRank = row => ["examsoft", "school", "homework", "imcq", "clicker"].indexOf(exemplarSourceTier(row.question));
+    const sourceRank = row => templateSourceRank(row.question, cfg);
     const strength=row=>Math.max(0,...row.links.filter(link=>link.kind==="objective" && link.targetId===objectiveId).map(link=>link.score || 0));
-    matching.sort((a, b) => strength(b)-strength(a) || sourceRank(a) - sourceRank(b));
+    // Challenge quizzes take a concept-matching IMCQ over a stronger ExamSoft match.
+    matching.sort((a, b) => challengeTemplates(cfg) ? sourceRank(a) - sourceRank(b) || strength(b)-strength(a) : strength(b)-strength(a) || sourceRank(a) - sourceRank(b));
     const reference = matching[0];
     const seenKinds = new Set(reference ? [exemplarSourceTier(reference.question)] : []);
     const supportingExamples = [];
@@ -723,6 +760,8 @@ export function normalizeQuestions(raw) {
         ...(typeof q.questionPlan.partnerObjectiveId === "string" && q.questionPlan.partnerObjectiveId.trim() ? { partnerObjectiveId: q.questionPlan.partnerObjectiveId.trim().slice(0, 120) } : {}),
       } : null,
       bloomLevel: Number.isFinite(Number(q.bloomLevel)) ? Math.max(1, Math.min(6, Number(q.bloomLevel))) : null,
+      // Same-pattern variant of a missed school question (template id "V-…").
+      ...(typeof q.questionPlan?.templateId === "string" && /^V-[a-z0-9]+$/.test(q.questionPlan.templateId) ? { schoolVariantOf: q.questionPlan.templateId } : typeof q.schoolVariantOf === "string" && /^V-[a-z0-9]+$/.test(q.schoolVariantOf) ? { schoolVariantOf: q.schoolVariantOf } : {}),
       clinicalCorrelate: q.clinicalCorrelate ? String(q.clinicalCorrelate).trim() : null,
       clinicalCueUsed: q.clinicalCueUsed ? String(q.clinicalCueUsed).trim() : null,
       clinicalCorrelateId: q.clinicalCorrelateId ? String(q.clinicalCorrelateId).trim() : null,
@@ -845,14 +884,18 @@ export function selectStyleExemplars(examples = [], limit = 5, _difficulty = "me
   // presence of one objective-linked example discarded every unrelated example,
   // which made a 50+ question bank behave like a tiny lecture-specific set.
   // Relevance now ranks examples without removing the broader style library.
+  const challenge = challengeTemplates({ difficulty: _difficulty, templatePriority: targets.templatePriority });
   const valid = candidates.sort((a, b) => {
       const sourceRank = (q) => {
         const tier = exemplarSourceTier(q);
+        if (challenge) return tier === "imcq" ? 0 : tier === "examsoft" ? 1 : 2;
         if (tier === "homework") return 0; // assigned practice is a requested difficulty/style reference
         if (tier === "examsoft") return 0;
         if (tier === "school") return 1;
         return 2; // IMCQ challenge reference
       };
+      // Challenge quizzes: among relevant examples, IMCQ first.
+      if (challenge) return Number((relevance.get(b) || 0) > 0) - Number((relevance.get(a) || 0) > 0) || sourceRank(a) - sourceRank(b) || (relevance.get(b) || 0) - (relevance.get(a) || 0);
       return (relevance.get(b) || 0) - (relevance.get(a) || 0) || sourceRank(a) - sourceRank(b);
     });
   // Keep concept matches in the actual prompt. Option-count variety and broad
@@ -915,7 +958,7 @@ function buildAtomQuestionsPromptInternal({ atoms = [], objectives = [], difficu
   const examplesSection = styleExamples.length
     ? "\n\nMATCH THE STYLE of these real school exam questions:\n" +
       styleExamples.map((q, i) =>
-        `EXAMPLE ${i + 1}${q.sourceKind === "imcq" ? " (IMCQ challenge reference; not a calibrated exam-difficulty benchmark)" : ""}:\nQ: ${q.stem}\n${renderChoices(q.choices)}\nCorrect: ${q.correct}`
+        `EXAMPLE ${i + 1}${imcqLabel(q, { difficulty: diff })}:\nQ: ${q.stem}\n${renderChoices(q.choices)}\nCorrect: ${q.correct}`
       ).join("\n\n")
     : "";
 
@@ -1819,7 +1862,7 @@ function buildFullMcqPrompt({ subject = "this lecture", lectureText = "", exampl
     ? "\n\nEXAMPLE QUESTIONS FROM YOUR SCHOOL'S EXAM BANK:\n" +
       "(Use their structure and plausible distractors, not their exact cases. Lecture evidence and trusted keyed school questions establish facts; explicitly untrusted or unresolved examples remain style-only. Honor the requested difficulty. IMCQs are challenge references, not calibrated exam-difficulty benchmarks.)\n" +
       styleExamples.map((q, i) =>
-        `EXAMPLE ${i + 1}${q.sourceKind === "imcq" ? " (IMCQ challenge reference)" : ""}:\nQ: ${q.stem}\n${renderChoices(q.choices)}\nCorrect: ${q.correct}\nExplanation: ${q.explanation || "N/A"}`
+        `EXAMPLE ${i + 1}${imcqLabel(q, { difficulty: diff })}:\nQ: ${q.stem}\n${renderChoices(q.choices)}\nCorrect: ${q.correct}\nExplanation: ${q.explanation || "N/A"}`
       ).join("\n\n")
     : "";
 
