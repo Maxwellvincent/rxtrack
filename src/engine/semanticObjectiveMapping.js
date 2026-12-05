@@ -92,28 +92,41 @@ export async function classifyObjectiveMapping(question,{lectures,objectives,blo
  return {lectureId:lecture.id,lectureLabel:formatLectureLabel(lecture),...(secondaryLectureIds.length?{secondaryLectureIds}:{}),lectureLinkBasis:'two-pass-source-verified',objectiveIds:verified.map(l=>l.objectiveId),curriculumLinkStatus:'evidence-verified',curriculumMapping:{...curriculumMappingProvenance(question,lecture,blockId,'two-pass-source-verified'),version:MAPPING_VERSION,decision:'objective',crossLecture:secondaryLectureIds.length>0,links:verified,supportingEvidence:verification.supportingEvidence||[],retrieval:context.retrieval}};
 }
 
-/** Ollama Cloud reasoning route (Gemini when Ollama Cloud is out), isolated from the user's Codex development quota. */
-export function createCurriculumReviewer({budgetUsd=5}={}){
+/**
+ * Mapping route: Ollama Cloud tiers, then Gemini, then the Claude CLI on the
+ * subscription. Codex stays out to protect the development quota. Any failure
+ * on one route (limit, outage, unparseable reply) moves on to the next.
+ */
+export const CURRICULUM_ROUTES=Object.freeze([
+ {backend:'ollama-cloud',modelTier:'quality'},
+ {backend:'ollama-cloud',modelTier:'escalation'},
+ {backend:'ollama-cloud',modelTier:'routine'},
+ {backend:'gemini-api'},
+ {backend:'claude'},
+]);
+const routeLabel=route=>route.backend==='ollama-cloud'?`Ollama Cloud ${route.modelTier}`:route.backend==='gemini-api'?'Gemini':'Claude CLI';
+export function createCurriculumReviewer({budgetUsd=5,complete=null}={}){
  let spentUsd=0;
  return async (system,prompt,signal)=>{
   // Reserve conservatively before sending; actual bridge usage releases the surplus.
   const reserve=new TextEncoder().encode(system+'\n'+prompt).length*1.32/1e6+2500*3.96/1e6;
   if(spentUsd+reserve>budgetUsd)throw new Error('Objective mapping paused at its processing budget. Completed links are saved.');
-  const {bridgeComplete,parseBridgeJSON}=await import('../llmBridge.js');
-  let cost=reserve, text=null, lastError=null;
-  for (const modelTier of ['quality', 'escalation', 'routine']) {
-    try {
-      text=await bridgeComplete({system,prompt,json:true,maxTokens:2500,backend:'ollama-cloud',backendOnly:true,modelTier,timeoutMs:90000,signal,onUsage:usage=>{if(Number.isFinite(usage?.costUsd) && usage.costUsd>=0)cost=usage.costUsd;}});
-      if(text!=null)break;
-    } catch(error) { lastError=error; }
+  const bridge=await import('../llmBridge.js');
+  const send=complete || bridge.bridgeComplete;
+  const failures=[];
+  for(const route of CURRICULUM_ROUTES){
+   signal?.throwIfAborted?.();
+   let cost=reserve;
+   try{
+    const text=await send({system,prompt,json:true,maxTokens:2500,backend:route.backend,backendOnly:true,...(route.modelTier?{modelTier:route.modelTier}:{}),timeoutMs:route.backend==='claude'?150000:90000,signal,onUsage:usage=>{if(Number.isFinite(usage?.costUsd) && usage.costUsd>=0)cost=usage.costUsd;}});
+    if(text==null){failures.push(`${routeLabel(route)}: no reply`);continue;}
+    spentUsd+=cost;
+    return bridge.parseBridgeJSON(text);
+   }catch(error){
+    if(signal?.aborted)throw error;
+    failures.push(`${routeLabel(route)}: ${String(error?.message || error).slice(0,160)}`);
+   }
   }
-  spentUsd+=cost;
-  // Ollama Cloud has a monthly cap; Gemini (paid, fast) takes over when it is out.
-  if(text==null){
-    try { text=await bridgeComplete({system,prompt,json:true,maxTokens:2500,backend:'gemini-api',backendOnly:true,timeoutMs:90000,signal,onUsage:usage=>{if(Number.isFinite(usage?.costUsd) && usage.costUsd>=0)cost=usage.costUsd;}}); }
-    catch(error) { lastError=error; }
-  }
-  if(text==null)throw new Error(`Ollama Cloud and Gemini mapping routes are unavailable. Completed mappings are preserved.${lastError?.message ? ` ${lastError.message}` : ''}`);
-  return parseBridgeJSON(text);
+  throw new Error(`Every mapping route failed (${failures.join('; ')}). Completed mappings are preserved.`);
  };
 }

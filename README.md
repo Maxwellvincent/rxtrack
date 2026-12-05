@@ -495,8 +495,10 @@ banks → **Re-link all banks**
 (`RelinkQuestionBanks.jsx` / `relinkQuestionBanks.js`) runs this for every keyed bank one
 at a time (a failure pauses that bank and moves on); **Link N unlinked banks** runs it only
 for banks that still have a keyed question without a lecture (`unlinkedBankFilenames`). The AI
-mapping route is Ollama Cloud, then the Gemini API when Ollama Cloud is out (its monthly cap,
-`createCurriculumReviewer`); each bank's status shows its home
+mapping route (`createCurriculumReviewer`, `CURRICULUM_ROUTES`) is Ollama Cloud quality →
+escalation → routine, then the Gemini API, then the Claude CLI on the subscription (never Codex);
+any failure on one route, including an unparseable reply, moves on to the next, and the error
+names every route only when all have failed; each bank's status shows its home
 block, focus weeks and week-rescued count, and its Resume/Recheck button uses the same path.
 
 **Exam material for another block** (`bankExamBlocks.js`, `BankExamMaterial.jsx`): a quiz
