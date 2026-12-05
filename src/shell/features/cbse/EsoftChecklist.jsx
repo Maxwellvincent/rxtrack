@@ -7,14 +7,14 @@ const STATUS = { done: "all answered", started: "in progress", new: "not started
  * answered (any session counts). Practice runs the quiz in its original order;
  * Redo runs only its missed questions. Misses also feed the BSCE daily set.
  */
-export function EsoftChecklist({ rows = [], busy = false, onPractice, missedOf, blocks = [], onFile, guessOf = () => null }) {
+export function EsoftChecklist({ rows = [], busy = false, onPractice, missedOf, blocks = [], onFile, guessOf = () => null, bare = false }) {
   if (!rows.length) return null;
   const termNames = [...new Set(blocks.map((block) => block.termName || "Other"))];
   const terms = [...new Set(rows.map((row) => row.term))];
   const done = rows.filter((row) => row.status === "done").length;
-  return <section aria-label="ESoft quizzes" className="rounded-xl border border-border p-5">
+  return <section aria-label="ESoft quizzes" className={bare ? "" : "rounded-xl border border-border p-5"}>
     <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h2 className="text-lg font-semibold">ESoft quizzes</h2>
+      {!bare && <h2 className="text-lg font-semibold">ESoft quizzes</h2>}
       <p className="text-sm text-text-2">{done}/{rows.length} quizzes fully answered · misses come back in the daily set</p>
     </div>
     {terms.map((term) => {

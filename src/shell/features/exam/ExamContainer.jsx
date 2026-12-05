@@ -1,4 +1,5 @@
 import { PracticeModeTabs } from "../lectures/PracticeModeTabs.jsx";
+import { Sheet, DrillHeader } from "../../../ui/Sheet.jsx";
 import {SourceUseAdmin} from '../../SourceUseAdmin.jsx';
 import {MissedQuestions} from '../../../ui/MissedQuestions.jsx';
 import {ReadinessValidation} from './ReadinessValidation.jsx';
@@ -119,23 +120,16 @@ function isValidCalendarDate(value) {
   return !Number.isNaN(date.getTime()) && date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
 }
 
-/** Block-wide mixed timed exam from the block's own school questions. */
-function MixedExamCard({ blockId, blockName, banks, busy, isReserved, onStart }) {
+/** Block-wide mixed timed exam from the block's own school questions (shown in a sheet). */
+function MixedExamCard({ banks, busy, isReserved, onStart }) {
   const [count, setCount] = useState(40);
-  // Today's "Set up mixed exam" sets a one-shot highlight, cleared once the card has shown it.
-  const [highlight] = useState(() => readPreference(`rxt-exam-mixed:${blockId}`) === "1");
   const preview = useMemo(() => selectMixedExamQuestions(banks, { count, isReserved }), [banks, count, isReserved]);
-  const shown = preview.available > 0;
-  useEffect(() => { if (highlight && shown) writePreference(`rxt-exam-mixed:${blockId}`, ""); }, [highlight, shown, blockId]);
-  if (!preview.available) return null;
-  return <section aria-label="Mixed timed exam" className={`mb-4 rounded-xl border bg-bg-elevated p-4 ${highlight ? "border-2 border-accent" : "border-border"}`}>
-    <h2 className="text-sm font-bold text-text-1">Mixed timed exam · {blockName || "this block"}</h2>
-    <p className="mt-1 text-sm text-text-2">Keyed school questions from {preview.lectures} lectures, spread evenly and shuffled, at 72 seconds each. {preview.available} available.</p>
-    <div className="mt-2 flex flex-wrap items-center gap-2">
-      <label className="text-sm">Questions <select aria-label="Mixed exam length" value={count} onChange={(event) => setCount(Number(event.target.value))} className="rounded border border-border bg-bg p-1">{[20, 40, 60, 80].map((n) => <option key={n} value={n} disabled={n > preview.available && n !== 20}>{n}</option>)}</select></label>
-      <Button disabled={busy || !preview.questions.length} onClick={() => onStart(selectMixedExamQuestions(banks, { count, isReserved }).questions)}>Start {Math.min(count, preview.available)}-question timed exam</Button>
-    </div>
-  </section>;
+  if (!preview.available) return <p className="text-sm text-text-2">No keyed school questions in this block yet.</p>;
+  return <div className="space-y-3">
+    <p className="text-sm text-text-2">Keyed school questions from {preview.lectures} lectures, spread evenly and shuffled, at 72 seconds each. {preview.available} available.</p>
+    <label className="block text-sm">Questions <select aria-label="Mixed exam length" value={count} onChange={(event) => setCount(Number(event.target.value))} className="ml-1 rounded border border-border bg-bg p-1">{[20, 40, 60, 80].map((n) => <option key={n} value={n} disabled={n > preview.available && n !== 20}>{n}</option>)}</select></label>
+    <Button disabled={busy || !preview.questions.length} onClick={() => onStart(selectMixedExamQuestions(banks, { count, isReserved }).questions)}>Start {Math.min(count, preview.available)}-question timed exam</Button>
+  </div>;
 }
 
 export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture, initialSessionId = null, onInitialSessionOpened = null }) {
@@ -162,7 +156,11 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
   const [validationSessions,setValidationSessions]=useState([]);
   const [validationLoading,setValidationLoading]=useState(true);
   const [validationError,setValidationError]=useState(null);
-  const [bankCategory, setBankCategory] = useState(null);
+  const [bankCategory, setBankCategoryState] = useState(null);
+  const [openBankName, setOpenBankName] = useState(null);
+  const setBankCategory = (group) => { setBankCategoryState(group); setOpenBankName(null); };
+  const [examSheet, setExamSheet] = useState(null);
+  const closeExamSheet = () => setExamSheet(null);
   const [examPageSection, setExamPageSection] = useState(() => {
     try {
       const saved = localStorage.getItem(`rxt-exam-page:${blockId}`);
@@ -642,6 +640,13 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
     // Refreshers read this account and block only; state writes do not restart polling.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[userId,blockId]);
+  const mixedAvailable = useMemo(() => selectMixedExamQuestions(blockQuestionBanks, { count: 1, isReserved: question => isEvaluationReserved(question, sourceUseRes.data || {}) }).available, [blockQuestionBanks, sourceUseRes.data]);
+  // Today's "Set up mixed exam" leaves a one-shot flag: open the mixed-exam sheet once.
+  useEffect(() => {
+    if (!mixedAvailable || readPreference(`rxt-exam-mixed:${blockId}`) !== "1") return;
+    writePreference(`rxt-exam-mixed:${blockId}`, "");
+    setExamPageSection("start"); setExamSheet("mixed");
+  }, [mixedAvailable, blockId]);
   const statsForBank = (bank) => {
     const names = new Set([bank.filename, ...(bank.aliases || [])]);
     const attempts = bankAttempts.filter((session) => names.has(session.sourceFile) && session.purpose!=="reserved-assessment").sort((a, b) => (a.submittedAt || 0) - (b.submittedAt || 0));
@@ -869,6 +874,62 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
     );
   }
 
+  const setRows = preparedSets.map((set) => {
+    const requested = Number(set.requestedCount) || set.questions.length;
+    const available = set.questions.length;
+    const preparedCount = Math.min(requested, Number.isFinite(set.preparedCount) ? set.preparedCount : available);
+    const actualShortfall = Math.max(0, requested - preparedCount);
+    const launchQuestions = set.questions.slice(0, requested);
+    const launchQuestionIds = launchQuestions.map(question => question.poolId).filter(Boolean);
+    const launchAllocation = launchQuestions.reduce((counts, question) => {
+      const slot = questionSlot(question);
+      if (slot) counts[slot] = (counts[slot] || 0) + 1;
+      return counts;
+    }, {});
+    const reserveExtras = Math.max(0, available - requested);
+    const savedWeekNumber = set.weekNumber ?? (/^\d+$/.test(String(set.contentScope || "")) ? Number(set.contentScope) : null);
+    return { set, requested, available, preparedCount, actualShortfall, launchQuestionIds, launchAllocation, reserveExtras, savedWeekNumber };
+  });
+  const editingRow = setRows.find(row => row.set.id === editingPreparedSetId) || null;
+  const closePreparedEditor = () => { setEditingPreparedSetId(null); setPreparedSetDraft(null); setPreparedSetEditError(null); };
+  const bankBusy = !!bankLaunching || sourceUseRes.loading || !!sourceUseRes.error;
+  const bankView = (bank) => {
+    const distinctQuestionSet = prepareBankQuestionSet(bank.questions, bank.analysis);
+    const expectedCount = bank.expectedQuestions || (/examsoftpractice/i.test(cleanLectureTitle(bank.filename)) ? 30 : null);
+    const bankNames = new Set([bank.filename, ...(bank.aliases || [])]);
+    const resumableBankSession = resumableSessions.find((session) => session?.sourceType === "question-bank" && bankNames.has(session.sourceFile));
+    return {
+      distinctQuestionSet,
+      minutes: examDurationMinutes(distinctQuestionSet.questions.length),
+      expectedCount,
+      incomplete: expectedCount && bank.questions.length < expectedCount,
+      exampleOnly: bank.sourceKind === "clicker",
+      reserved: distinctQuestionSet.questions.length > 0 && distinctQuestionSet.questions.every(q => isEvaluationReserved({ ...q, sourceFile: bank.filename }, sourceUseRes.data || {})),
+      stats: statsForBank(bank),
+      missedOnly: missedBankQuestions({ bank, sessions: [...bankAttempts, ...resumableSessions], blockId, ratings: questionRatingsRes.data?.ratings || {} }),
+      bankNames,
+      resumableBankSession,
+      partialScore: resumableBankSession ? scoreAnsweredQuestions(resumableBankSession) : null,
+    };
+  };
+  const bankStudyActions = (bank, view) => <div data-testid="bank-study-actions" aria-label="Question bank study actions" className="grid min-w-0 grid-cols-2 items-start gap-2 sm:flex sm:flex-wrap sm:justify-end">
+    {view.resumableBankSession && <Button className="min-w-0 whitespace-normal text-center leading-tight" variant="outline" disabled={!!bankLaunching} onClick={() => setActiveSessionId(view.resumableBankSession.sessionId || view.resumableBankSession.id)}>Resume · {view.partialScore?.answered || 0}/{view.resumableBankSession.questions?.length || 0}</Button>}
+    {!view.exampleOnly && !view.reserved && <Button className="min-w-0" variant="outline" disabled={bankBusy} onClick={() => handleBankLaunch(bank, "practice")}>Practice</Button>}
+    {!view.exampleOnly && !view.reserved && <MissedPracticeActions questions={view.missedOnly} lectures={lectures} blockId={blockId} busy={bankBusy} onLaunch={questions=>handleBankLaunch(bank,"practice",questions)} />}
+    {!view.exampleOnly && <Button className="min-w-0 whitespace-normal text-center leading-tight" disabled={bankBusy} onClick={() => handleBankLaunch(bank, "exam", null, view.reserved ? "reserved-assessment" : "practice")}>{view.reserved ? "Reserved timed assessment" : "Timed quiz"}</Button>}
+  </div>;
+  const bankMeta = (bank, view) => `${view.distinctQuestionSet.questions.length} distinct questions${view.distinctQuestionSet.removedDuplicateCount ? ` · ${view.distinctQuestionSet.removedDuplicateCount} repeats skipped` : ""} · ${view.minutes} min timed · ${sourceLabel(bank.sourceKind, bank.filename)}${bank.assignedDate ? ` · assigned ${bank.assignedDate}` : ""}${view.stats.latest ? ` · latest ${view.stats.latest.score}%` : ""}`;
+  const bankProgressLine = view => view.resumableBankSession && view.partialScore && <div className="text-[11px] text-accent-text">In progress · {view.partialScore.answered}/{view.resumableBankSession.questions?.length || 0} answered{view.resumableBankSession.purpose!=="reserved-assessment" && view.partialScore.accuracy != null ? ` · ${view.partialScore.accuracy}% so far (${view.partialScore.correct} right, ${view.partialScore.incorrect} wrong)` : ""}</div>;
+  const categoryBanks = bankGroups.find(([group]) => group === activeBankCategory)?.[1] || [];
+  const openedBank = openBankName ? blockQuestionBanks.find(bank => bank.filename === openBankName) : null;
+  const startTiles = [
+    { id: "homework", label: "Homework", note: "One lecture", run: () => openExamLaunch({ kind: "homework" }) },
+    { id: "imcq", label: "IMCQ", note: "One week · harder", run: () => openExamLaunch({ kind: "imcq" }) },
+    { id: "esoft", label: "ESoft", note: "2–3 weeks", run: () => openExamLaunch({ kind: "esoft" }) },
+    ...(mixedAvailable ? [{ id: "mixed", label: "Mixed timed exam", note: `${mixedAvailable} school Qs`, run: () => setExamSheet("mixed") }] : []),
+    { id: "full", label: "Full NB exam", note: "Whole block, timed", run: () => openExamLaunch({ blueprint: Object.keys(BPM_BLUEPRINTS).slice(-1)[0] || "", kind: "full" }) },
+  ];
+
   return (
     <div className="desk-page desk-exam mx-auto w-full max-w-6xl p-4 sm:p-5">
       <div className="desk-page-heading mb-4 flex flex-wrap items-start justify-between gap-3">
@@ -886,15 +947,13 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
       </div>
 
       <div className="mb-4"><PracticeModeTabs ariaLabel="Exam center sections" value={examPageSection} onChange={selectExamPageSection} modes={[
-        { id: "start", label: "Start" },
-        { id: "highyield", label: "High yield" },
-        { id: "weak", label: "Weak concepts" },
-        { id: "missed", label: "Missed questions" },
-        { id: "results", label: "Results" },
+        { id: "start", label: "Practice" },
         { id: "banks", label: "Question banks", badge: blockQuestionBanks.length || null },
+        { id: "missed", label: "Missed questions" },
+        { id: "weak", label: "Weak concepts" },
+        { id: "highyield", label: "High yield" },
+        { id: "results", label: "Results" },
       ]} /></div>
-      {examPageSection==='results'&&<>{validationError&&<p role="alert">{validationError}</p>}<ReadinessValidation key={blockId} userId={userId} blockId={blockId} blockName={blockName} lectures={lectures} objectives={objectives} evidence={blueprintEvidenceRes.data||{}} ratings={questionRatingsRes.data?.ratings||{}} sessions={validationSessions} loading={validationLoading||!!validationError||lecturesRes.loading||!!lecturesRes.error||objectivesRes.loading||!!objectivesRes.error||blueprintEvidenceRes.loading||!!blueprintEvidenceRes.error||questionRatingsRes.loading||!!questionRatingsRes.error} onRefresh={refreshBankAttempts}/></>}
-      {examPageSection === 'missed' && <MissedQuestions userId={userId} evidence={blueprintEvidenceRes.data || {}} blockId={blockId} lectures={lectures} busy={!!bankLaunching} onReplay={questions=>handleBankLaunch({filename:'Missed questions · all sources',questions},'practice',questions)} onStudy={group=>onNavigateToLecture?.(group.lectureId,{focusObjectiveIds:[...new Set(group.questions.flatMap(q=>q.objectiveIds||[]))],weakConcept:group.concept})} />}
 
       {showLaunchModal && (
         <ExamLaunchModal
@@ -928,18 +987,16 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
         </div>
       )}
 
-      {examPageSection === "start" && <>
-      {resumableSessions.length > 0 && <section className="mb-4 rounded-xl border border-accent bg-bg-elevated p-4">
-        <div className="text-sm font-bold text-text-1">Continue an unfinished session</div>
-        <p className="mt-1 text-sm text-text-2">Answers are saved after every selection. Timed-exam clocks continue while you are away.</p>
-        <div className="mt-3 space-y-2">{resumableSessions.map(session => <div key={session.sessionId} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-panel p-3">
-          <div>
-            <div className="font-semibold text-text-1">{session.title || (session.format === "exam" ? "Timed exam" : "Practice session")}</div>
-            <div className="text-sm text-text-3">{session.answers?.length || 0}/{session.questions?.length || 0} answered{session.fillStatus === "generating" ? ` · preparing to ${session.targetQuestionCount}` : ""}</div>
-            {Number(session.targetQuestionCount)>(session.questions?.length||0)&&<p className="text-xs text-warn">{session.targetQuestionCount-(session.questions?.length||0)} questions still needed · Resume to generate the remainder and keep your answers.</p>}
+      {examPageSection === "start" && <div className="space-y-5">
+      {resumableSessions.length > 0 && <section aria-label="Unfinished sessions" className="rounded-xl border border-accent bg-bg-elevated">
+        <div className="flex items-baseline justify-between gap-2 px-4 pt-3"><h3 className="text-sm font-semibold text-text-1">◐ Continue where you left off</h3><span className="text-xs text-text-3">Answers save on every pick</span></div>
+        <ul className="divide-y divide-border">{resumableSessions.map(session => <li key={session.sessionId} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+          <div className="min-w-0">
+            <div className="truncate font-semibold text-text-1">{session.title || (session.format === "exam" ? "Timed exam" : "Practice session")}</div>
+            <div className="text-xs text-text-3">{session.answers?.length || 0}/{session.questions?.length || 0} answered{session.fillStatus === "generating" ? ` · preparing to ${session.targetQuestionCount}` : ""}{Number(session.targetQuestionCount)>(session.questions?.length||0) ? ` · ⚠ ${session.targetQuestionCount-(session.questions?.length||0)} still to generate on resume` : ""}</div>
           </div>
           <div className="flex gap-2"><Button onClick={() => setActiveSessionId(session.sessionId)}>Resume</Button>
-          <Button variant="outline" onClick={async()=>{
+          <Button variant="ghost" onClick={async()=>{
             if(!window.confirm('Remove this unfinished session from the list? Saved answers remain archived; unanswered questions return to the reserve.'))return;
             try {
               const archived=await updateExamSessionTransaction(userId,session.sessionId,current=>current?.status==='in_progress'?{...current,status:'abandoned',fillLeaseUntil:0}:null);
@@ -947,240 +1004,210 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
               await refreshResumableSessions();
             }catch(error){setLaunchError(error.message||'Could not remove session. Please retry.');}
           }}>Remove</Button></div>
-        </div>)}</div>
+        </li>)}</ul>
       </section>}
 
-      <section aria-label="Start practice" className="mb-4 rounded-xl border border-border bg-bg-elevated p-4">
-        <h3 className="text-base font-semibold text-text-1">Start a practice set</h3>
-        <p className="mt-0.5 text-sm text-text-3">Pick the school format to practice. You choose the lecture or week next.</p>
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {[
-            { kind: "homework", label: "Homework", note: "One lecture" },
-            { kind: "imcq", label: "IMCQ", note: "One week" },
-            { kind: "esoft", label: "ESoft", note: "2–3 weeks" },
-            { kind: "full", label: "Full NB exam", note: "Whole block, timed" },
-          ].map(item => <button key={item.kind} type="button" onClick={() => openExamLaunch(item.kind === "full" ? { blueprint: Object.keys(BPM_BLUEPRINTS).slice(-1)[0] || "", kind: "full" } : { kind: item.kind })}
-            className="rounded-lg border border-border bg-panel p-3 text-left hover:border-accent">
-            <span className="block text-sm font-semibold text-text-1">{item.label}</span>
-            <span className="block text-xs text-text-3">{item.note}</span>
+      <section aria-label="Start practice">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-text-3">Start a practice set</h3>
+        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+          {startTiles.map(item => <button key={item.id} type="button" onClick={item.run}
+            className="group flex flex-col rounded-xl border border-border bg-bg-elevated p-3 text-left transition hover:-translate-y-0.5 hover:border-accent hover:shadow-sm">
+            <span className="flex items-center justify-between text-sm font-semibold text-text-1">{item.label}<span aria-hidden="true" className="text-text-3 group-hover:text-accent">›</span></span>
+            <span className="text-xs text-text-3">{item.note}</span>
           </button>)}
         </div>
       </section>
 
-      <MixedExamCard blockId={blockId} blockName={blockName} banks={blockQuestionBanks} busy={!!bankLaunching || sourceUseRes.loading || !!sourceUseRes.error}
-        isReserved={question => isEvaluationReserved(question, sourceUseRes.data || {})}
-        onStart={questions => handleBankLaunch({ filename: `Mixed timed exam · ${blockName || "block"}`, questions }, "exam", questions)} />
-
       <TopicPractice blockId={blockId} userId={userId} lectures={lectures} objectives={objectives} onPractice={openExamLaunch} />
 
-      <section aria-label="Prepared exams to start" className="mb-4 rounded-xl border border-border bg-bg-elevated p-4">
+      <section aria-label="Prepared exams to start">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-sm font-bold text-text-1">Prepared quizzes & exams · start later</h2>
-          <span className="text-xs text-text-3">{preparedSets.length} saved set{preparedSets.length === 1 ? "" : "s"}</span>
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-text-3">Prepared quizzes & exams · start later</h3>
+          <span className="text-xs text-text-3">{preparedSets.length} saved</span>
         </div>
-        {deleteSetError && <div role="alert" className="mt-3 rounded border border-bad/40 px-3 py-2 text-sm text-bad">{deleteSetError}</div>}
-        {preparedSetEditError && <div role="alert" className="mt-3 rounded border border-bad/40 px-3 py-2 text-sm text-bad">{preparedSetEditError}</div>}
-        {preparedSets.length ? <ul className="mt-3 space-y-2">{preparedSets.map((set) => {
-          const requested = Number(set.requestedCount) || set.questions.length;
-          const available = set.questions.length;
-          const preparedCount = Math.min(requested, Number.isFinite(set.preparedCount) ? set.preparedCount : available);
-          const actualShortfall = Math.max(0, requested - preparedCount);
-          const launchQuestions = set.questions.slice(0, requested);
-          const launchQuestionIds = launchQuestions.map(question => question.poolId).filter(Boolean);
-          const launchAllocation = launchQuestions.reduce((counts, question) => {
-            const slot = questionSlot(question);
-            if (slot) counts[slot] = (counts[slot] || 0) + 1;
-            return counts;
-          }, {});
-          const reserveExtras = Math.max(0, available - requested);
-          const savedWeekNumber = set.weekNumber ?? (/^\d+$/.test(String(set.contentScope || "")) ? Number(set.contentScope) : null);
-          return <li key={set.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-panel p-3">
-            <div>
-              <div className="font-semibold text-text-1">{set.examName || (set.format === "exam" ? "Timed exam" : "Practice quiz")}</div>
-              <div className="text-sm text-text-2">{preparedCount}/{requested} exam questions ready{reserveExtras ? ` · ${reserveExtras} extra kept in reserve` : ""}{set.assignedCount ? ` · ${set.assignedCount} assigned to prior attempts` : ""} · {set.difficultyOverride || "adaptive difficulty"} · {set.contentScope || "block-so-far"} · {set.format === "exam" ? `${set.durationMinutes || 0} min timed` : "untimed practice"}</div>
-              {editingPreparedSetId === set.id && preparedSetDraft && <div className="mt-3 grid max-w-2xl gap-2 rounded border border-border bg-bg-elevated p-3 sm:grid-cols-2">
-                <label className="text-xs text-text-2 sm:col-span-2">Quiz / exam name
-                  <input aria-label="Prepared set name" maxLength={80} value={preparedSetDraft.examName} disabled={savingPreparedSet} onChange={event => setPreparedSetDraft(current => ({ ...current, examName: event.target.value }))} className="mt-1 min-h-10 w-full rounded border border-border bg-panel px-2 text-sm text-text-1" />
-                </label>
-                <label className="text-xs text-text-2 sm:col-span-2">Question date scope
-                  <select aria-label="Prepared set scope" value={preparedSetDraft.scopeMode} disabled={savingPreparedSet} onChange={event => setPreparedSetDraft(current => ({ ...current, scopeMode: event.target.value }))} className="mt-1 min-h-10 w-full rounded border border-border bg-panel px-2 text-sm text-text-1">
-                    <option value="block-so-far">Block so far</option>
-                    {savedWeekNumber != null && <option value={`week:${savedWeekNumber}`}>Week {savedWeekNumber}</option>}
-                    <option value="date-range">Specific date range</option>
-                  </select>
-                </label>
-                {preparedSetDraft.scopeMode === "date-range" && <>
-                  <label className="text-xs text-text-2">From
-                    <input aria-label="Prepared set start date" type="date" value={preparedSetDraft.rangeStart} disabled={savingPreparedSet} onChange={event => setPreparedSetDraft(current => ({ ...current, rangeStart: event.target.value }))} className="mt-1 min-h-10 w-full rounded border border-border bg-panel px-2 text-sm text-text-1" />
-                  </label>
-                  <label className="text-xs text-text-2">Through
-                    <input aria-label="Prepared set end date" type="date" value={preparedSetDraft.rangeEnd} disabled={savingPreparedSet} onChange={event => setPreparedSetDraft(current => ({ ...current, rangeEnd: event.target.value }))} className="mt-1 min-h-10 w-full rounded border border-border bg-panel px-2 text-sm text-text-1" />
-                  </label>
-                </>}
-                <div className="flex gap-2 sm:col-span-2">
-                  <button type="button" disabled={savingPreparedSet} onClick={() => savePreparedSet(set)} className="rounded bg-accent px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{savingPreparedSet ? "Saving…" : "Save changes"}</button>
-                  <button type="button" disabled={savingPreparedSet} onClick={() => { setEditingPreparedSetId(null); setPreparedSetDraft(null); setPreparedSetEditError(null); }} className="rounded border border-border px-3 py-2 text-sm text-text-2 disabled:opacity-50">Cancel</button>
-                </div>
-              </div>}
-              {set.assignedCount > 0 && <div className="text-xs text-text-3">Starting will create a separately named attempt and fill the remaining {Math.max(0, requested - available)} slots from unused reserve questions or generation. The original set’s name and question list will not be changed.</div>}
-              {actualShortfall > 0 && <div className="text-xs text-warn">{actualShortfall} question{actualShortfall === 1 ? "" : "s"} still need preparation. Nothing is generating until you choose Prepare missing.</div>}
-              {confirmDeleteSetId === set.id && <div className="mt-2 rounded border border-bad/40 bg-bg-elevated p-2 text-sm text-text-2">
-                Remove this saved set and its {available} still-unused question{available === 1 ? "" : "s"}? Questions already assigned to an exam will be kept.
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button type="button" disabled={deletingSet} onClick={() => deletePreparedSet(set)} className="rounded bg-bad px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{deletingSet ? "Deleting…" : "Confirm delete"}</button>
-                  <button type="button" disabled={deletingSet} onClick={() => setConfirmDeleteSetId(null)} className="rounded border border-border px-3 py-1.5 text-xs font-semibold text-text-2">Keep set</button>
-                </div>
-              </div>}
+        {deleteSetError && <div role="alert" className="mt-2 rounded border border-bad/40 px-3 py-2 text-sm text-bad">{deleteSetError}</div>}
+        {setRows.length ? <ul className="mt-2 divide-y divide-border rounded-xl border border-border bg-bg-elevated">{setRows.map(({ set, requested, available, preparedCount, actualShortfall, launchQuestionIds, launchAllocation, reserveExtras }) => <li key={set.id} className="px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="truncate font-semibold text-text-1">{set.examName || (set.format === "exam" ? "Timed exam" : "Practice quiz")}</div>
+              <div className="text-xs text-text-3">{actualShortfall ? "◐" : "✓"} {preparedCount}/{requested} exam questions ready{reserveExtras ? ` · ${reserveExtras} extra kept in reserve` : ""} · {set.format === "exam" ? `${set.durationMinutes || 0} min timed` : "untimed practice"} · {set.contentScope || "block-so-far"}</div>
+              {actualShortfall > 0 && <div className="text-xs text-warn">⚠ {actualShortfall} question{actualShortfall === 1 ? "" : "s"} still need preparation. Nothing is generating until you choose Prepare missing.</div>}
+              {set.assignedCount > 0 && <div className="text-xs text-text-3">{set.assignedCount} used in earlier attempts · starting creates a new named attempt and fills {Math.max(0, requested - available)} slots.</div>}
             </div>
-            <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={savingPreparedSet || deletingSet} onClick={() => editingPreparedSetId === set.id ? (setEditingPreparedSetId(null), setPreparedSetDraft(null)) : editPreparedSet(set)} className="rounded-lg border border-border px-3 py-2 text-sm font-semibold text-text-2 hover:bg-bg-elevated disabled:opacity-50">{editingPreparedSetId === set.id ? "Close editor" : "Edit"}</button>
-            {actualShortfall > 0 ? <Button disabled={launching} onClick={() => prepareQuestions({
-              blueprintExam: set.blueprintExam || null,
-              format: set.format || "exam",
-              questionCount: requested,
-              durationMinutes: Number(set.durationMinutes) || examDurationMinutes(requested),
-              contentScope: set.contentScope || "block-so-far",
-              studyMode: set.studyMode || "balanced",
-              difficultyOverride: set.difficultyOverride || null,
-              focusNotes: set.focusNotes || "",
-              weekNumber: set.weekNumber ?? null,
-              examName: set.examName || "Integrated exam",
-              preparedGenerationId: set.id,
-              preparedQuestionIds: set.preparedQuestionIds || set.questions.map((question) => question.poolId),
-              preparedAllocation: set.allocation || null,
-              initialPreparedCount: available,
-              appendToPreparedSet: true,
-            })}>Prepare missing {actualShortfall}</Button> : <Button disabled={launching || !available} onClick={() => handleLaunch({
-              blueprintExam: set.blueprintExam || null,
-              format: set.format || "exam",
-              questionCount: requested,
-              durationMinutes: Number(set.durationMinutes) || examDurationMinutes(requested),
-              contentScope: set.contentScope || "block-so-far",
-              studyMode: set.studyMode || "balanced",
-              difficultyOverride: set.difficultyOverride || null,
-              focusNotes: set.focusNotes || "",
-              weekNumber: set.weekNumber ?? null,
-              examName: set.examName || "Integrated exam",
-              preparedSetHasUsedQuestions: set.assignedCount > 0,
-              preparedGenerationId: set.id,
-              preparedQuestionIds: set.assignedCount > 0 ? (set.preparedQuestionIds || launchQuestionIds) : launchQuestionIds,
-              preparedAllocation: set.assignedCount > 0 ? (set.allocation || null) : launchAllocation,
-              savedOnly: set.assignedCount > 0 ? false : true,
-              startWhilePreparing: set.assignedCount > 0,
-            })}>Start this {requested}-question set</Button>}
-            <button type="button" disabled={deletingSet} onClick={() => { setDeleteSetError(null); setConfirmDeleteSetId(confirmDeleteSetId === set.id ? null : set.id); }} className="rounded-lg border border-bad/40 px-3 py-2 text-sm font-semibold text-bad hover:bg-bad/5 disabled:opacity-50">Delete</button>
+            <div className="flex flex-wrap items-center gap-1">
+              {actualShortfall > 0 ? <Button disabled={launching} onClick={() => prepareQuestions({
+                blueprintExam: set.blueprintExam || null,
+                format: set.format || "exam",
+                questionCount: requested,
+                durationMinutes: Number(set.durationMinutes) || examDurationMinutes(requested),
+                contentScope: set.contentScope || "block-so-far",
+                studyMode: set.studyMode || "balanced",
+                difficultyOverride: set.difficultyOverride || null,
+                focusNotes: set.focusNotes || "",
+                weekNumber: set.weekNumber ?? null,
+                examName: set.examName || "Integrated exam",
+                preparedGenerationId: set.id,
+                preparedQuestionIds: set.preparedQuestionIds || set.questions.map((question) => question.poolId),
+                preparedAllocation: set.allocation || null,
+                initialPreparedCount: available,
+                appendToPreparedSet: true,
+              })}>Prepare missing {actualShortfall}</Button> : <Button disabled={launching || !available} onClick={() => handleLaunch({
+                blueprintExam: set.blueprintExam || null,
+                format: set.format || "exam",
+                questionCount: requested,
+                durationMinutes: Number(set.durationMinutes) || examDurationMinutes(requested),
+                contentScope: set.contentScope || "block-so-far",
+                studyMode: set.studyMode || "balanced",
+                difficultyOverride: set.difficultyOverride || null,
+                focusNotes: set.focusNotes || "",
+                weekNumber: set.weekNumber ?? null,
+                examName: set.examName || "Integrated exam",
+                preparedSetHasUsedQuestions: set.assignedCount > 0,
+                preparedGenerationId: set.id,
+                preparedQuestionIds: set.assignedCount > 0 ? (set.preparedQuestionIds || launchQuestionIds) : launchQuestionIds,
+                preparedAllocation: set.assignedCount > 0 ? (set.allocation || null) : launchAllocation,
+                savedOnly: set.assignedCount > 0 ? false : true,
+                startWhilePreparing: set.assignedCount > 0,
+              })}>Start this {requested}-question set</Button>}
+              <Button variant="ghost" className="px-2 text-xs" disabled={savingPreparedSet || deletingSet} onClick={() => editPreparedSet(set)}>Edit</Button>
+              <Button variant="ghost" className="px-2 text-xs text-bad" disabled={deletingSet} onClick={() => { setDeleteSetError(null); setConfirmDeleteSetId(confirmDeleteSetId === set.id ? null : set.id); }}>Delete</Button>
             </div>
-          </li>;
-        })}</ul> : <p className="mt-2 text-sm text-text-3">No named sets prepared yet. Start a practice set above and choose “Prepare for later”.</p>}
+          </div>
+          {confirmDeleteSetId === set.id && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-bad/40 px-3 py-2 text-sm text-text-2">
+            <span className="flex-1">Remove this saved set and its {available} still-unused question{available === 1 ? "" : "s"}? Questions already assigned to an exam will be kept.</span>
+            <button type="button" disabled={deletingSet} onClick={() => deletePreparedSet(set)} className="rounded bg-bad px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{deletingSet ? "Deleting…" : "Confirm delete"}</button>
+            <button type="button" disabled={deletingSet} onClick={() => setConfirmDeleteSetId(null)} className="rounded border border-border px-3 py-1.5 text-xs font-semibold text-text-2">Keep set</button>
+          </div>}
+        </li>)}</ul> : <p className="mt-2 text-sm text-text-3">No sets prepared yet. In a new practice set, choose “Prepare for later”.</p>}
       </section>
-      <details className="mb-5 rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm font-semibold">Optional school subject weighting</summary>
-      <BpmBlueprintDashboard blockId={blockId} userId={userId} objectivesByLecture={blueprintContext.objectivesByLecture} lectures={blueprintContext.lectures}
-        onReview={onNavigateToLecture} onStart={exam => openExamLaunch({ blueprint: exam })} />
-      </details>
-      </>}
+      </div>}
 
-      {examPageSection === "banks" && blockQuestionBanks.length > 0 && (
-        <section className="mb-4 rounded-xl border border-border bg-bg-elevated p-3">
-          <div className="mb-1 text-sm font-bold text-text-1">Original question banks · ExamSoft, IMCQ, homework & clicker examples</div>
+      <Sheet open={examSheet === "mixed"} title={`Mixed timed exam · ${blockName || "this block"}`} onClose={closeExamSheet}>
+        <MixedExamCard banks={blockQuestionBanks} busy={bankBusy}
+          isReserved={question => isEvaluationReserved(question, sourceUseRes.data || {})}
+          onStart={questions => { closeExamSheet(); handleBankLaunch({ filename: `Mixed timed exam · ${blockName || "block"}`, questions }, "exam", questions); }} />
+      </Sheet>
+
+      <Sheet open={!!editingRow} title="Edit prepared set" onClose={closePreparedEditor}>
+        {editingRow && preparedSetDraft && <div className="grid gap-3">
+          {preparedSetEditError && <div role="alert" className="rounded border border-bad/40 px-3 py-2 text-sm text-bad">{preparedSetEditError}</div>}
+          <p className="text-xs text-text-3">{editingRow.set.difficultyOverride || "adaptive difficulty"} · {editingRow.set.format === "exam" ? "timed" : "untimed"} · {editingRow.requested} questions</p>
+          <label className="text-xs text-text-2">Quiz / exam name
+            <input aria-label="Prepared set name" maxLength={80} value={preparedSetDraft.examName} disabled={savingPreparedSet} onChange={event => setPreparedSetDraft(current => ({ ...current, examName: event.target.value }))} className="mt-1 min-h-10 w-full rounded border border-border bg-panel px-2 text-sm text-text-1" />
+          </label>
+          <label className="text-xs text-text-2">Question date scope
+            <select aria-label="Prepared set scope" value={preparedSetDraft.scopeMode} disabled={savingPreparedSet} onChange={event => setPreparedSetDraft(current => ({ ...current, scopeMode: event.target.value }))} className="mt-1 min-h-10 w-full rounded border border-border bg-panel px-2 text-sm text-text-1">
+              <option value="block-so-far">Block so far</option>
+              {editingRow.savedWeekNumber != null && <option value={`week:${editingRow.savedWeekNumber}`}>Week {editingRow.savedWeekNumber}</option>}
+              <option value="date-range">Specific date range</option>
+            </select>
+          </label>
+          {preparedSetDraft.scopeMode === "date-range" && <div className="grid grid-cols-2 gap-3">
+            <label className="text-xs text-text-2">From
+              <input aria-label="Prepared set start date" type="date" value={preparedSetDraft.rangeStart} disabled={savingPreparedSet} onChange={event => setPreparedSetDraft(current => ({ ...current, rangeStart: event.target.value }))} className="mt-1 min-h-10 w-full rounded border border-border bg-panel px-2 text-sm text-text-1" />
+            </label>
+            <label className="text-xs text-text-2">Through
+              <input aria-label="Prepared set end date" type="date" value={preparedSetDraft.rangeEnd} disabled={savingPreparedSet} onChange={event => setPreparedSetDraft(current => ({ ...current, rangeEnd: event.target.value }))} className="mt-1 min-h-10 w-full rounded border border-border bg-panel px-2 text-sm text-text-1" />
+            </label>
+          </div>}
+          <div className="flex gap-2">
+            <button type="button" disabled={savingPreparedSet} onClick={() => savePreparedSet(editingRow.set)} className="rounded bg-accent px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{savingPreparedSet ? "Saving…" : "Save changes"}</button>
+            <button type="button" disabled={savingPreparedSet} onClick={closePreparedEditor} className="rounded border border-border px-3 py-2 text-sm text-text-2 disabled:opacity-50">Cancel</button>
+          </div>
+        </div>}
+      </Sheet>
+
+      {examPageSection === "banks" && openedBank && (() => {
+        const bank = openedBank, view = bankView(bank), analysis = bank.analysis;
+        const focusSummary = analysis?.focusCounts ? Object.entries(analysis.focusCounts).slice(0, 3).map(([label, count]) => `${label} ${count}`).join(" · ") : null;
+        return <section aria-label="Question bank detail" className="space-y-5">
+          <DrillHeader back={activeBankCategory || "Question banks"} onBack={() => setOpenBankName(null)} title={bank.displayName || cleanLectureTitle(bank.filename)} meta={bankMeta(bank, view)} />
+          {bankProgressLine(view)}
+          {bankStudyActions(bank, view)}
+          {view.reserved && <p className="text-xs text-accent-text">Reserved for assessment · excluded from generation examples. Prior exposure is checked at launch.</p>}
+          {view.incomplete && <p className="text-xs font-bold text-bad">⚠ Incomplete import: {bank.questions.length}/{view.expectedCount}. Re-upload this PDF once to replace the old parse.</p>}
+          {view.exampleOnly && <p className="text-xs text-accent-text">Example-only bank: clicker stems and images guide generation; unkeyed slides are not scored.</p>}
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="space-y-3">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-text-3">Curriculum links</h4>
+              <QuestionBankMappingStatus userId={userId} blockId={blockId} filename={bank.filename} lectures={lectures} objectives={objectives}/>
+              {!view.exampleOnly && <BankExamMaterial userId={userId} filename={bank.filename}/>}
+              {!view.exampleOnly && <QuestionBankManualLinks userId={userId} blockId={blockId} filename={bank.filename} questions={bank.questions} lectures={lectures} objectives={objectives} blockBankFilenames={blockQuestionBanks.map(item => item.filename)}/>}
+            </div>
+            <div className="space-y-3">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-text-3">Attempts</h4>
+              {view.stats.attempts ? <ul className="divide-y divide-border rounded-lg border border-border">{view.stats.history.map((attempt, index) => <li key={attempt.session.sessionId || attempt.session.id} className="flex items-center justify-between px-3 py-2 text-sm"><span>Attempt {index + 1} · {attempt.correct}/{attempt.answered} · {attempt.score}%</span><button type="button" className="text-accent underline" onClick={() => setActiveSessionId(attempt.session.sessionId || attempt.session.id)}>Review</button></li>)}</ul> : <p className="text-sm text-text-3">Not attempted yet.</p>}
+              {view.stats.improvement != null && <p className="text-xs text-text-3">{view.stats.improvement >= 0 ? "▲ +" : "▼ "}{view.stats.improvement}% since first attempt{view.stats.latest?.missed?.length ? ` · ${view.stats.latest.missed.length} missed last time` : ""}</p>}
+              {bankAttempts.filter(s=>s.purpose==="reserved-assessment" && view.bankNames.has(s.sourceFile)).map((s,i)=><Button key={s.sessionId} variant="outline" onClick={()=>setActiveSessionId(s.sessionId)}>Assessment result {i+1}</Button>)}
+              <div data-testid="bank-management-actions" aria-label="Question bank management actions" className="flex flex-wrap gap-2 pt-1">
+                <Button variant="outline" disabled={!!bankLaunching || bankEditBusy} onClick={() => renameBank(bank)}>{bankEditBusy ? "Saving…" : "Rename"}</Button>
+                <Button variant="outline" disabled={!!bankLaunching || bankEditBusy} onClick={() => scheduleBank(bank)}>{bankEditBusy ? "Saving…" : bank.assignedDate ? "Change date" : "Assign date"}</Button>
+              </div>
+            </div>
+          </div>
+          {!view.reserved && analysis?.items?.length > 0 && <div>
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-text-3">Question analysis{analysis.clinicalQuestionCount ? ` · ${analysis.clinicalQuestionCount} clinical-cue items` : ""}{focusSummary ? ` · ${focusSummary}` : ""}</h4>
+            <ul className="mt-2 space-y-2 text-xs text-text-2">{analysis.items.slice(0, 12).map((item) => {
+              const linkedQuestion = bank.questions.find((question, index) => String(question?.id ?? question?.num ?? index + 1) === String(item.id ?? item.num));
+              const verified = ["evidence-verified", "user-confirmed"].includes(linkedQuestion?.curriculumLinkStatus);
+              const objectiveLabels = (linkedQuestion?.objectiveIds || []).map((id) => objectivesById[id]?.objective || objectivesById[id]?.text || objectivesById[id]?.content || id).filter(Boolean);
+              const lectureLabel = linkedQuestion?.lectureLabel || lecturesById[linkedQuestion?.lectureId]?.lectureTitle || lecturesById[linkedQuestion?.lectureId]?.title;
+              return <li key={item.id} className="rounded border border-border px-2 py-1.5">
+                <div className="font-mono text-[11px] text-text-3">Q{item.num} · {item.focus}</div>
+                {(item.clinicalCues?.length || item.buzzwords?.length) > 0 && <div className="text-text-3">Cues: {[...(item.clinicalCues || []), ...(item.buzzwords || [])].join(" · ")}</div>}
+                {verified ? <div className="mt-1 text-good">✓ Linked{lectureLabel ? ` to ${lectureLabel}` : ""}{objectiveLabels.length ? ` · ${objectiveLabels.join(" · ")}` : ""}</div> : <div className="mt-1 text-text-3">○ No source-supported lecture/objective link yet · still used for practice and style.</div>}
+              </li>;
+            })}</ul>
+            {analysis.items.length > 12 && <p className="mt-1 text-xs text-text-3">Showing 12 of {analysis.items.length}.</p>}
+          </div>}
+        </section>;
+      })()}
+
+      {examPageSection === "banks" && !openedBank && <section aria-label="Original question banks" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-text-3">Original question banks · ExamSoft, IMCQ, homework & clicker</h3>
+          <Button variant="outline" className="text-xs" onClick={() => setExamSheet("banks")}>Manage banks & reports</Button>
+        </div>
+        {blockQuestionBanks.length > 0 && <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="School question bank categories">
+          {bankGroups.map(([group, items]) => <button key={group} type="button" role="tab" aria-selected={activeBankCategory === group} onClick={() => setBankCategory(group)} className={`shrink-0 rounded-full border px-3 py-1 text-sm ${activeBankCategory === group ? "border-accent bg-accent/10 font-semibold text-text-1" : "border-border text-text-2 hover:text-text-1"}`}>{group} <span className="font-mono text-xs text-text-3">{items.length}</span></button>)}
+        </div>}
+        {!blockQuestionBanks.length && <p className="text-sm text-text-3">No question banks for this block yet. Upload them from Manage banks & reports.</p>}
+        <ul className="divide-y divide-border rounded-xl border border-border bg-bg-elevated">{categoryBanks.map((bank) => {
+          const view = bankView(bank);
+          return <li key={bank.filename} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <button type="button" onClick={() => setOpenBankName(bank.filename)} className="group min-w-0 flex-1 text-left" aria-label={`Open ${bank.displayName || cleanLectureTitle(bank.filename)}`}>
+              <div className="truncate text-[13px] font-medium text-text-1 group-hover:text-accent">{bank.displayName || cleanLectureTitle(bank.filename)} <span aria-hidden="true" className="text-text-3">›</span></div>
+              <div className="font-mono text-[11px] text-text-3">{bankMeta(bank, view)}{view.incomplete ? " · ⚠ incomplete import" : ""}{view.reserved ? " · reserved" : ""}</div>
+              {bankProgressLine(view)}
+            </button>
+            {bankStudyActions(bank, view)}
+          </li>;
+        })}</ul>
+      </section>}
+
+      <Sheet open={examSheet === "banks"} title="Manage banks & score reports" onClose={closeExamSheet} width="max-w-2xl">
+        <div className="space-y-5">
+          <p className="text-xs text-text-3">Timed sessions use 72 seconds per question; practice reveals the keyed rationale after each answer. Source keys are kept and analyzed separately from medical correctness.</p>
           <RelinkQuestionBanks userId={userId} />
-          <div className="mb-3 font-mono text-[11px] text-text-3">
-            {blockQuestionBanks.length ? "Authentic uploaded questions for this block." : "No uploaded bank is assigned to this block yet, so all imported banks are shown here."} Timed sessions use 72 seconds per question; practice reveals the keyed rationale after each answer. Source keys are preserved and analyzed separately from medical correctness.
-          </div>
-          <div className="mb-3 flex gap-1 overflow-x-auto border-b border-border" role="tablist" aria-label="School question bank categories">
-            {bankGroups.map(([group]) => <button key={group} type="button" role="tab" aria-selected={activeBankCategory === group} onClick={() => setBankCategory(group)} className={`shrink-0 border-b-2 px-4 py-3 text-sm font-bold ${activeBankCategory === group ? "border-accent text-accent-text" : "border-transparent text-text-3 hover:text-text-1"}`}>{group}</button>)}
-          </div>
           <SourceUseAdmin title="Assessment setup" userId={userId} banks={Object.fromEntries(blockQuestionBanks.filter(bank=>bank.sourceKind!=="clicker").map(bank=>[bank.filename,bank.questions]))} />
-          <div className="space-y-2">
-            {(bankGroups.find(([group]) => group === activeBankCategory)?.[1] || []).map((bank) => {
-              const distinctQuestionSet = prepareBankQuestionSet(bank.questions, bank.analysis);
-              const minutes = examDurationMinutes(distinctQuestionSet.questions.length);
-              const expectedCount = bank.expectedQuestions || (/examsoftpractice/i.test(cleanLectureTitle(bank.filename)) ? 30 : null);
-              const incomplete = expectedCount && bank.questions.length < expectedCount;
-              const exampleOnly = bank.sourceKind === "clicker";
-              const reserved=distinctQuestionSet.questions.length>0 && distinctQuestionSet.questions.every(q=>isEvaluationReserved({...q,sourceFile:bank.filename},sourceUseRes.data || {}));
-              const stats = statsForBank(bank);
-              const missedOnly = missedBankQuestions({bank, sessions:[...bankAttempts,...resumableSessions], blockId, ratings:questionRatingsRes.data?.ratings || {}});
-              const analysis = bank.analysis;
-              const bankNames = new Set([bank.filename, ...(bank.aliases || [])]);
-              const resumableBankSession = resumableSessions.find((session) => session?.sourceType === "question-bank" && bankNames.has(session.sourceFile));
-              const partialScore = resumableBankSession ? scoreAnsweredQuestions(resumableBankSession) : null;
-              const focusSummary = analysis?.focusCounts ? Object.entries(analysis.focusCounts).slice(0, 3).map(([label, count]) => `${label} ${count}`).join(" · ") : null;
-              return (
-                <div key={bank.filename} className="grid min-w-0 gap-3 rounded-lg border border-border bg-panel px-3 py-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13px] font-medium text-text-1">{bank.displayName || cleanLectureTitle(bank.filename)}</div>
-                    <div className="font-mono text-[11px] text-text-3">{distinctQuestionSet.questions.length} distinct questions{distinctQuestionSet.removedDuplicateCount ? ` · ${distinctQuestionSet.removedDuplicateCount} repeats skipped` : ""} · {minutes} min timed · {sourceLabel(bank.sourceKind, bank.filename)}{bank.assignedDate ? ` · assigned ${bank.assignedDate}` : ""} · {stats.attempts} practice attempt{stats.attempts === 1 ? "" : "s"}{stats.latest ? ` · latest ${stats.latest.score}%` : ""}{stats.improvement != null ? ` · ${stats.improvement >= 0 ? "+" : ""}${stats.improvement}% change` : ""}</div>
-                    <QuestionBankMappingStatus userId={userId} blockId={blockId} filename={bank.filename} lectures={lectures} objectives={objectives}/>
-                    {!exampleOnly && <BankExamMaterial userId={userId} filename={bank.filename}/>}
-                    {!exampleOnly && <QuestionBankManualLinks userId={userId} blockId={blockId} filename={bank.filename} questions={bank.questions} lectures={lectures} objectives={objectives} blockBankFilenames={blockQuestionBanks.map(item => item.filename)}/>}
-                    {analysis && <div className="mt-1 text-[11px] text-text-2">Question analysis: {analysis.clinicalQuestionCount || 0} clinical cue item{analysis.clinicalQuestionCount === 1 ? "" : "s"}{focusSummary ? ` · ${focusSummary}` : ""} · uploaded source preserved</div>}
-                    {stats.latest?.missed?.length > 0 && <div className="mt-1 text-[11px] text-text-2">Mental-model repair: {stats.latest.missed.length} missed concept{stats.latest.missed.length === 1 ? "" : "s"}</div>}
-                    {resumableBankSession && partialScore && <div className="mt-1 text-[11px] text-accent-text">In progress · {partialScore.answered}/{resumableBankSession.questions?.length || 0} answered{resumableBankSession.purpose!=="reserved-assessment" && partialScore.accuracy != null ? ` · ${partialScore.accuracy}% so far (${partialScore.correct} right, ${partialScore.incorrect} wrong)` : ""}</div>}
-                    {reserved && <p className="mt-1 text-xs text-accent-text">Reserved for assessment · excluded from generation examples. Prior exposure will be checked at launch.</p>}
-                    {stats.attempts > 0 && <details className="mt-2 text-xs text-text-2">
-                      <summary className="cursor-pointer font-semibold">Attempt history · {stats.attempts}</summary>
-                      <div className="mt-2 flex flex-wrap gap-2">{stats.history.map((attempt, index) => <Button key={attempt.session.sessionId || attempt.session.id} variant="outline" onClick={() => setActiveSessionId(attempt.session.sessionId || attempt.session.id)}>Review attempt {index + 1} · {attempt.score}%</Button>)}</div>
-                    </details>}
-                    {bankAttempts.filter(s=>s.purpose==="reserved-assessment" && bankNames.has(s.sourceFile)).map((s,i)=><Button key={s.sessionId} variant="outline" onClick={()=>setActiveSessionId(s.sessionId)}>Assessment result {i+1}</Button>)}
-                    {incomplete && <div className="mt-1 text-[11px] font-bold text-bad">⚠ Incomplete import: {bank.questions.length}/{expectedCount}. Re-upload this PDF once to replace the old parse.</div>}
-                    {exampleOnly && <div className="mt-1 text-[11px] text-accent-text">Example-only bank: use these clicker stems and images to guide generation; unkeyed slides are not scored as practice questions.</div>}
-                    {!reserved && analysis?.items?.length > 0 && <details className="mt-2 text-xs text-text-2">
-                      <summary className="cursor-pointer font-semibold">Question analysis & automatic curriculum links</summary>
-                      <div className="mt-2 space-y-2">{analysis.items.slice(0, 8).map((item) => {
-                        const linkedQuestion = bank.questions.find((question, index) => String(question?.id ?? question?.num ?? index + 1) === String(item.id ?? item.num));
-                        const verified = ["evidence-verified", "user-confirmed"].includes(linkedQuestion?.curriculumLinkStatus);
-                        const objectiveLabels = (linkedQuestion?.objectiveIds || []).map((id) => objectivesById[id]?.objective || objectivesById[id]?.text || objectivesById[id]?.content || id).filter(Boolean);
-                        const lectureLabel = linkedQuestion?.lectureLabel || lecturesById[linkedQuestion?.lectureId]?.lectureTitle || lecturesById[linkedQuestion?.lectureId]?.title;
-                        return <div key={item.id} className="rounded border border-border px-2 py-1.5">
-                        <div className="font-mono text-[11px] text-text-3">Q{item.num} · {item.focus} · source answer preserved</div>
-                        {(item.clinicalCues?.length || item.buzzwords?.length) > 0 && <div className="text-text-3">Cues: {[...(item.clinicalCues || []), ...(item.buzzwords || [])].join(" · ")}</div>}
-                        {verified ? <div className="mt-1 text-good">Automatically linked{lectureLabel ? ` to ${lectureLabel}` : ""}{objectiveLabels.length ? ` · ${objectiveLabels.join(" · ")}` : ""}</div> : <div className="mt-1 text-text-3">No source-supported current-block lecture/objective link was found. This question remains available for practice and as a generation reference.</div>}
-                      </div>})}</div>
-                      {analysis.items.length > 8 && <div className="mt-1 text-text-3">Showing the first 8; practice all {analysis.items.length} questions to see the imported questions and available rationales.</div>}
-                    </details>}
-                  </div>
-                  <div data-testid="bank-study-actions" aria-label="Question bank study actions" className="grid min-w-0 grid-cols-2 items-start gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
-                    {resumableBankSession && <Button className="w-full min-w-0 self-start whitespace-normal text-center leading-tight" variant="outline" disabled={!!bankLaunching} onClick={() => setActiveSessionId(resumableBankSession.sessionId || resumableBankSession.id)}>Resume · {partialScore?.answered || 0}/{resumableBankSession.questions?.length || 0}</Button>}
-                    {!exampleOnly && !reserved && <Button className="w-full min-w-0 self-start" variant="outline" disabled={!!bankLaunching || sourceUseRes.loading || !!sourceUseRes.error} onClick={() => handleBankLaunch(bank, "practice")}>Practice</Button>}
-                    {!exampleOnly && !reserved && <MissedPracticeActions questions={missedOnly} lectures={lectures} blockId={blockId} busy={!!bankLaunching || sourceUseRes.loading || !!sourceUseRes.error} onLaunch={questions=>handleBankLaunch(bank,"practice",questions)} />}
-                    {!exampleOnly && <Button className="w-full min-w-0 self-start whitespace-normal text-center leading-tight" disabled={!!bankLaunching || sourceUseRes.loading || !!sourceUseRes.error} onClick={() => handleBankLaunch(bank, "exam", null, reserved ? "reserved-assessment" : "practice")}>{reserved ? "Reserved timed assessment" : "Timed quiz"}</Button>}
-                  </div>
-                  <div data-testid="bank-management-actions" aria-label="Question bank management actions" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-border pt-2">
-                    <Button className="min-h-9 px-2 py-1 text-xs" variant="ghost" disabled={!!bankLaunching || bankEditBusy} onClick={() => renameBank(bank)}>{bankEditBusy ? "Saving…" : "Rename"}</Button>
-                    <Button className="min-h-9 px-2 py-1 text-xs" variant="ghost" disabled={!!bankLaunching || bankEditBusy} onClick={() => scheduleBank(bank)}>{bankEditBusy ? "Saving…" : bank.assignedDate ? "Change date" : "Assign date"}</Button>
-                    {stats.latest && <Button className="min-h-9 px-2 py-1 text-xs" variant="ghost" onClick={() => setActiveSessionId(stats.latest.session.sessionId || stats.latest.session.id)}>Review latest</Button>}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
+          <ScoreReportUpload userId={userId} blocks={[{ id: blockId, name: blockName }]} defaultBlockId={blockId} lectures={lectures} objectivesForBlock={() => objectives} />
+        </div>
+      </Sheet>
 
       {/* Other-block/comprehensive banks remain in Firestore as generation evidence.
           They are intentionally not rendered in the block view; showing dozens of
           unrelated banks here made the current block feel like an archive browser. */}
 
-        {examPageSection === "highyield" && (
-          <HighYieldPanel blockId={blockId} blockName={blockName} lectures={lectures} objectives={objectives} banks={blockQuestionBanks} weakConcepts={weakConcepts || {}} evidence={blueprintEvidenceRes.data || null} onOpenLecture={onNavigateToLecture ? lectureId => onNavigateToLecture(lectureId) : null} />
-        )}
+      {examPageSection === "missed" && <MissedQuestions userId={userId} evidence={blueprintEvidenceRes.data || {}} blockId={blockId} lectures={lectures} busy={!!bankLaunching} onReplay={questions=>handleBankLaunch({filename:'Missed questions · all sources',questions},'practice',questions)} onStudy={group=>onNavigateToLecture?.(group.lectureId,{focusObjectiveIds:[...new Set(group.questions.flatMap(q=>q.objectiveIds||[]))],weakConcept:group.concept})} />}
 
-        {examPageSection === "banks" && (
-          <ScoreReportUpload userId={userId} blocks={[{ id: blockId, name: blockName }]} defaultBlockId={blockId} lectures={lectures} objectivesForBlock={() => objectives} />
-        )}
+      {examPageSection === "highyield" && (
+        <HighYieldPanel blockId={blockId} blockName={blockName} lectures={lectures} objectives={objectives} banks={blockQuestionBanks} weakConcepts={weakConcepts || {}} evidence={blueprintEvidenceRes.data || null} onOpenLecture={onNavigateToLecture ? lectureId => onNavigateToLecture(lectureId) : null} />
+      )}
 
-        {examPageSection === "results" && (
-          <details className="mb-4 rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm font-semibold">School-style alignment</summary>
-          <SchoolAlignmentPanel
-            blockId={blockId}
-            userId={userId}
-            sessions={practiceHistory.sessions}
-            historyReady={!practiceHistory.loading && !practiceHistory.error}
-          />
-          </details>
-        )}
-
-        {examPageSection === "results" && <ExamDashboard
+      {examPageSection === "results" && <div className="space-y-6">
+        {validationError && <p role="alert">{validationError}</p>}
+        <ReadinessValidation key={blockId} userId={userId} blockId={blockId} blockName={blockName} lectures={lectures} objectives={objectives} evidence={blueprintEvidenceRes.data||{}} ratings={questionRatingsRes.data?.ratings||{}} sessions={validationSessions} loading={validationLoading||!!validationError||lecturesRes.loading||!!lecturesRes.error||objectivesRes.loading||!!objectivesRes.error||blueprintEvidenceRes.loading||!!blueprintEvidenceRes.error||questionRatingsRes.loading||!!questionRatingsRes.error} onRefresh={refreshBankAttempts}/>
+        <ExamDashboard
           blockId={blockId}
           userId={userId}
           lectures={lectures}
@@ -1190,26 +1217,41 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
           generationCoverage={generationCoverage}
           onNavigateToLecture={onNavigateToLecture}
           onReviewSession={setActiveSessionId}
-        />}
+        />
+        <section aria-label="School-style alignment">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-text-3">School-style alignment</h3>
+          <SchoolAlignmentPanel
+            blockId={blockId}
+            userId={userId}
+            sessions={practiceHistory.sessions}
+            historyReady={!practiceHistory.loading && !practiceHistory.error}
+          />
+        </section>
+        <section aria-label="School subject weighting">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-text-3">School subject weighting</h3>
+          <BpmBlueprintDashboard blockId={blockId} userId={userId} objectivesByLecture={blueprintContext.objectivesByLecture} lectures={blueprintContext.lectures}
+            onReview={onNavigateToLecture} onStart={exam => openExamLaunch({ blueprint: exam })} />
+        </section>
+      </div>}
 
-        {examPageSection === "weak" && <WeakConcepts
-          blockId={blockId}
-          userId={userId}
-          embedded
-          onStartFocusedRepair={(topics = []) => {
-            const selectedTopics = Array.isArray(topics) ? topics : [];
-            const objectiveIds = [...new Set(selectedTopics.flatMap(topic => weakTopicTargets(topic).objectiveIds))];
-            const names = selectedTopics.map(topic => topic?.concept).filter(Boolean).slice(0, 8);
-            openExamLaunch({
-              studyMode: "repair",
-              objectiveIds,
-              focusNotes: names.length ? `Prioritize these highest-benefit weak concepts: ${names.join("; ")}. Use fresh second- and third-order applications.` : "",
-            });
-          }}
-          onStudyTopic={studyWeakTopic}
-          onQuizTopic={quizWeakTopic}
-          quizBusy={launching}
-        />}
+      {examPageSection === "weak" && <WeakConcepts
+        blockId={blockId}
+        userId={userId}
+        embedded
+        onStartFocusedRepair={(topics = []) => {
+          const selectedTopics = Array.isArray(topics) ? topics : [];
+          const objectiveIds = [...new Set(selectedTopics.flatMap(topic => weakTopicTargets(topic).objectiveIds))];
+          const names = selectedTopics.map(topic => topic?.concept).filter(Boolean).slice(0, 8);
+          openExamLaunch({
+            studyMode: "repair",
+            objectiveIds,
+            focusNotes: names.length ? `Prioritize these highest-benefit weak concepts: ${names.join("; ")}. Use fresh second- and third-order applications.` : "",
+          });
+        }}
+        onStudyTopic={studyWeakTopic}
+        onQuizTopic={quizWeakTopic}
+        quizBusy={launching}
+      />}
     </div>
   );
 }

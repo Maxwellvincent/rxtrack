@@ -1,3 +1,4 @@
+import { DrillHeader } from "../../../ui/Sheet.jsx";
 import { useMemo, useState } from "react";
 import { Baby, Bone, Brain, ChevronDown, Dna, Droplets, FlaskConical, GraduationCap, HeartHandshake, HeartPulse, Search, Shield, Sparkles, Utensils, Wind } from "lucide-react";
 import { buildBsceMap, bsceQuestionsFor, reviewLinks, STATUS_LABELS, topicReviewPrompt } from "./bsceMap.js";
@@ -103,15 +104,15 @@ function SystemCard({ system, expanded, onToggle }) {
   const weak = systemWeak(system);
   const parts = [system.counts.weak ? `✕ ${system.counts.weak} weak topic${system.counts.weak === 1 ? "" : "s"}` : `${system.topics} topics`];
   if (system.missed) parts.push(`${system.missed} missed`);
-  return <button type="button" aria-expanded={expanded} onClick={onToggle}
-    className={`flex h-full w-full flex-col gap-2 rounded-xl border p-4 text-left transition hover:border-accent ${expanded ? "border-accent ring-1 ring-accent" : weak ? "border-bad/50" : "border-border"}`}>
+  return <button type="button" aria-label={`Open ${system.label}`} onClick={onToggle}
+    className={`group flex h-full w-full flex-col gap-2 rounded-xl border p-4 text-left transition hover:-translate-y-0.5 hover:border-accent hover:shadow-sm ${expanded ? "border-accent ring-1 ring-accent" : weak ? "border-bad/50" : "border-border"}`}>
     <span className="flex items-center justify-between gap-2">
       <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${weak ? "bg-bad/10 text-bad" : "bg-accent/10 text-accent"}`}><Icon size={20} aria-hidden="true" /></span>
       <span className="text-right"><strong className="block text-lg leading-none">{system.answered ? pct(system.accuracy) : "—"}</strong>
         <span className="text-[11px] text-text-3">{system.answered ? `${system.answered} answered` : "not practiced"}</span></span>
     </span>
     <strong className="text-sm leading-tight">{shortLabel(system.label)}</strong>
-    <span className="text-xs text-text-2">{parts.join(" · ")}</span>
+    <span className="flex items-center justify-between text-xs text-text-2">{parts.join(" · ")}<span aria-hidden="true" className="text-text-3 group-hover:text-accent">›</span></span>
   </button>;
 }
 
@@ -133,39 +134,44 @@ export function BsceMap({ pool = [], itemHistory = new Map(), weakConcepts = {},
     .map(group => ({ ...group, rows: weakOnly ? group.rows.filter(row => row.status !== "strong") : group.rows })).filter(group => group.rows.length) : [];
   const target = system ? system.rows.filter(row => row.status !== "strong") : [];
   const SystemIcon = system ? SYSTEM_ICONS[system.id] || Dna : null;
-  return <section aria-label="BSCE blueprint map" className="rounded-xl border border-border p-5">
-    <h2 className="text-lg font-semibold">BSCE blueprint map</h2>
-    <p className="mt-1 text-sm text-text-2">180 high-yield topics by system. Open a system to work its weak topics and review your misses.</p>
-    <ul className="mt-4 grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-3">
-      {map.systems.map(item => <li key={item.id}><SystemCard system={item} expanded={open === item.id} onToggle={() => toggle(item.id)} /></li>)}
+  const unfiled = map.unfiledMisses.length ? { id: "unfiled", label: "Unfiled misses", misses: map.unfiledMisses } : null;
+  if (open === "unfiled" && unfiled) return <section aria-label="Unfiled missed questions">
+    <DrillHeader back="All systems" onBack={() => setOpen(null)} title="Missed questions not filed to a system" meta={`✕ ${unfiled.misses.length} missed`} />
+    <ul>{[{ discipline: "Mixed", subtopic: "Other", misses: unfiled.misses }].map(group => <SubtopicRow key="unfiled" group={group} systemLabel="" busy={busy} ask={ask} />)}</ul>
+  </section>;
+  if (system) return <section aria-label={`${system.label} topics`}>
+    <DrillHeader back="All systems" onBack={() => setOpen(null)}
+      title={<span className="flex items-center gap-2"><SystemIcon size={22} aria-hidden="true" />{system.label}</span>}
+      meta={`${system.topics} topics · ${system.answered ? `${pct(system.accuracy)} on ${system.answered} answered` : "not practiced"}${system.missed ? ` · ✕ ${system.missed} missed` : ""}`}
+      actions={target.some(row => row.questions.length) && <button disabled={busy} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40" onClick={() => launch(system.label, target)}>Practice weak topics</button>} />
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="inline-flex rounded-lg border border-border p-0.5 text-sm" role="group" aria-label="View">
+        {[["topics", "Topics"], ["misses", `My misses${system.missed ? ` · ✕ ${system.missed}` : ""}`]].map(([id, label]) => <button key={id} type="button" aria-pressed={view === id}
+          className={`rounded-md px-3 py-1 ${view === id ? "bg-accent text-white" : "text-text-2"}`} onClick={() => setView(id)}>{label}</button>)}
+      </div>
+      <select aria-label="Discipline" value={discipline} onChange={e => setDiscipline(e.target.value)} className="rounded-lg border border-border bg-bg px-2 py-1.5 text-sm">
+        <option value="all">All disciplines</option>{system.disciplines.map(group => <option key={group.discipline} value={group.discipline}>{group.discipline}{group.counts.weak ? ` · ✕ ${group.counts.weak}` : ""}</option>)}
+      </select>
+      {view === "topics" && <label className="flex items-center gap-2 text-sm text-text-2"><input type="checkbox" checked={weakOnly} onChange={e => setWeakOnly(e.target.checked)} />Hide strong</label>}
+    </div>
+    {view === "topics" && groups.map(group => <div key={group.discipline} className="mt-4">
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-text-3">{group.discipline}{group.counts.weak ? ` · ✕ ${group.counts.weak} weak` : ""}</h4>
+      <ul>{[...group.rows].sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || b.misses.length - a.misses.length || a.n - b.n).map(row => <TopicRow key={row.n} row={row} busy={busy} ask={ask} onPractice={launch} />)}</ul>
+    </div>)}
+    {view === "topics" && !groups.length && <p className="mt-3 text-sm text-text-2">Nothing weak or unpracticed here.</p>}
+    {view === "misses" && (system.subtopics.some(group => discipline === "all" || group.discipline === discipline)
+      ? <ul className="mt-3">{system.subtopics.filter(group => discipline === "all" || group.discipline === discipline).map(group => <SubtopicRow key={`${group.discipline}:${group.subtopic}`} group={group} systemLabel={shortLabel(system.label)} busy={busy} ask={ask} />)}</ul>
+      : <p className="mt-3 text-sm text-text-2">No missed questions here yet.</p>)}
+  </section>;
+  return <section aria-label="BSCE blueprint map">
+    <p className="text-sm text-text-2">180 high-yield BSCE topics by system. Open a system to work its weak topics and misses.</p>
+    <ul className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+      {map.systems.map(item => <li key={item.id}><SystemCard system={item} expanded={false} onToggle={() => toggle(item.id)} /></li>)}
+      {unfiled && <li><button type="button" onClick={() => setOpen("unfiled")} className="flex h-full w-full flex-col justify-between gap-2 rounded-xl border border-dashed border-border p-4 text-left transition hover:border-accent">
+        <span className="text-lg font-semibold"><span aria-hidden="true">✕</span> {unfiled.misses.length}</span>
+        <strong className="text-sm leading-tight">Misses not filed to a system</strong>
+        <span className="text-xs text-text-2">Open to review</span>
+      </button></li>}
     </ul>
-    {system && <div className="mt-4 rounded-xl border border-accent/50 bg-panel p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="flex items-center gap-2 text-base font-semibold"><SystemIcon size={20} aria-hidden="true" />{system.label}<span className="font-normal text-text-2">· {system.topics} topics</span></h3>
-        {target.some(row => row.questions.length) && <button disabled={busy} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-40" onClick={() => launch(system.label, target)}>Practice weak topics</button>}
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-lg border border-border p-0.5 text-sm" role="group" aria-label="View">
-          {[["topics", "180 topics"], ["misses", `My misses${system.missed ? ` · ✕ ${system.missed}` : ""}`]].map(([id, label]) => <button key={id} type="button" aria-pressed={view === id}
-            className={`rounded-md px-3 py-1 ${view === id ? "bg-accent text-white" : "text-text-2"}`} onClick={() => setView(id)}>{label}</button>)}
-        </div>
-        <select aria-label="Discipline" value={discipline} onChange={e => setDiscipline(e.target.value)} className="rounded-lg border border-border bg-bg px-2 py-1.5 text-sm">
-          <option value="all">All disciplines</option>{system.disciplines.map(group => <option key={group.discipline} value={group.discipline}>{group.discipline}{group.counts.weak ? ` · ✕ ${group.counts.weak}` : ""}</option>)}
-        </select>
-        {view === "topics" && <label className="flex items-center gap-2 text-sm text-text-2"><input type="checkbox" checked={weakOnly} onChange={e => setWeakOnly(e.target.checked)} />Hide strong</label>}
-      </div>
-      {view === "topics" && groups.map(group => <div key={group.discipline} className="mt-4">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-text-3">{group.discipline}{group.counts.weak ? ` · ✕ ${group.counts.weak} weak` : ""}</h4>
-        <ul>{[...group.rows].sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || b.misses.length - a.misses.length || a.n - b.n).map(row => <TopicRow key={row.n} row={row} busy={busy} ask={ask} onPractice={launch} />)}</ul>
-      </div>)}
-      {view === "topics" && !groups.length && <p className="mt-3 text-sm text-text-2">Nothing weak or unpracticed here.</p>}
-      {view === "misses" && (system.subtopics.some(group => discipline === "all" || group.discipline === discipline)
-        ? <ul className="mt-3">{system.subtopics.filter(group => discipline === "all" || group.discipline === discipline).map(group => <SubtopicRow key={`${group.discipline}:${group.subtopic}`} group={group} systemLabel={shortLabel(system.label)} busy={busy} ask={ask} />)}</ul>
-        : <p className="mt-3 text-sm text-text-2">No missed questions here yet.</p>)}
-    </div>}
-    {!!map.unfiledMisses.length && <details className="mt-4 rounded-xl border border-border p-4">
-      <summary className="cursor-pointer text-sm font-semibold"><span aria-hidden="true">✕</span> {map.unfiledMisses.length} missed questions not yet filed to a system</summary>
-      <ul className="mt-3">{[{ discipline: "Mixed", subtopic: "Other", misses: map.unfiledMisses }].map(group => <SubtopicRow key="unfiled" group={group} systemLabel="" busy={busy} ask={ask} />)}</ul>
-    </details>}
   </section>;
 }

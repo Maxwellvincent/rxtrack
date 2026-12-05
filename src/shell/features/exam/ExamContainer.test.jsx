@@ -178,7 +178,7 @@ describe("ExamContainer", () => {
     act(()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Missed questions').click());
     expect(host.querySelector('[aria-label="Missed questions from all sources"]')).not.toBeNull();
     expect(localStorage.getItem('rxt-exam-page:b1')).toBe('missed');
-    act(()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Start').click());
+    act(()=>[...host.querySelectorAll('button')].find(button=>button.textContent==='Practice').click());
     expect(host.querySelector('[aria-label="Missed questions from all sources"]')).toBeNull();
     unmount();
   });
@@ -357,12 +357,15 @@ describe("ExamContainer", () => {
     await act(async () => bankTab.click());
     expect(host.textContent).toMatch(/Original question banks/);
     expect(host.textContent).toMatch(/30 distinct questions · 36 min timed/);
+    // The list row is compact; rename/date live in the bank's own drill-in view.
+    expect(host.querySelector('[data-testid="bank-management-actions"]')).toBeNull();
+    await act(async () => host.querySelector('button[aria-label="Open ESoft"]').click());
+    expect(host.querySelector('[aria-label="Question bank detail"]')).not.toBeNull();
     const timed = Array.from(host.querySelectorAll("button")).find((button) => button.textContent === "Timed quiz");
-    const practice = Array.from(host.querySelectorAll("button")).find((button) => button.textContent === "Practice");
+    const practice = Array.from(host.querySelectorAll('button:not([role="tab"])')).find((button) => button.textContent === "Practice");
     const studyActions = host.querySelector('[data-testid="bank-study-actions"]');
     const managementActions = host.querySelector('[data-testid="bank-management-actions"]');
     expect(studyActions.className).toContain("grid-cols-2");
-    expect(studyActions.className).toContain("items-start");
     expect(studyActions.contains(timed)).toBe(true);
     expect(studyActions.contains(practice)).toBe(true);
     expect(managementActions.textContent).toContain("Rename");
@@ -711,7 +714,7 @@ it('offers a separate reserved timed assessment without exposing practice or par
  launchQuestionBankSessionMock.mockResolvedValue({ok:true,sessionId:'assessment'});
  const {host,unmount}=render(<ExamContainer blockId="b1" userId="u1"/>);await flush();
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent.includes('Question banks')).click());await flush();
- expect([...host.querySelectorAll('button')].some(b=>b.textContent==='Practice')).toBe(false);
+ expect([...host.querySelectorAll('button:not([role="tab"])')].some(b=>b.textContent==='Practice')).toBe(false);
  const launch=[...host.querySelectorAll('button')].find(b=>b.textContent==='Reserved timed assessment');expect(launch).toBeTruthy();
  await act(async()=>launch.click());
  expect(launchQuestionBankSessionMock).toHaveBeenCalledWith(expect.objectContaining({purpose:'reserved-assessment',format:'exam'}));unmount();
