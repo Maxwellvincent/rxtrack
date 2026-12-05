@@ -48,6 +48,18 @@ describe("relinkAllQuestionBanks", () => {
   });
 });
 
+describe("relinkAllQuestionBanks objective shapes", () => {
+  it("passes a flat objective list when a block stores objectives grouped by lecture", async () => {
+    const banks = { bank: [q("q2", "Which finding follows a cerebellar lesion with ataxia and dysmetria?", "Intention tremor")] };
+    const resume = vi.fn(async () => ({ status: "complete", linked: 0, lectureLinked: 0 }));
+    await relinkAllQuestionBanks({ userId: "u" }, {
+      readBanks: () => banks, readMeta: () => ({ m: { filename: "bank", blockId: "neuro", sourceKind: "school" } }),
+      readLectures: () => lectures, readObjectives: () => ({ neuro: { n1: [{ id: "o1" }], n2: [{ id: "o2" }] } }), fetchLectureContent: async () => null, resume,
+    });
+    expect(resume.mock.calls[0][0].objectives.map(item => item.id)).toEqual(["o1", "o2"]);
+  });
+});
+
 describe("unlinkedBankFilenames", () => {
   it("lists only banks with a keyed question that has no lecture", () => {
     const meta = { a: { filename: "KEY 01" }, b: { filename: "IMCQ 7" }, c: { filename: "Unkeyed" } };

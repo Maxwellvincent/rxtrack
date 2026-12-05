@@ -11,6 +11,7 @@ import * as objectivesStore from "../../stores/blockObjectives.js";
 import { bankMappingScope } from "./bankMappingScope.js";
 import { resumeQuestionBankMapping, questionKey } from "./resumeQuestionBankMapping.js";
 import { rankLectureContent } from "./lectureContentMatch.js";
+import { selectBlockObjectives } from "./objectives.js";
 
 const NON_TEACHING_BLOCKS = new Set(["cbse-prep"]);
 
@@ -103,7 +104,7 @@ export async function relinkAllQuestionBanks({ userId, filenames = null, aiMappi
         userId, blockId: job.blockId, filename: job.filename, recheck: true, aiMapping, scope,
         ...(away.size ? { onlyKeys: new Set((readBanks(userId)?.[job.filename] || job.questions).map((question, i) => questionKey(question, i)).filter(key => !away.has(key))) } : {}),
         lectures: lectures.filter(lecture => lecture.blockId === scope.homeBlockId),
-        objectives: objectivesByBlock[scope.homeBlockId] || [],
+        objectives: selectBlockObjectives(objectivesByBlock, scope.homeBlockId),
         onProgress: status => onProgress({ phase: "mapping", index, total: jobs.length, filename: job.filename, evaluated: status.evaluated || 0, of: status.total || 0 }),
       });
       let final = state;
@@ -115,7 +116,7 @@ export async function relinkAllQuestionBanks({ userId, filenames = null, aiMappi
           userId, blockId: job.blockId, filename: job.filename, recheck: true, aiMapping, onlyKeys: keys, crossBlock: true,
           scope: { homeBlockId: routedBlockId, focusLectureIds: [], focusWeeks: [] },
           lectures: lectures.filter(lecture => lecture.blockId === routedBlockId),
-          objectives: objectivesByBlock[routedBlockId] || [],
+          objectives: selectBlockObjectives(objectivesByBlock, routedBlockId),
           onProgress: status => onProgress({ phase: "mapping", index, total: jobs.length, filename: job.filename, blockId: routedBlockId, evaluated: status.evaluated || 0, of: keys.size }),
         });
         crossBlock[routedBlockId] = { tried: keys.size, linked: Math.max(0, (final.lectureLinked || 0) - before) };
