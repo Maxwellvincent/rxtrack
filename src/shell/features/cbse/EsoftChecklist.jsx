@@ -1,3 +1,4 @@
+import { useBankDisplayName } from "../../hooks/useBankDisplayName.jsx";
 const pct = (value) => value == null ? "—" : `${Math.round(value * 100)}%`;
 const MARK = { done: "✓", started: "◐", new: "○" };
 const STATUS = { done: "all answered", started: "in progress", new: "not started" };
@@ -8,6 +9,7 @@ const STATUS = { done: "all answered", started: "in progress", new: "not started
  * Redo runs only its missed questions. Misses also feed the BSCE daily set.
  */
 export function EsoftChecklist({ rows = [], busy = false, onPractice, missedOf, blocks = [], onFile, guessOf = () => null, bare = false }) {
+  const bankName = useBankDisplayName();
   if (!rows.length) return null;
   const termNames = [...new Set(blocks.map((block) => block.termName || "Other"))];
   const terms = [...new Set(rows.map((row) => row.term))];
@@ -26,7 +28,7 @@ export function EsoftChecklist({ rows = [], busy = false, onPractice, missedOf, 
             const missed = missedOf(row);
             return <li key={row.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
               <span aria-hidden="true" className="w-4 font-mono">{MARK[row.status]}</span>
-              <span className="min-w-0 flex-1 truncate" title={row.id}>{row.id}</span>
+              <span className="min-w-0 flex-1 truncate" title={row.id}>{bankName(row.id)}</span>
               <span className="shrink-0 text-xs text-text-3">{STATUS[row.status]} · {row.answered}/{row.total} · {pct(row.accuracy)} right</span>
               {onFile && blocks.length > 0 && <FiledUnder row={row} blocks={blocks} termNames={termNames} busy={busy} onFile={onFile} guess={guessOf(row)} />}
               <button type="button" disabled={busy} onClick={() => onPractice(row, row.questions)} className="shrink-0 rounded border border-border px-2 py-0.5 text-xs disabled:opacity-50">
@@ -44,12 +46,13 @@ export function EsoftChecklist({ rows = [], busy = false, onPractice, missedOf, 
 }
 
 function FiledUnder({ row, blocks, termNames, busy, onFile, guess }) {
+  const bankName = useBankDisplayName();
   const filed = blocks.some((block) => block.id === row.blockId);
   const suggest = !filed && guess ? guess : null;
   return <span className="flex shrink-0 items-center gap-1 text-xs">
     <label className="inline-flex items-center gap-1 text-text-3">
       {filed ? "Filed under" : "⚠ Not filed"}
-      <select aria-label={`Filed under for ${row.id}`} disabled={busy} value={filed ? row.blockId : ""}
+      <select aria-label={`Filed under for ${bankName(row.id)}`} disabled={busy} value={filed ? row.blockId : ""}
         onChange={(event) => event.target.value && onFile(row, event.target.value)} className="rounded border border-border bg-panel px-1 py-0.5 text-text-1">
         {!filed && <option value="">Choose block…</option>}
         {termNames.map((term) => <optgroup key={term} label={term}>

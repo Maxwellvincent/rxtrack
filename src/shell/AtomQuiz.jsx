@@ -35,6 +35,7 @@ import { ChoiceValue, hasTableChoices } from "../ui/ChoiceValue.jsx";
 import { classifyQuestionOrder, hasCurrentReasoningAudit, QUESTION_ORDER_LABELS } from "../engine/questionOrder.js";
 import { orderedChoiceEntries } from "./features/exam/choiceOrder.js";
 import { AtomQuizReview, recordForQuestion } from "./AtomQuizReview.jsx";
+import { useBankDisplayName } from "./hooks/useBankDisplayName.jsx";
 
 const nowMs = () => Date.now();
 
@@ -80,6 +81,7 @@ export function AtomQuiz({ questions, blockId = "lecture-extract", blockName = "
   const evidenceSessionKeyRef = useRef(sessionKey || `quiz:${lectureId || blockId}:${evidenceSessionId}`);
   useEffect(() => { questionStartedAtRef.current = nowMs(); }, [i]);
   const currentIndex = Math.min(i, Math.max(0, questions.length - 1));
+  const bankName = useBankDisplayName();
   const presentedStem = !done ? questions[currentIndex]?.stem : null;
   useEffect(() => {
     if (lectureId && presentedStem) generatedQuestionsStore.recordPresentation(userId, lectureId, presentedStem);
@@ -304,7 +306,7 @@ export function AtomQuiz({ questions, blockId = "lecture-extract", blockName = "
       </div>
       {evidenceSaveError&&<p role="alert" className="text-sm text-bad">Progress could not sync: {evidenceSaveError}. Return to Today when connected to check and recover saved answer history.</p>}
       <div className="quiz-question-card rounded-lg border border-border bg-bg-elevated p-3">
-        {q.sourceType === "question-bank" && <p className="mb-2 text-xs text-text-3">Original school question · {q.sourceFile}</p>}
+        {q.sourceType === "question-bank" && <p className="mb-2 text-xs text-text-3">Original school question · {bankName(q.sourceFile)}</p>}
         {q.generationMode === "grounded-fallback" && (
           <div className="mb-2 rounded border border-border bg-panel px-3 py-2 text-xs text-text-2">
             Source-grounded fallback · reinforces lecture recall, but does not count as an ExamSoft-style objective test.
@@ -465,7 +467,7 @@ export function AtomQuiz({ questions, blockId = "lecture-extract", blockName = "
                 <ol className="mt-2 list-decimal space-y-1 pl-5 text-text-2">
                   {q.reasoningAudit.steps.map((step, index) => <li key={index}>{step}</li>)}
                 </ol>
-                <p className="mt-2 text-xs text-text-3">{q.sourceType === "question-bank" ? `Original school question from ${q.sourceFile || "your uploaded bank"}. Its source key is preserved; it has not been relabeled as independently reviewed advanced practice.` : hasReusableQuestionReview(q) ? "Checked against this lecture’s source and the current reasoning standard." : "This saved question used an earlier review standard. Fresh quizzes use the updated checks."}</p>
+                <p className="mt-2 text-xs text-text-3">{q.sourceType === "question-bank" ? `Original school question from ${q.sourceFile ? bankName(q.sourceFile) : "your uploaded bank"}. Its source key is preserved; it has not been relabeled as independently reviewed advanced practice.` : hasReusableQuestionReview(q) ? "Checked against this lecture’s source and the current reasoning standard." : "This saved question used an earlier review standard. Fresh quizzes use the updated checks."}</p>
               </details>
             )}
             <QuestionQualityRating userId={userId} question={{...q, lectureId:q.lectureId || lectureId}} />

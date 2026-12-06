@@ -53,6 +53,7 @@ import { useQuestionReserveBuilder } from "./reserve/useQuestionReserveBuilder.j
 import { BackgroundJobCenter } from "./BackgroundJobCenter.jsx";
 import { RecallDueBanner } from "./features/lectures/RecallDueBanner.jsx";
 import { formatLectureLabel } from "../lectureTitle.js";
+import { BankNameProvider } from "./hooks/useBankDisplayName.jsx";
 const QuestionDiagnosticsAdmin=lazy(()=>import("./QuestionDiagnosticsAdmin.jsx").then(m=>({default:m.QuestionDiagnosticsAdmin})));
 
 const LectureStudyFlow = lazy(() => import("./features/lectures/LectureStudyFlow.jsx").then((m) => ({ default: m.LectureStudyFlow })));
@@ -187,7 +188,9 @@ export default function Shell() {
   }
   return (
     <Suspense fallback={wrap(<div className="text-sm text-text-3">Loading workspace…</div>)}>
-      <ShellMain theme={theme} toggle={toggle} userId={userId} />
+      <BankNameProvider userId={userId}>
+        <ShellMain theme={theme} toggle={toggle} userId={userId} />
+      </BankNameProvider>
     </Suspense>
   );
 }

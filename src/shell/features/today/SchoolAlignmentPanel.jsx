@@ -9,6 +9,7 @@ import { alignSchoolQuestions } from '../../../engine/schoolAlignment.js';
 import { compareSchoolResults, validateSchoolResult } from '../../../engine/examComparison.js';
 import * as schoolResults from '../../../stores/schoolResults.js';
 import { SCHOOL_EXAM_TARGET_PERCENT } from '../../logic/performanceTargets.js';
+import { bankDisplayName } from "../../logic/bankDisplayName.js";
 
 export function SchoolAlignmentPanel({ blockId, userId, sessions = [], historyReady = true }) {
   const banks=useQuestionBanks(userId),meta=useQuestionBankMeta(userId),objectiveData=useObjectives(null,userId);
@@ -40,7 +41,7 @@ export function SchoolAlignmentPanel({ blockId, userId, sessions = [], historyRe
     <p className="mt-2 text-text-2">Observed sample coverage—not predicted exam coverage. Unmatched objectives still matter. Similar wording is a candidate link, not proof.</p>
     <details className="my-2"><summary className="cursor-pointer py-2">Inspect question-to-objective evidence</summary>
       <ul className="max-h-64 space-y-3 overflow-y-auto">{links.filter(x=>x.links.length).map(({question:q,links:ls},i)=><li key={`${q.sourceFile}:${q.id}:${i}`}>
-        <strong>{q.sourceFile || 'School bank'} · Q{q.num || q.id}</strong>
+        <strong>{q.sourceFile ? bankDisplayName(meta.data, q.sourceFile) : 'School bank'} · Q{q.num || q.id}</strong>
         {ls.slice(0,3).map((l,j)=><p key={j}>{l.basis==='school-code'?'School-code annotation':'Candidate wording overlap'}: {l.targetText} · Evidence: {l.evidence.join(', ')}</p>)}
       </li>)}</ul>
     </details>

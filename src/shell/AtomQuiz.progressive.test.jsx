@@ -63,7 +63,7 @@ it('continues from question 13 to the appended 14th and 15th without resetting t
  expect(host.querySelector('.quiz-count').textContent).toBe('13/15');
  act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Next →').click());
  expect(host.textContent).toContain('Authentic school question 14');
- expect(host.textContent).toContain('Original school question · Homework.pdf');
+ expect(host.textContent).toContain('Original school question · Homework');
  expect(props.onDone).not.toHaveBeenCalled();
  act(()=>root.unmount());
 });

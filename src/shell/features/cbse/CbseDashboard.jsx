@@ -33,6 +33,7 @@ import { GENERATED_TARGET, topUpCategoryQuestions } from "../../logic/reportTarg
 import * as generatedStore from "../../../stores/generatedQuestions.js";
 import { selectBlockObjectives } from "../../logic/objectives.js";
 import { useLecturePartsInventory } from "../../hooks/useObjectiveParts.js";
+import { bankDisplayName } from "../../logic/bankDisplayName.js";
 
 const percent = value => value == null ? "—" : `${Math.round(value * 100)}%`;
 export function CbseDashboard({ userId, block, onReviewLecture, onManageSources, onUploadBanks = null, autoStartToday = false, onAutoStarted = null }) {
@@ -115,7 +116,7 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
   const practiceEsoft = async (row, questions, missedOnly = false) => {
     setError(""); setBusy(true);
     const ordered = [...questions].sort((a, b) => (Number(a.sourceQuestionNumber) || 0) - (Number(b.sourceQuestionNumber) || 0));
-    try { await startSession("practice", { title: `${row.id}${missedOnly ? " · missed" : ""}`, sourceFile: `${examName} · ESoft · ${row.id}`, questions: ordered }); }
+    try { await startSession("practice", { title: `${bankDisplayName(meta.data, row.id)}${missedOnly ? " · missed" : ""}`, sourceFile: `${examName} · ESoft · ${row.id}`, questions: ordered }); }
     catch (e) { setError(e.message); } finally { setBusy(false); }
   };
   const practiceBsce = async (label, questions) => {

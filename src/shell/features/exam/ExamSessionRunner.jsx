@@ -19,6 +19,7 @@ import { useStoreResource } from "../../hooks/useStoreResource.js";
 import { LearningGapNote } from "../../../ui/LearningGapNote.jsx";
 import { protectSessionScoring } from "../../../engine/questionScoringPolicy.js";
 import * as questionRatingsStore from "../../../stores/questionRatings.js";
+import { useBankDisplayName } from "../../hooks/useBankDisplayName.jsx";
 /**
  * Task 6 — the Integrated Exam session runtime: the presentational half.
  *
@@ -105,8 +106,9 @@ function sessionLabel(session) {
 }
 
 function SessionTitle({ session }) {
+  const bankName = useBankDisplayName();
   if (session.sourceType !== "question-bank") return session.title ? <h2 className="text-lg font-semibold text-text-1">{session.title}</h2> : null;
-  return <div><h2 className="text-lg font-semibold text-text-1">{String(session.sourceFile || "School homework").replace(/\.(pdf|md|txt)$/i, "").replace(/[+_]+/g, " ")}</h2>
+  return <div><h2 className="text-lg font-semibold text-text-1">{(session.sourceFile && bankName(session.sourceFile)) || "School homework"}</h2>
     {!!session.sourceExclusions?.length && <details className="mt-2 text-sm text-text-2"><summary>{session.sourceExclusions.length} source questions held for key review · excluded from this session and score</summary><ul>{session.sourceExclusions.map((q,i)=><li key={q.id || i}>{q.section} · Question {q.number ?? 'unknown'}</li>)}</ul></details>}
   </div>;
 }

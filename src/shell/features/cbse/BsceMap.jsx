@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Baby, Bone, Brain, ChevronDown, Dna, Droplets, FlaskConical, GraduationCap, HeartHandshake, HeartPulse, Search, Shield, Sparkles, Utensils, Wind } from "lucide-react";
 import { buildBsceMap, bsceQuestionsFor, reviewLinks, STATUS_LABELS, topicReviewPrompt } from "./bsceMap.js";
 import { cbseQuestionKey } from "./cbsePrep.js";
+import { useBankDisplayName } from "../../hooks/useBankDisplayName.jsx";
 
 const pct = value => value == null ? "—" : `${Math.round(value * 100)}%`;
 const STATUS_ORDER = ["weak", "mixed", "untested", "strong", "no-questions"];
@@ -31,12 +32,13 @@ export function StatusChip({ status }) {
 
 /** One missed question: stem, the pick, the key. */
 function MissLine({ miss }) {
+  const bankName = useBankDisplayName();
   const { question, picked } = miss, choices = question.choices || {};
   return <li className="rounded-lg bg-bg p-2 text-xs">
     <span className="block text-text-1">{clip(question.stem, 220)}</span>
     <span className="mt-1 block">{picked && picked !== question.correct && <span className="mr-3 text-bad"><span aria-hidden="true">✕</span> You: {picked}. {clip(choices[picked], 60)}</span>}
       <span className="text-accent"><span aria-hidden="true">✓</span> Key: {question.correct}. {clip(choices[question.correct], 80)}</span></span>
-    <span className="mt-0.5 block text-text-3">{question.sourceFile}{miss.topic ? ` · BSCE #${miss.topic.n} ${miss.topic.topic}` : ""}</span>
+    <span className="mt-0.5 block text-text-3">{bankName(question.sourceFile)}{miss.topic ? ` · BSCE #${miss.topic.n} ${miss.topic.topic}` : ""}</span>
   </li>;
 }
 
