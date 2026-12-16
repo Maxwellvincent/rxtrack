@@ -60,6 +60,28 @@ Top tabs (`src/shell/TabBar.jsx`):
 | More | `Shell.jsx` `MoreTab` | one card with tabs Anki struggles (Struggle Tracker) · Admin (question diagnostics, allow-listed users only). Weak concepts live on the Exam tab and per lecture; the adaptive session, the calibration session and BlockHome were removed (saved calibration history is still read by readiness views) |
 
 
+**No waiting on AI while studying** (rule since 2026-12-16): AI work happens ahead of time in the background; at
+study time only prepared questions are used.
+
+**Do this next** (top of Today, `features/today/DoThisNext.jsx`, `engine/doThisNext.js`): one button that starts the
+single best next task, labelled with what it will do ("Next: Review · DLA 2 Porphyrias (10 q)"). It picks the first
+unfinished item in today's frozen queue whose lecture already has enough ready questions (at least 5, or the whole
+planned quiz if smaller; items still being prepared are skipped and counted, never waited for), else a recall check
+that is due, else a quiz on the 5 weakest concepts of the lecture with the most ✕ weak concepts that has ready
+questions. "Ready" = reviewed unseen reserve questions plus reviewed saved questions due for spaced review
+(`instantQuestionCount`). Under the button: "⚡ N of M upcoming lectures ready" (a full 10-question quiz ready) and
+which lecture the background builder is preparing.
+
+**Concept map** (Concept bar → **Concept map**, `features/lectures/ConceptMap.jsx`, `engine/conceptMap.js`): a
+one-screen SVG of the lecture's objectives on a ring, each node numbered and coloured by its concept-bar status
+(✓ solid / ◐ shaky / ✕ weak / ○ not tested yet, with the symbol and word in the list beside it). Lines join
+objectives whose stored, reviewed connections (objective connection map) cite the same lecture slide, at most 3
+per objective. Tap a node for the objective, its connections (state, "builds on" prerequisites, slide) and
+**Quiz this concept**. No AI at view time. A lecture with no stored map shows its concepts grouped by Lecture
+Companion unit (else objective code prefix) and queues the map build in the background
+(`shell/reserve/connectionMapQueue.js`: two objectives per batch, one lecture at a time, off Gemini and Claude,
+keeps running after the panel closes).
+
 **Concept bar** (lecture header, `features/lectures/ConceptBar.jsx`, `engine/conceptBar.js`): "Main concepts: 7 of 10 solid"
 with a segmented bar and, when opened, every concept still to work on (✕ weak first, then ○ not tested yet with
 the most school-tested first, then ◐ shaky) and **Quiz the 5 weakest**. Each lecture objective is one main concept:
@@ -86,7 +108,9 @@ IMCQ deck + answer-explanation handout: uploading `NB+IMCQ+KEY_0N` (or `NB IMCQ 
 
 Importing: the ⋯ menu's **Add lectures** (`BulkImportModal.jsx`) takes files or a folder, one lecture per file, filling scheduled rows; its "Combine them" link opens `AddLectureModal.jsx` for several files that make one lecture (also used by re-extract). **Question banks** (`QuestionBankModal.jsx`) is one type picker (ExamSoft/exam · IMCQ · Homework · Clickers), one files/folder chooser (image-only selections import as clickers; stray images in document folders are skipped), Options (wrong-only, AI cleanup, hold out for testing) and the uploaded-bank list with confirm-before-delete.
 
-**Background question reserve** (`shell/reserve/questionReserve.js`, `useQuestionReserveBuilder.js`, mounted once in `Shell.jsx` for the active block): while the app is open and visible, and no quiz is being prepared, RxTrack adds one reviewed batch of 5 at a time (every 45 s at most) to the lecture question pool (`rxt-gen-questions`, the same store lecture quizzes draw from). Lectures: this block's lectures dated within 7 days of today plus anything uploaded in the last 3 days, recent uploads first, then nearest date, at most 12. Every lecture reaches 20 ready (reviewed, unseen, non-fallback v2 questions) before any grows toward 40. It runs the normal objective-first pipeline (adaptive objective order, school exemplars, independent review) at the lecture's default difficulty, and uses only Ollama Cloud and Codex: `questionPreparationDeps(…, { excludeBackends: ["gemini-api", "claude"] })` keeps it off pay-per-call Gemini and off the Claude CLI, whose subscription limit is kept for quizzes the learner starts. A lecture whose batch fails or saves nothing pauses 30 min; an exhausted route pauses the builder 15 min. Lecture quizzes now take reserve questions up to one difficulty level from the requested one (exact level first), so background-built questions are used instead of waited for. The lecture Practice card shows "⚡ N questions ready to go".
+**Background question reserve** (`shell/reserve/questionReserve.js`, `useQuestionReserveBuilder.js`, mounted once in `Shell.jsx` for the active block): while the app is open and visible, and no quiz is being prepared, RxTrack adds one reviewed batch of 5 at a time (every 45 s at most) to the lecture question pool (`rxt-gen-questions`, the same store lecture quizzes draw from). Lectures, in order (`reserveLectures`, at most 24): Today's plan order first (today's frozen queue, then the rest of the week's planned first passes and reviews, published by Today through `shell/reserve/reservePriority.js`, `localStorage rxt-reserve-priority:<blockId>`), then anything uploaded in the last 3 days, then lectures dated within 7 days of today (nearest first), then later upcoming lectures (soonest first). Every lecture first reaches one full quiz (10 ready), then 20, before any grows toward 40 (ready = reviewed, unseen, non-fallback v2 questions). It runs the normal objective-first pipeline (adaptive objective order, school exemplars, independent review) at the lecture's default difficulty, and uses only Ollama Cloud and Codex: `questionPreparationDeps(…, { excludeBackends: ["gemini-api", "claude"] })` keeps it off pay-per-call Gemini and off the Claude CLI, whose subscription limit is kept for quizzes the learner starts. A lecture whose batch fails or saves nothing pauses 30 min; an exhausted route pauses the builder 15 min. Lecture quizzes now take reserve questions up to one difficulty level from the requested one (exact level first), so background-built questions are used instead of waited for. If nothing targeted is ready, a lecture quiz opens at once with any reviewed saved question for the lecture (unseen at any difficulty, then saved questions due for spaced review, latest misses first; retests stay on their target objectives; `instantFallbackQuestions`) and new questions are appended as they pass review. The lecture Practice card shows "⚡ N questions ready to go".
+
+**Still waits on AI** (audited 2026-12-16): a lecture quiz for a lecture with no reviewed saved question at all (first ever quiz before the reserve reaches it: the first generated batch); starting a quiz while a foreground preparation run for that lecture is still going (asks to retry); atom-round quizzes (`quizFromAtoms`); lecture checkpoints; a pre-read not yet prefetched; the on-demand extras after an answer (tutor explanation, Help Me Reason / Review this miss, Explain the other choices), Lecture Companion unit segmentation and Anki card drafting. Grading is local and each question's explanation is written with the question, so answering never waits.
 
 Missed questions can be marked learned (`MissedQuestions.jsx` → `rxt-dismissed-misses-v1`, `stores/dismissedMisses.js`): they leave the redo queue, accuracy history is unchanged, and a newer miss brings the question back. Redo is auto-sized: "▸ Redo missed · N" takes at most 10 a sitting, concepts with the most misses first, round-robin across concepts (`missedSitting` in `engine/missedQuestions.js`); "Redo all missed" stays as a small link when more are waiting. On a lecture's Weak spots tab each concept's quiz asks only the fresh correct answers in a row it is still short of clearing (4 minus its current run, `weakConceptQuizCount`), and with two or more linked concepts "▸ All weak spots · N" sums those shortfalls (at most 10).
 
@@ -691,6 +715,9 @@ is superseded.
 | Lecture Companion: no in-app slide reader (pick slides → Done → questions), AI units opt-in, study time from select to Done | **Done** (2026-12-04) |
 | Concept bar per lecture (main concepts solid / shaky / weak / untested, quiz the weakest) | **Done** (2026-12-16) |
 | Predicted vs real score: daily projected-score snapshots matched to school results, gap per result and mean gap | **Done** (2026-12-16); needs a few school results after this date to mean anything |
+| Question reserve for every upcoming lecture in Today's plan order (one full quiz each first), quizzes open instantly from saved questions | **Done** (2026-12-16) |
+| "Do this next" button on Today (only tasks whose questions are ready) + "N lectures ready" | **Done** (2026-12-16) |
+| Concept map per lecture (stored connection map, coloured by concept status; background map build when missing) | **Done** (2026-12-16) |
 | Shared access for another user | **Not started** (needs a rules/auth design) |
 
 ## Other docs

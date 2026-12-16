@@ -9,7 +9,7 @@ const TEXT = { solid: "text-good", shaky: "text-warn", weak: "text-bad", unseen:
  * work on. Instant: built from stored practice rows and the mastery ladder.
  * Every status carries a symbol and a word, never colour alone.
  */
-export function ConceptBar({ rows = [], objectives = [], evidence = {}, examDate = null, now: nowProp = null, onPractice = null }) {
+export function ConceptBar({ rows = [], objectives = [], evidence = {}, examDate = null, now: nowProp = null, onPractice = null, onOpenMap = null }) {
   const [mountedAt] = useState(() => Date.now());
   const now = nowProp ?? mountedAt;
   const bar = useMemo(() => lectureConceptBar(rows, { objectives, evidence, now, examDate }), [rows, objectives, evidence, now, examDate]);
@@ -38,11 +38,14 @@ export function ConceptBar({ rows = [], objectives = [], evidence = {}, examDate
           ))}
         </ul>
       ) : <p className="mt-2 text-good">✓ Every main concept is solid.</p>}
-      {onPractice && bar.toWork.length > 0 && (
-        <button type="button" className="mt-2 rounded border border-border px-2 py-0.5 font-semibold" onClick={() => onPractice(bar.toWork.slice(0, 5).map((concept) => concept.id))}>
-          Quiz the {Math.min(5, bar.toWork.length)} weakest
-        </button>
-      )}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {onPractice && bar.toWork.length > 0 && (
+          <button type="button" className="rounded border border-border px-2 py-0.5 font-semibold" onClick={() => onPractice(bar.toWork.slice(0, 5).map((concept) => concept.id))}>
+            Quiz the {Math.min(5, bar.toWork.length)} weakest
+          </button>
+        )}
+        {onOpenMap && <button type="button" className="rounded border border-border px-2 py-0.5 font-semibold" onClick={onOpenMap}>Concept map</button>}
+      </div>
       <p className="mt-2 text-text-3">✓ solid: ready, or two verified applications · ✕ weak: missed last time or under 60% · ◐ shaky: answered, not solid yet · ○ not tested yet</p>
     </details>
   );

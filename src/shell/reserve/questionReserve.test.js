@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { nextReserveLecture, readyReserve, reserveLectures, RESERVE_CEILING, RESERVE_FIRST } from "./questionReserve.js";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../../engine/questionReuse.js", () => ({ hasReusableQuestionReview: question => Boolean(question?.reviewed) }));
+import { instantFallbackQuestions, instantQuestionCount, nextReserveLecture, readyLectureCount, readyReserve, reserveLectures, RESERVE_CEILING, RESERVE_FIRST, RESERVE_QUIZ } from "./questionReserve.js";
 
 const now = Date.parse("2026-12-05T12:00:00");
 const lecture = (id, extra) => ({ id, blockId: "b", ...extra });
@@ -33,4 +35,45 @@ describe("question reserve planning", () => {
       { stem: "old", generationVersion: "v1" },
     ])).toEqual([]);
   });
+
+  it("puts Today's plan order first, then this week's lectures, then later upcoming ones", () => {
+    const picked = reserveLectures([
+      lecture("next-month", { lectureDate: "2027-01-05" }),
+      lecture("planned-review", { lectureDate: "2026-11-01" }),
+      lecture("tomorrow", { lectureDate: "2026-12-06" }),
+      lecture("in-two-weeks", { lectureDate: "2026-12-19" }),
+      lecture("past", { lectureDate: "2026-10-01" }),
+    ], { blockId: "b", now, priorityIds: ["planned-review", "missing", "tomorrow"] });
+    expect(picked.map(item => item.id)).toEqual(["planned-review", "tomorrow", "in-two-weeks", "next-month"]);
+  });
+
+  it("gives every lecture one full quiz before topping any up", () => {
+    const ready = { a: 12, b: 4 };
+    expect(nextReserveLecture([lecture("a"), lecture("b")], item => ready[item.id])).toMatchObject({ lecture: { id: "b" }, target: RESERVE_QUIZ });
+  });
+
+  it("counts saved questions due for review as instantly available", () => {
+    const questions = [
+      { stem: "unseen", generationVersion: "v2", reviewed: true },
+      { stem: "missed", generationVersion: "v2", reviewed: true, timesAnswered: 1, timesCorrect: 0, lastCorrect: false },
+      { stem: "just-right", generationVersion: "v2", reviewed: true, timesAnswered: 1, timesCorrect: 1, lastCorrect: true, lastAnsweredAt: new Date(now).toISOString() },
+      { stem: "unreviewed-miss", generationVersion: "v2", timesAnswered: 1, lastCorrect: false },
+    ];
+    expect(instantQuestionCount(questions, now)).toBe(2);
+    expect(readyLectureCount(["a", "b", "a"], id => ({ a: RESERVE_QUIZ, b: 3 })[id])).toBe(1);
+  });
+
+  it("opens with unseen questions at any difficulty, then saved reviews due, never waiting", () => {
+    const pool = [
+      { stem: "old-right", reviewed: true, timesAnswered: 2, timesCorrect: 2, lastCorrect: true, lastAnsweredAt: "2026-10-01T00:00:00Z" },
+      { stem: "hard-unseen", reviewed: true, difficulty: "hard" },
+      { stem: "missed", reviewed: true, timesAnswered: 1, lastCorrect: false, lastAnsweredAt: "2026-12-04T00:00:00Z" },
+      { stem: "shown", reviewed: true },
+      { stem: "unreviewed" },
+    ];
+    const picked = instantFallbackQuestions(pool, { count: 5, now, exclude: question => question.stem === "shown" });
+    expect(picked.map(question => question.stem)).toEqual(["hard-unseen", "missed", "old-right"]);
+    expect(instantFallbackQuestions(pool, { count: 1, now })).toHaveLength(1);
+  });
 });
+

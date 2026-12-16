@@ -13,6 +13,8 @@ import { BlockReadinessDashboard } from "./BlockReadinessDashboard.jsx";
 import { ExamSprintCard } from "./ExamSprintCard.jsx";
 import { WeekCalendar } from "./WeekCalendar.jsx";
 import { TodayPlan } from "./TodayPlan.jsx";
+import { DoThisNext } from "./DoThisNext.jsx";
+import { setReservePriority } from "../../reserve/reservePriority.js";
 import { ProjectedScoreCard } from "./ProjectedScoreCard.jsx";
 import { buildWeekCalendar, dayQueue, frozenDayQueue, passFocusObjectiveIds, weakFocusObjectiveIds, withStudiedSwaps, DAILY_LIMIT } from "./weekCalendar.js";
 import { PracticeModeTabs } from "../lectures/PracticeModeTabs.jsx";
@@ -1073,12 +1075,31 @@ export function Today({ blockId, userId, onStudyLecture, onOpenRecall = null, on
   const todaySwaps = useMemo(() => withStudiedSwaps(frozenDayQueue({ stored: activeQueue, fresh: freshQueue, rows: todayCal?.rows || [], limit: dailyLimit }), todayDay?.studied || []),
     [activeQueue, freshQueue, todayCal, dailyLimit, todayDay]);
   const todayQueue = todaySwaps.queue;
+  // Plan order for the background question reserve: today's queue, then the
+  // next days' planned first passes and reviews (about a week ahead).
+  const reservePriorityIds = useMemo(() => {
+    const ids = todayQueue.map((item) => item.row.id);
+    for (const day of (todayCal?.days || []).filter((entry) => !entry.isPast && !entry.isToday).slice(0, 7)) {
+      for (const item of dayQueue(day)) ids.push(item.row.id);
+    }
+    return [...new Set(ids)];
+  }, [todayQueue, todayCal]);
+  useEffect(() => { setReservePriority(blockId, reservePriorityIds); }, [blockId, reservePriorityIds]);
   // A review opens the lecture and starts its auto-sized next quiz (the same
   // nextLectureQuiz plan as the Practice panel button): today's pass on the
   // objectives not yet right today, weakest first, else saved items due or weak spots.
   const onReview = useCallback((row) => {
     onQuiz({ lec: row.lec, matchReason: "review", autoSize: true, focusObjectiveIds: row.passes?.today?.remaining?.length ? passFocusObjectiveIds(objectivesForTask(row.id), evidenceForPlan || {}, row.passes.today.remaining) : weakFocusObjectiveIds(objectivesForTask(row.id), evidenceForPlan || {}) });
   }, [onQuiz, objectivesForTask, evidenceForPlan]);
+  const runNextTask = useCallback((task) => {
+    if (task.kind === "recall") { onOpenRecall?.(task.entry); return; }
+    const row = (todayCal?.rows || []).find((item) => item.id === task.lectureId);
+    const lec = row?.lec || (planLectures || []).find((lecture) => lecture.id === task.lectureId);
+    if (!lec) return;
+    if (task.kind === "review" && row) { onReview(row); return; }
+    if (task.kind === "weak") { onQuiz({ lec, matchReason: "repair", questionCount: task.count, focusObjectiveIds: task.focusIds || [] }); return; }
+    onQuiz({ lec, matchReason: "first-pass", autoSize: true, focusObjectiveIds: [] });
+  }, [onOpenRecall, todayCal, planLectures, onReview, onQuiz]);
   const onSkim = useCallback((row) => {
     onQuiz({ lec: row.lec, matchReason: "skim", questionCount: 5, focusObjectiveIds: [] });
   }, [onQuiz]);
@@ -1123,6 +1144,8 @@ export function Today({ blockId, userId, onStudyLecture, onOpenRecall = null, on
         <button onClick={() => setModePickerOpen((open) => !open)} className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-2 hover:text-text-1">{modePickerOpen ? "Hide day types" : "Change day type"}</button>
       </div>
       {modePickerOpen && <div><DayModePicker mode={effectiveMode} onChange={handleDayMode} suggested={suggestedMode} />{dayMode && <button className="today-text-button mt-2" onClick={()=>handleDayMode(null)}>Use automatic day type</button>}</div>}
+
+      <DoThisNext userId={userId} queue={todayQueue} doneIds={checkedForToday} rows={todayCal?.rows || []} priorityIds={reservePriorityIds} objectivesFor={objectivesForTask} evidence={evidenceForPlan || {}} examDate={examDate} busy={quizBusyLectureId} onRun={runNextTask} />
 
       <WeekCalendar lecScores={daily?.lecScores || []} completion={context?.completion || {}} blockId={blockId} examDate={examDate} objectivesFor={objectivesForTask} evidence={context?.learnerEvidence || {}} onStudy={onStudy} onReview={onReview} limit={dailyLimit} onLimitChange={changeDailyLimit} todayQueue={todayQueue} todaySwaps={todaySwaps} doneIds={checkedForToday} sourceGaps={sourceGaps} />
 

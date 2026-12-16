@@ -12,6 +12,7 @@ import {missedQuestionGroups} from '../../../engine/missedQuestions.js';
 import * as dismissedMissesStore from '../../../stores/dismissedMisses.js';
 import {PracticeModeTabs} from './PracticeModeTabs.jsx';
 import { lectureReadyCount, useReserveStatus } from "../../reserve/useQuestionReserveBuilder.js";
+import { instantFallbackQuestions } from "../../reserve/questionReserve.js";
 import {repairTransferPlan,repairTransferPrompt} from "../../../engine/repairTransfer.js";
 import {isIndependentAttempt} from '../../../engine/practiceAssistance.js';
 import {ReviewSourceStatus} from './ReviewSourceStatus.jsx';
@@ -125,6 +126,8 @@ import { ObjectiveCoverage } from "./ObjectiveCoverage.jsx";
 import { MasteryLadderPanel, LadderSummaryLine } from "./MasteryLadderPanel.jsx";
 import { PartsProgressLine } from "./PartsLine.jsx";
 import { ConceptBar } from "./ConceptBar.jsx";
+import { ConceptMap } from "./ConceptMap.jsx";
+import * as companionStore from "../../../stores/lectureCompanion.js";
 import * as learnerEvidenceStore from "../../../stores/learnerEvidence.js";
 import { useStoreResource } from "../../hooks/useStoreResource.js";
 import { objectivePracticePlan, objectivesWithPracticeEvidence } from "../../../engine/objectivePractice.js";
@@ -897,6 +900,16 @@ export function LectureStudyFlow({
       const room = Math.max(0, Math.min(Math.max(1, Math.round(count / 4)), count - reserve.length));
       reserve.push(...candidates.slice(0, room).map(({ question }) => question));
     }
+    // Nothing targeted is ready: open at once with any reviewed saved question
+    // for this lecture (unseen at any difficulty, then reviews due) rather than
+    // wait on generation. New questions are still written below and appended.
+    if (!continuing && !reserve.length) {
+      // A retest stays on its target objectives.
+      const targetIds = retestObjectives?.length ? new Set(quizObjectives.map(objective => objective.id || objective.code)) : null;
+      reserve.push(...instantFallbackQuestions(priorQuestions, { count, exclude: question => previouslyPresented.has(question.stem)
+        || Boolean(questionRatingsStore.ratingFor(userId, question)?.sourceIssue)
+        || Boolean(targetIds && !(question.objectiveIds || []).some(id => targetIds.has(id))) }));
+    }
     if (originalSchoolItems.length) setObjectiveNotice(`Added ${originalSchoolItems.length} unseen original school question${originalSchoolItems.length === 1 ? "" : "s"} to continue this quiz. Original wording and answer keys are preserved.`);
     const missing = Math.max(0, count - reserve.length);
     if (!missing) {
@@ -1116,6 +1129,14 @@ export function LectureStudyFlow({
       if (preparationRunRef.current === runId) { setBusy(""); setQuizPreparation(null); setError(error?.message || "Quiz preparation failed. Please retry."); }
     }
   }, [mixLectureQs, savedSlideQuestions, variantTargets, checkpointPreparing, orderedObjectives, title, text, blockId, atoms, userId, lecture?.id, logActivity, startQuizSession, schoolExemplars, schoolExamplesLoading, clinicalCorrelateLibrary, objectiveById, learnerEvidence.data, mismatchedLectureObjectives.length, questionBanksRes.data, questionBankMetaRes.data, lecture, connectionScope, relationshipResource.data, objectiveResource.data, lectureObjectives]);
+  // Concept bar and concept map: quiz the chosen concepts (at least 3 questions).
+  const [conceptMapOpen, setConceptMapOpen] = useState(false);
+  const practiceConcepts = useCallback((ids) => {
+    const targets = lectureObjectives.filter((objective) => ids.includes(objective.id));
+    if (!targets.length) return;
+    setWorkspace('practice'); setPracticeMode('quiz');
+    runQuiz(Math.max(3, targets.length), resolveDefaultDifficulty(qStats.accuracy), [], false, targets, "");
+  }, [lectureObjectives, setWorkspace, runQuiz, qStats.accuracy]);
 
   // Prepare at most one small reserve batch per active quiz, never on page load.
   // Background work only saves unseen questions; it does not create a session or grade answers.
@@ -1482,7 +1503,10 @@ export function LectureStudyFlow({
       </p>
       {schoolLaunch.error && <p role="alert" className="mt-1 text-xs text-bad">{schoolLaunch.error}</p>}
       <ConceptBar rows={objectivePractice.rows} objectives={lectureObjectives} evidence={learnerEvidence.data || {}} examDate={practiceExamDate}
-        onPractice={busy || checkpointPreparing ? null : (ids) => { const targets = lectureObjectives.filter((objective) => ids.includes(objective.id)); if (!targets.length) return; setWorkspace('practice'); setPracticeMode('quiz'); runQuiz(targets.length, resolveDefaultDifficulty(qStats.accuracy), [], false, targets, ""); }} />
+        onPractice={busy || checkpointPreparing ? null : practiceConcepts} onOpenMap={() => setConceptMapOpen(true)} />
+      {conceptMapOpen && <ConceptMap userId={userId} rows={objectivePractice.rows} objectives={lectureObjectives} evidence={learnerEvidence.data || {}} examDate={practiceExamDate}
+        catalog={relationshipResource.data} scope={connectionScope} units={lecture?.id ? companionStore.read(userId, lecture.id)?.units || [] : []}
+        onPractice={busy || checkpointPreparing ? null : practiceConcepts} onClose={() => setConceptMapOpen(false)} />}
       </header>
       <LectureWorkspaceNav value={workspace} onChange={setWorkspace} />
       {error && <div className="mb-3 rounded-lg border border-bad bg-bg-elevated p-3 text-xs text-bad">{error}</div>}

@@ -1,5 +1,6 @@
-// Keeps a ready set of reviewed, unseen questions for this week's lectures so
-// a lecture quiz opens without waiting. Runs one small batch at a time while
+// Keeps a ready set of reviewed, unseen questions for upcoming lectures (in
+// Today's plan order, then this week's and later lectures) so a lecture quiz
+// opens without waiting. Runs one small batch at a time while
 // the app is open and visible and no quiz is being prepared; uses the
 // Codex and Ollama Cloud only: never pay-per-call Gemini, and never Claude,
 // whose subscription limit is kept for foreground work.
@@ -22,7 +23,8 @@ import { selectBlockObjectives, selectLectureObjectives } from "../logic/objecti
 import { prepareObjectiveQuiz, readClinicalAnalysesForBlock, resolveDefaultDifficulty, selectClinicalExamplesForBlock, selectExemplarsForBlock } from "../features/objectives/quizLaunch.js";
 import { ensureObjectiveParts } from "../features/objectives/objectivePartsLoader.js";
 import { loadLecture } from "../features/lectures/lectureStudy.js";
-import { RESERVE_BATCH, nextReserveLecture, readyReserve, reserveLectures } from "./questionReserve.js";
+import { RESERVE_BATCH, instantQuestionCount, nextReserveLecture, readyReserve, reserveLectures } from "./questionReserve.js";
+import { readReservePriority } from "./reservePriority.js";
 
 const TICK_MS = 45_000;
 const FIRST_TICK_MS = 20_000;
@@ -38,6 +40,8 @@ export const readReserveStatus = () => status;
 export const useReserveStatus = () => useSyncExternalStore(subscribeReserveStatus, readReserveStatus);
 
 export const lectureReadyCount = (userId, lectureId) => readyReserve(generatedQuestionsStore.questionsForLecture(userId, lectureId)).length;
+/** Questions a quiz on this lecture can open with right now (reserve + saved reviews due). */
+export const lectureInstantCount = (userId, lectureId, now = Date.now()) => instantQuestionCount(generatedQuestionsStore.questionsForLecture(userId, lectureId), now);
 
 const foregroundPreparationRunning = () => [...readPreparationJobs().values()].some(job => job.status === "running");
 
@@ -89,7 +93,7 @@ export function useQuestionReserveBuilder({ userId, blockId, lectures, objective
       if (Date.now() < status.pausedUntil || foregroundPreparationRunning()) return;
       const now = Date.now();
       const pausedIds = new Set([...paused.current].filter(([, until]) => until > now).map(([id]) => id));
-      const next = nextReserveLecture(reserveLectures(all || [], { blockId: bid, now }), lecture => lectureReadyCount(uid, lecture.id), pausedIds);
+      const next = nextReserveLecture(reserveLectures(all || [], { blockId: bid, now, priorityIds: readReservePriority(bid) }), lecture => lectureReadyCount(uid, lecture.id), pausedIds);
       if (!next) return;
       running = true;
       setStatus({ running: { lectureId: next.lecture.id, title: next.lecture.lectureTitle || next.lecture.title, ready: next.ready, target: next.target } });

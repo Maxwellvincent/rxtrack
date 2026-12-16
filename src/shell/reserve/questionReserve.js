@@ -2,12 +2,14 @@
 // reviewed, unseen questions, and how far each is filled. Pure planning only;
 // useQuestionReserveBuilder runs the generation.
 import { hasReusableQuestionReview } from "../../engine/questionReuse.js";
-import { isQuestionUnseen } from "../../stores/generatedQuestions.js";
+import { isQuestionReviewDue, isQuestionUnseen } from "../../stores/generatedQuestions.js";
 
+/** A lecture counts as "ready" once it can open a full 10-question quiz. */
+export const RESERVE_QUIZ = 10;
 export const RESERVE_FIRST = 20;
 export const RESERVE_CEILING = 40;
 export const RESERVE_BATCH = 5;
-export const RESERVE_MAX_LECTURES = 12;
+export const RESERVE_MAX_LECTURES = 24;
 const DAY = 86400000;
 const WINDOW_DAYS = 7;
 const RECENT_UPLOAD_DAYS = 3;
@@ -21,6 +23,19 @@ export function readyReserve(questions = []) {
     && hasReusableQuestionReview(question));
 }
 
+/**
+ * Questions a lecture quiz can start with right now, without generating:
+ * the ready reserve plus reviewed saved questions due for spaced review.
+ */
+export function instantQuestionCount(questions = [], now = Date.now()) {
+  const ready = readyReserve(questions).length;
+  const due = questions.filter(question => question?.stem
+    && question.generationMode !== "grounded-fallback"
+    && hasReusableQuestionReview(question)
+    && isQuestionReviewDue(question, now)).length;
+  return ready + due;
+}
+
 const time = value => {
   if (!value) return NaN;
   if (typeof value === "number") return value;
@@ -30,35 +45,72 @@ const time = value => {
 };
 
 /**
- * Lectures in this block that are this week or next up, plus anything
- * uploaded in the last few days, nearest first (recent uploads lead).
+ * Lectures to keep a ready reserve for, in priority order:
+ * 1. `priorityIds`: Today's plan order (today's frozen queue, then the next
+ *    days' planned first passes and reviews), as published by Today.
+ * 2. Anything uploaded in the last few days, then lectures dated within a
+ *    week of today, nearest first.
+ * 3. Later upcoming lectures in the block, soonest first.
  */
-export function reserveLectures(lectures = [], { blockId, now = Date.now() } = {}) {
+export function reserveLectures(lectures = [], { blockId, now = Date.now(), priorityIds = [] } = {}) {
+  const inBlock = lectures.filter(lecture => lecture?.id && (!blockId || lecture.blockId === blockId));
+  const byId = new Map(inBlock.map(lecture => [lecture.id, lecture]));
+  const picked = [];
+  const seen = new Set();
+  const take = lecture => { if (lecture && !seen.has(lecture.id)) { seen.add(lecture.id); picked.push(lecture); } };
+  for (const id of priorityIds) take(byId.get(id));
   const rows = [];
-  for (const lecture of lectures) {
-    if (!lecture?.id || (blockId && lecture.blockId !== blockId)) continue;
+  const later = [];
+  for (const lecture of inBlock) {
     const uploaded = time(lecture.createdAt || lecture.uploadedAt || lecture.importedAt);
     const date = time(lecture.lectureDate || lecture.date);
     const recentUpload = Number.isFinite(uploaded) && now - uploaded <= RECENT_UPLOAD_DAYS * DAY;
     const inWindow = Number.isFinite(date) && Math.abs(date - now) <= WINDOW_DAYS * DAY;
-    if (!recentUpload && !inWindow) continue;
-    rows.push({ lecture, recentUpload, distance: Number.isFinite(date) ? Math.abs(date - now) : Infinity, future: date >= now });
+    if (recentUpload || inWindow) rows.push({ lecture, recentUpload, distance: Number.isFinite(date) ? Math.abs(date - now) : Infinity, future: date >= now });
+    else if (Number.isFinite(date) && date > now) later.push({ lecture, date });
   }
-  return rows
+  rows
     .sort((a, b) => Number(b.recentUpload) - Number(a.recentUpload) || a.distance - b.distance || Number(b.future) - Number(a.future))
-    .slice(0, RESERVE_MAX_LECTURES)
-    .map(row => row.lecture);
+    .forEach(row => take(row.lecture));
+  later.sort((a, b) => a.date - b.date).forEach(row => take(row.lecture));
+  return picked.slice(0, RESERVE_MAX_LECTURES);
 }
 
 /**
- * The next lecture to add a batch to: every lecture reaches RESERVE_FIRST
+ * The next lecture to add a batch to, in the given (priority) order: every
+ * lecture first reaches one full quiz (RESERVE_QUIZ), then RESERVE_FIRST,
  * before any grows toward RESERVE_CEILING. Lectures in `pausedIds` are skipped.
  */
 export function nextReserveLecture(lectures = [], readyOf, pausedIds = new Set()) {
   const open = lectures.filter(lecture => !pausedIds.has(lecture.id));
-  for (const target of [RESERVE_FIRST, RESERVE_CEILING]) {
+  for (const target of [RESERVE_QUIZ, RESERVE_FIRST, RESERVE_CEILING]) {
     const lecture = open.find(item => readyOf(item) < target);
     if (lecture) return { lecture, target, ready: readyOf(lecture) };
   }
   return null;
+}
+
+/** How many of these lectures can open a full quiz right now. */
+export function readyLectureCount(lectureIds = [], instantOf, min = RESERVE_QUIZ) {
+  return [...new Set(lectureIds)].filter(id => instantOf(id) >= min).length;
+}
+
+/**
+ * Last-resort opening set when the targeted reserve is empty, so a quiz never
+ * waits on generation: reviewed, unseen questions at any difficulty first,
+ * then reviewed saved questions due for spaced review (latest misses first).
+ * `exclude(question)` drops questions the caller cannot use (already shown,
+ * flagged, already in the quiz).
+ */
+export function instantFallbackQuestions(pool = [], { count = 10, now = Date.now(), exclude = () => false } = {}) {
+  const usable = pool.filter(question => question?.stem
+    && question.generationMode !== "grounded-fallback"
+    && (question.generationVersion || "v2") === "v2"
+    && hasReusableQuestionReview(question)
+    && !exclude(question));
+  const unseen = usable.filter(isQuestionUnseen);
+  const due = usable.filter(question => !isQuestionUnseen(question) && isQuestionReviewDue(question, now))
+    .sort((a, b) => Number(b.lastCorrect === false) - Number(a.lastCorrect === false)
+      || String(a.lastAnsweredAt || "").localeCompare(String(b.lastAnsweredAt || "")));
+  return [...unseen, ...due].slice(0, Math.max(0, count));
 }
