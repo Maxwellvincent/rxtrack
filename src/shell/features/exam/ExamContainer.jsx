@@ -9,6 +9,7 @@ import {subscribeExamSessionChanges} from "../../../examSessionChanges.js";
 import {MissedPracticeActions} from "./MissedPracticeActions.jsx";
 import {useQuestionPractice} from "../../hooks/useQuestionPractice.js";
 import {SchoolAlignmentPanel} from "../today/SchoolAlignmentPanel.jsx";
+import { PredictedVsActual } from "./PredictedVsActual.jsx";
 import {questionProgress} from "./questionProgress.js";
 import {missedBankQuestions} from "./missedBankQuestions.js";
 import * as questionRatingsStore from "../../../stores/questionRatings.js";
@@ -1235,6 +1236,10 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
       {examPageSection === "results" && <div className="space-y-6">
         {validationError && <p role="alert">{validationError}</p>}
         <ReadinessValidation key={blockId} userId={userId} blockId={blockId} blockName={blockName} lectures={lectures} objectives={objectives} evidence={blueprintEvidenceRes.data||{}} ratings={questionRatingsRes.data?.ratings||{}} sessions={validationSessions} loading={validationLoading||!!validationError||lecturesRes.loading||!!lecturesRes.error||objectivesRes.loading||!!objectivesRes.error||blueprintEvidenceRes.loading||!!blueprintEvidenceRes.error||questionRatingsRes.loading||!!questionRatingsRes.error} onRefresh={refreshBankAttempts}/>
+        <section aria-label="Predicted vs real score">
+          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-text-3">Predicted vs real score</h3>
+          <PredictedVsActual blockId={blockId} userId={userId} />
+        </section>
         <ExamDashboard
           blockId={blockId}
           userId={userId}

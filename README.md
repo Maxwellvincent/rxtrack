@@ -5,7 +5,7 @@
 > updates this file in the same commit as the code. If it disagrees with the
 > tree, this file is the bug.
 >
-> Last verified against the tree: 2026-12-05
+> Last verified against the tree: 2026-12-16
 
 RXTrack is a personal medical-school study app: lectures and their learning
 objectives go in, and the app drives the study loop around them — pre-reads,
@@ -58,6 +58,25 @@ Top tabs (`src/shell/TabBar.jsx`):
 | Objectives | `features/objectives` | objective tracker per block: one stats line and one tab bar with counts (By lecture · Needs repair · No answer evidence · Developing · Mastered · Coverage · Reference sources); By lecture is a single searchable list sorted by priority (or next review, lecture order, objective count) with each lecture's exam-aware next review date and a Due-for-review filter; PDF objective import, re-extract all and the answer-history audit live under ⋯ Tools; quiz launch |
 | Exam | `features/exam` | one stats line + a **+ New practice set** button + tabs **Practice** (a compact ◐ resume list; **Start a practice set** tiles Homework / IMCQ / ESoft / Mixed timed exam / Full NB exam — the format tiles open the launch modal preset to that format, Mixed opens a side sheet (`mixedExam.js`: keyed school questions from every lecture in the block, round-robin by lecture, shuffled, 20–80 at 72 s; Today's "Set up mixed exam" opens that sheet once); **Practice a topic**; prepared sets as one-line rows with Start / Prepare missing, Edit (side sheet) and Delete (inline confirm)) · **Question banks** (category chips with counts, one row per bank with Resume / Practice / Practice missed / Timed; clicking a bank drills into its own view with curriculum links, attempts with Review, rename/assign date (a rename is the bank's `displayName` in `rxt-question-bank-meta`; `logic/bankDisplayName.js` + `BankNameProvider` in `Shell.jsx` resolve it by filename or alias, so the new name shows in every block's Exam tab, the CBSE ESoft list and BSCE map, quiz headers and the Today alignment panel, including past sessions), **Move to block** (`withBankMoved` in `bankExamBlocks.js`: files the bank under the chosen block in `rxt-question-bank-meta` and drops the "also this block's exam material" mark that listed it in the block it left, so it leaves that list from any block; questions and links stay, attempts stay with the old block; a bank listed only as exam material shows "Filed under …") and question analysis; **Manage banks & reports** opens a sheet with relink, assessment setup and score-report upload) · Missed questions · Weak concepts · High yield · Results (80% goal validation, dashboards, school-style alignment and school subject weighting as plain sections, no fold-outs). Side sheets are `ui/Sheet.jsx` (Escape, ✕ or backdrop closes); drill-in headers are `DrillHeader` ("‹ Back"). **Practice a topic** (`TopicPractice.jsx` / `topicFocus.js`: type e.g. "PICA vs AICA, medial medulla"; matches objectives, key facts and on-demand lecture text in the block, case-sensitive abbreviations, then launches a focused repair set that follows the mastery ladder); high-yield ranking `HighYieldPanel` / `blockHighYield.js` |
 | More | `Shell.jsx` `MoreTab` | one card with tabs Anki struggles (Struggle Tracker) · Admin (question diagnostics, allow-listed users only). Weak concepts live on the Exam tab and per lecture; the adaptive session, the calibration session and BlockHome were removed (saved calibration history is still read by readiness views) |
+
+
+**Concept bar** (lecture header, `features/lectures/ConceptBar.jsx`, `engine/conceptBar.js`): "Main concepts: 7 of 10 solid"
+with a segmented bar and, when opened, every concept still to work on (✕ weak first, then ○ not tested yet with
+the most school-tested first, then ◐ shaky) and **Quiz the 5 weakest**. Each lecture objective is one main concept:
+✓ solid = ready in the objective practice plan, or Application or higher on the mastery ladder with no repair due;
+✕ weak = struggling (latest miss, or under 60%) or a ladder repair due; ◐ shaky = answered but neither; ○ = no
+independent answer. Instant, from stored evidence only (no AI call). The Lectures list rows keep their existing
+✓ ready / weak counts.
+
+**Predicted vs real score** (Exam → Results, `features/exam/PredictedVsActual.jsx`, `engine/predictedVsActual.js`):
+Today's projected score card saves one snapshot per block per study day (`kv/rxt-score-projections-v1`,
+`stores/scoreProjections.js`, `{ [blockId]: { [YYYY-MM-DD]: { percent, coverage, answered, objectives, at } } }`,
+newest 120 days per block kept). Every school exam/quiz result of the block (`rxt-school-results`: uploaded score
+reports and manually saved results) is shown next to the latest snapshot dated before the exam (up to 14 days
+earlier), with the gap in points (▲ beat the prediction / ▼ below it); a result with no earlier snapshot uses one
+from the exam day or up to 3 days after, labelled "after the exam". A summary line gives the mean absolute gap
+and whether the app tends to under- or over-predict (pre-exam snapshots only). Results from before snapshots
+started (2026-12-16) show "no projection saved".
 
 Weak-concept objective links (`engine/weakConceptObjectiveLinks.js`): a weak concept saved with a lecture but no objective gets one when the Weak concepts view loads — an exact match to an objective's wording, a unique prefix of it, or word overlap of at least 0.55 (Dice) that beats the runner-up by 0.08; anything less links nothing. Exam-report categories are skipped, concepts that already have objectives are never changed, and each attempt is stamped in `objectiveLink` so it runs once per concept. On 2026-11-27 data this linked 409 of 750 unlinked concepts (309 exact, 74 prefix, 26 overlap).
 
@@ -156,7 +175,7 @@ were removed on 2026-11-24 (unused since July; their Firestore data was left in 
 Per user, under `users/{uid}/`:
 
 - `state/{terms,completion,performance}` — core study state documents
-- `kv/{key}` — one doc per synced store key (see `src/stores/index.js`)
+- `kv/{key}` — one doc per synced store key (see `src/stores/index.js`), including `rxt-school-results` and `rxt-score-projections-v1` (daily projected-score snapshots)
 - `objectives/{blockId}` — block objectives
 - exam sessions, generated questions, learner evidence, MCQ bank, images —
   sharded docs owned by their `src/stores/*` module
@@ -670,6 +689,8 @@ is superseded.
 | Lecture Companion: study a slide range you pick (units optional, next-range offer) and skip filler slides automatically (title, warnings, objectives, reading lists, closing, blank; un-skip per lecture) | **Done** (2026-12-04) |
 | Lecture Companion: recall as closed-book question sets (auto-scored 5/15 min checks), section control (Slides a–b ‹ › Done ✓), quiz and recall never greyed out | **Done** (2026-12-04) |
 | Lecture Companion: no in-app slide reader (pick slides → Done → questions), AI units opt-in, study time from select to Done | **Done** (2026-12-04) |
+| Concept bar per lecture (main concepts solid / shaky / weak / untested, quiz the weakest) | **Done** (2026-12-16) |
+| Predicted vs real score: daily projected-score snapshots matched to school results, gap per result and mean gap | **Done** (2026-12-16); needs a few school results after this date to mean anything |
 | Shared access for another user | **Not started** (needs a rules/auth design) |
 
 ## Other docs

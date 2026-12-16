@@ -124,6 +124,7 @@ import { LectureRetrievalEnrollment } from "./LectureRetrievalEnrollment.jsx";
 import { ObjectiveCoverage } from "./ObjectiveCoverage.jsx";
 import { MasteryLadderPanel, LadderSummaryLine } from "./MasteryLadderPanel.jsx";
 import { PartsProgressLine } from "./PartsLine.jsx";
+import { ConceptBar } from "./ConceptBar.jsx";
 import * as learnerEvidenceStore from "../../../stores/learnerEvidence.js";
 import { useStoreResource } from "../../hooks/useStoreResource.js";
 import { objectivePracticePlan, objectivesWithPracticeEvidence } from "../../../engine/objectivePractice.js";
@@ -1480,6 +1481,8 @@ export function LectureStudyFlow({
           : "No homework, IMCQ or ESoft questions linked yet"}
       </p>
       {schoolLaunch.error && <p role="alert" className="mt-1 text-xs text-bad">{schoolLaunch.error}</p>}
+      <ConceptBar rows={objectivePractice.rows} objectives={lectureObjectives} evidence={learnerEvidence.data || {}} examDate={practiceExamDate}
+        onPractice={busy || checkpointPreparing ? null : (ids) => { const targets = lectureObjectives.filter((objective) => ids.includes(objective.id)); if (!targets.length) return; setWorkspace('practice'); setPracticeMode('quiz'); runQuiz(targets.length, resolveDefaultDifficulty(qStats.accuracy), [], false, targets, ""); }} />
       </header>
       <LectureWorkspaceNav value={workspace} onChange={setWorkspace} />
       {error && <div className="mb-3 rounded-lg border border-bad bg-bg-elevated p-3 text-xs text-bad">{error}</div>}

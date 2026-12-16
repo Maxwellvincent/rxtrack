@@ -1,4 +1,7 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
+import { projectionSnapshot, withProjectionSnapshot } from "../../../engine/predictedVsActual.js";
+import * as scoreProjections from "../../../stores/scoreProjections.js";
+import { studyDayKey } from "../../../studyDay.js";
 import { projectedScore } from "./projectedScore.js";
 import { withSchoolEmphasis } from "../../../engine/schoolEmphasis.js";
 import { useQuestionBanks } from "../../hooks/useQuestionBanks.js";
@@ -12,6 +15,14 @@ export function ProjectedScoreCard({ userId, blockId, lectures = [], objectives 
     const school = Object.values(banks.data || {}).flat().filter((question) => question?.blockId === blockId);
     return projectedScore(withSchoolEmphasis(scoped, school), evidence);
   }, [banks.data, lectures, objectives, evidence, blockId]);
+  // Keep one snapshot per block per study day so a later school result can be
+  // compared with what this card predicted before the exam.
+  useEffect(() => {
+    if (!userId || !blockId || !result) return;
+    const snapshot = projectionSnapshot(result, { date: studyDayKey() });
+    if (!snapshot || withProjectionSnapshot(scoreProjections.read(userId), blockId, snapshot) === scoreProjections.read(userId)) return;
+    scoreProjections.update(userId, (current) => withProjectionSnapshot(current, blockId, snapshot)).catch((error) => console.warn("projected score snapshot not saved:", error?.message || error));
+  }, [userId, blockId, result]);
   if (!result) return null;
   const pct = Math.round(result.score * 100);
   const lectureName = (id) => { const lecture = lectures.find((row) => row.id === id); return lecture ? `${lecture.lectureType || "Lec"} ${lecture.lectureNumber ?? ""}`.trim() : ""; };
