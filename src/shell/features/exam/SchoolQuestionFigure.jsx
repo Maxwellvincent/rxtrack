@@ -12,7 +12,8 @@ function cropKey(question) {
 }
 
 /** A source PDF page can include the answer key. Let the learner isolate only the exhibit. */
-export function SchoolQuestionFigure({ question, userId, onVisualLabels }) {
+export function SchoolQuestionFigure({ question, userId, onVisualLabels, editable = true }) {
+  const [enlarged, setEnlarged] = useState(false);
   const meta = useStoreResource(questionBankMeta, userId);
   const [lastLabel, setLastLabel] = useState("H");
   const [labelNotice, setLabelNotice] = useState("");
@@ -88,7 +89,10 @@ export function SchoolQuestionFigure({ question, userId, onVisualLabels }) {
   };
   useEffect(() => () => { pageRequest.current++; pdfRef.current?.destroy?.(); }, []);
 
-  if (!question?.hasImage && !question?.imageQuestion && !referencesVisual && !originalUrl && !(question?.sourceType === "question-bank" && sourcePath)) return null;
+  // Show nothing unless the question has a figure: a stored flag, a saved crop,
+  // or a stem that refers to one. A source page image alone is not a figure.
+  const needsFigure = question?.hasImage || question?.imageQuestion || question?.imageDependent || question?.sourceFigureCropped || referencesVisual || cropUrl;
+  if (!needsFigure) return null;
   if ((!url || failedUrl === url) && !sourcePath && !cropUrl) return (
     <p role="status" className="mb-3 rounded-lg border border-border p-3 text-sm text-text-2">
       This question refers to a source visual, but it is not available here. Do not answer from incomplete information; flag the item for repair.
@@ -139,6 +143,20 @@ export function SchoolQuestionFigure({ question, userId, onVisualLabels }) {
     setSelection(null);
     } catch { setCropError("This image could not be cropped. Open the original PDF page using the page controls, then select the figure again."); }
   };
+
+  // A saved crop is the figure: show it like an exam exhibit, no controls.
+  if (cropUrl && !cropping) return (
+    <figure className="mb-3">
+      <button type="button" className="block max-w-full cursor-zoom-in" onClick={() => setEnlarged(true)} aria-label="Enlarge figure">
+        <img src={cropUrl} alt="Question figure" className="h-auto max-h-[460px] w-auto min-w-[min(100%,360px)] max-w-full rounded-lg border border-border bg-white object-contain" />
+      </button>
+      <figcaption className="mt-1 flex gap-3 text-[11px] text-text-3"><span>Click to enlarge</span>{editable && <button type="button" className="underline" onClick={() => { setSelection(null); setCropping(true); if (selectedPage && !pageUrl && selectedPage !== originalPage) changePage(selectedPage); }}>Wrong figure?</button>}</figcaption>
+      {enlarged && <div role="dialog" aria-modal="true" aria-label="Enlarged figure" tabIndex={-1} ref={node => node?.focus()} className="fixed inset-0 z-[100] flex cursor-zoom-out items-center justify-center bg-black/80 p-4" onClick={() => setEnlarged(false)} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setEnlarged(false); } }}>
+        <img src={cropUrl} alt="Question figure, enlarged" className="max-h-[92vh] max-w-[96vw] rounded-lg bg-white object-contain" />
+        <button type="button" className="absolute right-4 top-4 rounded-full bg-bg-elevated px-3 py-1 text-sm font-semibold text-text-1" onClick={() => setEnlarged(false)}>✕ Close</button>
+      </div>}
+    </figure>
+  );
 
   return (
     <details open={cropUrl || (referencesVisual && !originalUrl) ? true : undefined} className="mb-3 rounded-lg border border-border bg-bg-elevated p-2">

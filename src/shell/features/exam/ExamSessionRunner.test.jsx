@@ -925,8 +925,8 @@ it('labels a partial generated exam as incomplete practice instead of a diagnost
  controllerMock.mockReturnValue(controller);
  const {host,unmount}=render(<ExamSessionRunner sessionId="s1" userId="u1"/>);
  expect(host.textContent).toContain('Incomplete diagnostic · 1/5 questions prepared');
- expect(host.textContent).toContain('Prepared accuracy');
- expect(host.textContent).toContain('Missing4');
+ expect(host.textContent).toContain('prepared-item accuracy');
+ expect(host.textContent).toContain('1/5 questions prepared');
  expect(host.textContent).not.toContain('SCORE100%');
  unmount();
 });

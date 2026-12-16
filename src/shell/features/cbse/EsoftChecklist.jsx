@@ -21,26 +21,42 @@ export function EsoftChecklist({ rows = [], busy = false, onPractice, missedOf, 
     </div>
     {terms.map((term) => {
       const termRows = rows.filter((row) => row.term === term);
-      return <div key={term} className="mt-4">
-        <h3 className="text-sm font-semibold text-text-2">{term} · {termRows.filter((row) => row.status === "done").length}/{termRows.length} done</h3>
-        <ol className="mt-2 flex flex-col divide-y divide-border rounded-lg border border-border">
-          {termRows.map((row) => {
-            const missed = missedOf(row);
-            return <li key={row.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-              <span aria-hidden="true" className="w-4 font-mono">{MARK[row.status]}</span>
-              <span className="min-w-0 flex-1 truncate" title={row.id}>{bankName(row.id)}</span>
-              <span className="shrink-0 text-xs text-text-3">{STATUS[row.status]} · {row.answered}/{row.total} · {pct(row.accuracy)} right</span>
-              {onFile && blocks.length > 0 && <FiledUnder row={row} blocks={blocks} termNames={termNames} busy={busy} onFile={onFile} guess={guessOf(row)} />}
-              <button type="button" disabled={busy} onClick={() => onPractice(row, row.questions)} className="shrink-0 rounded border border-border px-2 py-0.5 text-xs disabled:opacity-50">
-                {row.status === "new" ? "Start" : "Practice"}
-              </button>
-              {missed.length > 0 && <button type="button" disabled={busy} onClick={() => onPractice(row, missed, true)} className="shrink-0 rounded border border-border px-2 py-0.5 text-xs disabled:opacity-50">
-                Redo {missed.length} missed
-              </button>}
-            </li>;
-          })}
-        </ol>
-      </div>;
+      const termDone = termRows.filter((row) => row.status === "done").length;
+      const groups = [...new Set(termRows.map((row) => row.blockId || ""))];
+      return <details key={term} open={termDone < termRows.length || undefined} className="mt-4">
+        <summary className="cursor-pointer text-sm font-semibold text-text-2">{term} · {termDone}/{termRows.length} done{termDone === termRows.length ? " ✓" : ""}</summary>
+        {groups.map((blockId) => {
+          const block = blocks.find((item) => item.id === blockId);
+          const groupRows = termRows.filter((row) => (row.blockId || "") === blockId);
+          return <div key={blockId || "unfiled"} className="mt-3">
+            <h4 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-text-3">{block?.name || "⚠ Not filed"}</h4>
+            <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {groupRows.map((row) => {
+                const missed = missedOf(row);
+                const filed = !!block;
+                const share = row.total ? Math.round((row.answered / row.total) * 100) : 0;
+                return <li key={row.id} className="flex flex-col gap-1.5 rounded-lg border border-border bg-bg-elevated p-3 text-sm">
+                  <div className="flex items-start gap-2">
+                    <span aria-hidden="true" className="font-mono">{MARK[row.status]}</span>
+                    <span className="min-w-0 flex-1 font-medium leading-snug" title={row.id}>{bankName(row.id)}</span>
+                  </div>
+                  <div className="h-1 overflow-hidden rounded bg-border" aria-hidden="true"><div className="h-full bg-accent" style={{ width: `${share}%` }} /></div>
+                  <span className="text-xs text-text-3">{STATUS[row.status]} · {row.answered}/{row.total} · {pct(row.accuracy)} right</span>
+                  {!filed && onFile && blocks.length > 0 && <FiledUnder row={row} blocks={blocks} termNames={termNames} busy={busy} onFile={onFile} guess={guessOf(row)} />}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={busy} onClick={() => onPractice(row, row.questions)} className="rounded border border-border px-2.5 py-1 text-xs font-semibold disabled:opacity-50">
+                      {row.status === "new" ? "Start" : row.status === "done" ? "Retake" : "Continue"}
+                    </button>
+                    {missed.length > 0 && <button type="button" disabled={busy} onClick={() => onPractice(row, missed, true)} className="rounded border border-border px-2.5 py-1 text-xs disabled:opacity-50">
+                      Redo {missed.length} missed
+                    </button>}
+                  </div>
+                </li>;
+              })}
+            </ul>
+          </div>;
+        })}
+      </details>;
     })}
   </section>;
 }
@@ -49,7 +65,7 @@ function FiledUnder({ row, blocks, termNames, busy, onFile, guess }) {
   const bankName = useBankDisplayName();
   const filed = blocks.some((block) => block.id === row.blockId);
   const suggest = !filed && guess ? guess : null;
-  return <span className="flex shrink-0 items-center gap-1 text-xs">
+  return <span className="flex flex-wrap items-center gap-1 text-xs">
     <label className="inline-flex items-center gap-1 text-text-3">
       {filed ? "Filed under" : "⚠ Not filed"}
       <select aria-label={`Filed under for ${bankName(row.id)}`} disabled={busy} value={filed ? row.blockId : ""}

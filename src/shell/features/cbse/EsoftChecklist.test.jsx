@@ -27,7 +27,7 @@ it("groups quizzes by term with ✓/◐/○ status and starts practice or a miss
   act(() => root.unmount());
 });
 
-it("files a quiz under a block from the dropdown, and offers the name's guess when it is not filed", () => {
+it("offers filing only for unfiled quizzes: a block dropdown plus the name's guess", () => {
   const host = document.createElement("div"), root = createRoot(host);
   const blocks = [{ id: "ftm", name: "FTM", termName: "Term 1" }, { id: "nb2", name: "NB 2", termName: "Term 2" }];
   const rows = [
@@ -36,14 +36,15 @@ it("files a quiz under a block from the dropdown, and offers the name's guess wh
   ];
   const onFile = vi.fn();
   act(() => root.render(<EsoftChecklist rows={rows} onPractice={vi.fn()} missedOf={() => []} blocks={blocks} onFile={onFile} guessOf={(row) => row.blockId ? blocks[0] : blocks[1]} />));
-  const filed = host.querySelector('select[aria-label="Filed under for FTM ESoft Quiz 1"]');
-  expect(filed.value).toBe("ftm");
-  expect([...filed.querySelectorAll("optgroup")].map((g) => g.label)).toEqual(["Term 1", "Term 2"]);
+  expect(host.querySelector('select[aria-label="Filed under for FTM ESoft Quiz 1"]')).toBeNull();
+  const unfiled = host.querySelector('select[aria-label="Filed under for NB ESOFT 2"]');
+  expect(unfiled.value).toBe("");
+  expect([...unfiled.querySelectorAll("optgroup")].map((g) => g.label)).toEqual(["Term 1", "Term 2"]);
   expect(host.textContent).toContain("⚠ Not filed");
   expect(host.textContent).not.toContain("File under FTM?");
   act(() => [...host.querySelectorAll("button")].find((b) => b.textContent === "File under NB 2?").click());
   expect(onFile).toHaveBeenCalledWith(rows[1], "nb2");
-  act(() => { filed.value = "nb2"; filed.dispatchEvent(new Event("change", { bubbles: true })); });
-  expect(onFile).toHaveBeenLastCalledWith(rows[0], "nb2");
+  act(() => { unfiled.value = "ftm"; unfiled.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(onFile).toHaveBeenLastCalledWith(rows[1], "ftm");
   act(() => root.unmount());
 });

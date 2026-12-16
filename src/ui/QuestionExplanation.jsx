@@ -86,7 +86,7 @@ export function ChoiceNote({ note, letter, correctLetter, pickedLetter, aiWritte
 }
 
 /** Shared answer reasoning for lecture quizzes, Practice, and submitted Exams. */
-export function QuestionExplanation({ text, correctLetter, whyWrong, choices = {}, sourceType = null, selectedLetter = null, notesInline = false }) {
+export function QuestionExplanation({ text, correctLetter, whyWrong, choices = {}, sourceType = null, selectedLetter = null, notesInline = false, aiWritten = false }) {
   const parsed = parsedBullets(text);
   const structured = Object.keys(whyWrong || {})
     .filter((letter) => letter in choices)
@@ -105,21 +105,21 @@ export function QuestionExplanation({ text, correctLetter, whyWrong, choices = {
     const general = parsed.lead && parsed.lead !== inlineNotes[correctLetter] ? parsed.lead : (!Object.keys(inlineNotes).length ? cleanText(text) : "");
     if (!general && !isSourceBank) return null;
     return (
-      <div className="space-y-2 rounded border-l-2 border-accent bg-panel p-3 text-[13px] leading-relaxed text-text-2">
-        {isSourceBank && <div className="font-mono text-[10px] font-semibold uppercase tracking-wide text-text-3">Source key preserved · source rationale not independently medically verified</div>}
+      <div className="space-y-2 rounded border-l-2 border-accent bg-panel p-3 text-[14px] leading-relaxed text-text-2">
+        {aiWritten && <div className="text-[11px] font-semibold text-text-3">AI-written rationale · not from the school key</div>}
         {general && <div data-testid="general-explanation"><LabAnnotatedText text={general} className="block" /></div>}
       </div>
     );
   }
   return (
-    <div className="space-y-2 rounded border-l-2 border-accent bg-panel p-3 text-[13px] leading-relaxed text-text-2">
-      {isSourceBank && <div className="font-mono text-[10px] font-semibold uppercase tracking-wide text-text-3">Source key preserved · source rationale not independently medically verified</div>}
+    <div className="space-y-2 rounded border-l-2 border-accent bg-panel p-3 text-[14px] leading-relaxed text-text-2">
+      {aiWritten && <div className="text-[11px] font-semibold text-text-3">AI-written rationale · not from the school key</div>}
       {primaryCorrectReason && <div data-testid="correct-answer-reason" className="rounded border border-good/30 bg-bg-elevated p-2.5">
-        <div className="mb-1 font-semibold text-text-1">Why {correctLetter} is correct{isSourceBank ? " · condensed from source" : ""}</div>
+        <div className="mb-1 font-semibold text-text-1">Why {correctLetter} is correct</div>
         <LabAnnotatedText text={primaryCorrectReason} className="block" />
       </div>}
       {selectedContrast && <div data-testid="selected-answer-reason" className="rounded border border-bad/30 bg-bg-elevated p-2.5">
-        <div className="mb-1 font-semibold text-text-1">Why your answer ({selectedLetter}) is incorrect{isSourceBank ? " · source rationale" : ""}</div>
+        <div className="mb-1 font-semibold text-text-1">Why your answer ({selectedLetter}) is incorrect</div>
         <LabAnnotatedText text={selectedContrast.body} className="block" />
       </div>}
       {bullets.length > 0 && !isSourceBank && (

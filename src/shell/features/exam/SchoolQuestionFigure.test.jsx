@@ -33,7 +33,7 @@ describe("SchoolQuestionFigure", () => {
     const question = { id: "q4", hasImage: true, sourceImageUrl: "https://example.com/page.png", sourceFile: "IMCQ.pdf", sourcePage: 4 };
     localStorage.setItem("rxtrack-school-figure-crop:IMCQ.pdf:q4", "data:image/jpeg;base64,crop");
     render(<SchoolQuestionFigure question={question} />);
-    act(() => host.querySelector("summary").click());
+    expect(host.querySelector("details")).toBeNull();
     expect(host.querySelector("img").getAttribute("src")).toBe("data:image/jpeg;base64,crop");
     expect(host.textContent).not.toContain("may include the answer choices or key");
   });
@@ -84,7 +84,7 @@ it('enables cropping after a loaded image and a real selection, then displays th
   act(()=>region.dispatchEvent(new window.MouseEvent('pointerup',{bubbles:true})));
   expect(save.disabled).toBe(false);
   await act(async()=>save.click());
-  expect(draw).toHaveBeenCalled();expect(host.querySelector('img').alt).toBe('Cropped question figure');
+  expect(draw).toHaveBeenCalled();expect(host.querySelector('img').alt).toBe('Question figure');
   context.mockRestore();data.mockRestore();
 });
 
@@ -98,10 +98,11 @@ it("offers figure recovery for Site X/Y and see-attached dependencies",()=>{
 });
 it('opens the saved figure automatically and hides source page navigation on repeats',()=>{
  render(<SchoolQuestionFigure question={{stem:'Which site?',sourceFile:'NB.pdf',sourceImageUrl:'https://example.com/crop.jpg',sourceFigureCropped:true,sourceStoragePath:'original.pdf',hasImage:true}} />);
- expect(host.querySelector('details').open).toBe(true);
+ expect(host.querySelector('details')).toBeNull();
+ expect(host.textContent).not.toContain('Show source figure');
  expect(host.querySelector('img').src).toBe('https://example.com/crop.jpg');
  expect(host.textContent).not.toContain('Source page controls');
  expect(host.textContent).not.toContain('Only this saved page');
- act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Adjust figure crop').click());
+ act(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Wrong figure?').click());
  expect(host.textContent).toContain('Source page controls');
 });

@@ -17,8 +17,8 @@ describe("QuestionExplanation", () => {
       choices={{ A: "Glycogen phosphorylase", B: "Phosphoglucomutase", C: "Glucose-6-phosphatase", D: "Debranching enzyme" }}
       sourceType="question-bank"
     />));
-    expect(host.textContent).toContain("not independently medically verified");
-    expect(host.textContent).toContain("Why B is correct · condensed from source");
+    expect(host.textContent).not.toContain("not independently medically verified");
+    expect(host.textContent).toContain("Why B is correct");
     expect(host.querySelector("details")?.open).toBe(false);
     expect(host.querySelector(".rounded.border")?.textContent).not.toContain("causes limit dextrin");
     act(() => host.querySelector("summary").click());

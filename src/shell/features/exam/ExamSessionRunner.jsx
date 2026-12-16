@@ -98,11 +98,21 @@ function MissedConcepts({ row }) {
   return <div className="mt-1.5 text-sm text-text-2"><span className="font-semibold text-text-1">Missed concepts:</span><ul className="ml-5 mt-1 list-disc space-y-1">{row.concepts?.map(concept => <li key={concept.label}>{concept.label}{concept.questionNumbers?.length ? ` · Q${concept.questionNumbers.join(", Q")}` : ""}</li>)}{row.unmappedMisses > 0 && <li className="text-text-3">{row.unmappedMisses} missed question{row.unmappedMisses === 1 ? " has" : "s have"} no specific objective or topic link yet.</li>}</ul></div>;
 }
 
+/** A school question with its answer key: shown as-is, without AI help or admin tools. */
+export function isSchoolKeyed(question, session) {
+  return (question?.sourceType || session?.sourceType) === "question-bank" && !!question?.correct;
+}
+
 function sessionLabel(session) {
   if(session.purpose==='lecture-checkpoint')return 'Lecture checkpoint';
   if(isIndependentAssessment(session))return 'Reserved assessment';
   if (session.sourceType !== "question-bank") return "Exam";
   return /examsoft|esoft|imcq/i.test(session.sourceFile || "") ? "School quiz" : "Homework";
+}
+
+function SessionName({ session }) {
+  const bankName = useBankDisplayName();
+  return (session.sourceFile && bankName(session.sourceFile)) || session.title || "Practice";
 }
 
 function SessionTitle({ session }) {
@@ -568,7 +578,7 @@ function PracticeFormat({ controller, tutorModeEnabled, submitOpts, callAI, user
   return (
     <div className="space-y-3" onKeyDown={(event) => advanceOnEnter(event, () => setCurrentIndex(indices[position + 1]), picked != null && position < indices.length - 1 && !submitting)}>
       <header aria-label="Practice header" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-bg-elevated px-4 py-3">
-        <div className="min-w-0 flex-1"><p className="text-sm font-semibold">{practiceSection(q,lectureLabelsByLectureId).title || practiceSection(q,lectureLabelsByLectureId).label}</p><p className="mt-1 text-xs text-text-2">Question {position + 1} of {indices.length} · {focusAnswered} answered</p></div>
+        <div className="min-w-0 flex-1"><p className="text-sm font-semibold">{(() => { const section = practiceSection(q, lectureLabelsByLectureId); return section.key === "unassigned" ? <SessionName session={session} /> : (section.title || section.label); })()}</p><p className="mt-1 text-xs text-text-2">Question {position + 1} of {indices.length} · {focusAnswered} answered</p></div>
         {saveExitAction}
         <details ref={toolsRef} className="relative" aria-label="Practice tools" onKeyDown={event=>{if(event.key==="Escape"){event.currentTarget.open=false;event.stopPropagation();}}}><summary className="cursor-pointer rounded border border-border px-3 py-2 text-sm" aria-label="Open practice tools">⋯ Tools</summary>
         <div className="absolute right-0 z-40 mt-2 max-h-[70vh] w-[min(88vw,42rem)] space-y-3 overflow-auto rounded-lg border border-border bg-bg-elevated p-4 shadow-xl">
@@ -607,7 +617,7 @@ function PracticeFormat({ controller, tutorModeEnabled, submitOpts, callAI, user
           await controller.refetch?.();
         }} />
         {display.sourceNote && <p className="mb-3 text-[11px] text-text-3">Figure source: {display.sourceNote.replace(/^Underlying\s+(?:schematic|image|figure)\s+from\s+/i, "")}</p>}
-        {!revealed && !isIndependentAssessment(session) && <HelpMeReason key={`${session.sessionId}:${q.questionId}`} question={q} userId={userId} initialState={q.reasoningCoach}
+        {!revealed && !isIndependentAssessment(session) && !isSchoolKeyed(q, session) && <HelpMeReason key={`${session.sessionId}:${q.questionId}`} question={q} userId={userId} initialState={q.reasoningCoach}
           onAssist={async()=>{const saved=await markReasoningAssistance(userId,session.sessionId,q.questionId);controller.syncCoaching?.(saved.questions.find(item=>item.questionId===q.questionId));}}
           onState={async coach=>{const saved=await saveReasoningCoach(userId,session.sessionId,q.questionId,coach);controller.syncCoaching?.(saved.questions.find(item=>item.questionId===q.questionId));}} />}
         {q.assistance?.used && <p className="mb-2 text-xs text-accent-text">Assisted answer · does not establish independent readiness.</p>}
@@ -642,7 +652,7 @@ function PracticeFormat({ controller, tutorModeEnabled, submitOpts, callAI, user
 
         {!revealed && picked != null && !inFocus && visibleIndex === questions.length - 1 && session.fillStatus !== "generating" && <Button variant="outline" disabled={submitting} onClick={() => submit(submitOpts)}>Finish without revealing</Button>}
 
-        {revealed && q.correct && !isCorrect && <details key={`diagnosis-${q.questionId}`} className="text-sm"><summary className="cursor-pointer py-2 text-text-3">Review this miss · optional</summary><MissDiagnosis question={q} selectedChoice={picked} initialResult={diagnostics[q.questionId]} onSkip={() => setDiagnostics(current => ({ ...current, [q.questionId]: { skipped: true } }))} onNavigateToLecture={onNavigateToLecture} onComplete={(diagnostic) => {
+        {revealed && q.correct && !isCorrect && !isSchoolKeyed(q, session) && <details key={`diagnosis-${q.questionId}`} className="text-sm"><summary className="cursor-pointer py-2 text-text-3">Review this miss · optional</summary><MissDiagnosis question={q} selectedChoice={picked} initialResult={diagnostics[q.questionId]} onSkip={() => setDiagnostics(current => ({ ...current, [q.questionId]: { skipped: true } }))} onNavigateToLecture={onNavigateToLecture} onComplete={(diagnostic) => {
           recordMissType(userId, diagnostic.primaryType, `${session.sessionId}:${q.questionId}`);
           setDiagnostics(current => ({ ...current, [q.questionId]: diagnostic }));
         }} /></details>}
@@ -650,15 +660,15 @@ function PracticeFormat({ controller, tutorModeEnabled, submitOpts, callAI, user
         {showAnswer && (
           <div className="mt-3 space-y-2">
             <PredictionCheck question={q} entry={coverEntry} onSelfCheck={value => { recordCover({ selfCheck: value }); recordSelfCheck(userId, { questionKey: sessionEvidenceEvent(session, q, { value: picked }).questionKey, objectiveIds: selfCheckObjectiveIds(q), check: value }); }} />
-            <ExplainOtherChoicesButton question={q} notes={practiceNotes.notes} onDone={() => setChoiceNotesRevision((value) => value + 1)} />
+            {!isSchoolKeyed(q, session) && <ExplainOtherChoicesButton question={q} notes={practiceNotes.notes} onDone={() => setChoiceNotesRevision((value) => value + 1)} />}
             <div data-testid="practice-reveal" className={"text-xs " + (isCorrect ? "text-good" : "text-bad")}>
               {!q.correct ? "Unscored · source key needs verification" : isCorrect ? "✓ Correct" : "✕ Incorrect"}
             </div>
             {(q.explanation || Object.keys(q.whyWrong || {}).length > 0) && (
-              <QuestionExplanation notesInline selectedLetter={picked} text={q.explanation} correctLetter={q.correct} whyWrong={q.whyWrong} choices={q.choices} sourceType={q.sourceType || session.sourceType} />
+              <QuestionExplanation notesInline selectedLetter={picked} text={q.explanation} correctLetter={q.correct} whyWrong={q.whyWrong} choices={q.choices} sourceType={q.sourceType || session.sourceType} aiWritten={q.explanationSource === "ai"} />
             )}
             <ConnectionFeedback question={q} userId={userId} lectureId={q.lectureId} blockId={session.blockId} />
-            {q.correct && !isCorrect && <LearningGapNote key={q.questionId} userId={userId} question={q} blockId={session.blockId} lectureId={q.lectureId} />}
+            {q.correct && !isCorrect && !isSchoolKeyed(q, session) && <LearningGapNote key={q.questionId} userId={userId} question={q} blockId={session.blockId} lectureId={q.lectureId} />}
             {tutorModeEnabled && <TutorPanelForQuestion question={q} callAI={callAI} />}
             {!inFocus && visibleIndex + 1 >= questions.length && session.fillStatus === "generating" ? (
               <div role="status" className="text-sm text-text-3">Your next question is being prepared…</div>
@@ -762,6 +772,52 @@ function SubmittedExamReview({ session, tutorModeEnabled, callAI, userId, object
         </div>
       </div>
       {incompleteDiagnostic&&<div role="alert" className="rounded-lg border border-warn/50 bg-bg-elevated p-3 text-sm text-text-1"><strong>Incomplete diagnostic · {questions.length}/{targetQuestionCount} questions prepared.</strong><p className="mt-1 text-text-2">This attempt is reviewable practice, not a full diagnostic score, and is excluded from Exam accuracy and readiness.</p></div>}
+      <div className="flex flex-wrap gap-2">
+        {[["incorrect", `Incorrect (${incorrectCount})`], ["correct", `Correct (${correctCount})`], ["unused", `Unused (${questions.length - answered.length})`], ["all", `All (${questions.length})`]].map(([value, label]) => <button key={value} type="button" onClick={() => setFilter(value)} aria-pressed={filter === value} className={`rounded-lg border-2 px-3 py-2 text-xs font-bold ${filter === value ? "border-accent bg-accent/15 ring-2 ring-accent/30" : "border-border"}`}>{filter === value ? "✓ " : ""}{label}</button>)}
+      </div>
+      {visible.map((q) => {
+        const picked = pickedFor(session, q.questionId);
+        const lectureId = q.lectureId || q.lectureIds?.[0];
+        const lectureLabel = q.lectureLabel || lectureLabelsByLectureId?.[lectureId];
+        const objectiveLabel = (q.objectiveIds || []).map((id) => {
+          const objective = objectivesById?.[id];
+          return objective?.objective || objective?.text || objective?.code || objective?.objectiveCode || id;
+        }).filter(Boolean).join("; ");
+        const context = [lectureLabel, objectiveLabel].filter(Boolean).join(" · ");
+        const reviewNotes = mergeAiChoiceNotes(q, choiceNotes({ text: q.explanation, whyWrong: q.whyWrong, choices: q.choices, correctLetter: q.correct, sourceType: q.sourceType || session.sourceType }).notes);
+        return (
+          <article key={q.questionId} data-testid="review-question" className="rounded-lg border border-border bg-bg-elevated p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-accent-text">Question {questions.findIndex((item) => item.questionId === q.questionId) + 1} · {questionRatingsStore.isExcluded(userId, q) ? "Excluded · answer preserved" : picked == null ? "Unused" : picked === q.correct ? "✓ Correct" : "✕ Incorrect"}</h3>
+              {context && <span className="text-xs text-text-3">{context}</span>}
+            </div>
+            {!isSchoolKeyed(q, session) && <QuestionMeta question={q} objectivesById={objectivesById} lectureLabelsByLectureId={lectureLabelsByLectureId} />}
+            <QuestionStem text={splitQuestionStemSource(q.stem).stem} questionId={q.questionId} />
+            <SchoolQuestionFigure question={q} userId={userId} editable={false} />
+            <ChoiceList questionId={q.questionId} choices={q.choices} choiceColumns={q.choiceColumns} choiceLayout={q.choiceLayout} picked={picked} crossedChoices={(session.answers || []).find(answer => answer.questionId === q.questionId)?.eliminatedChoices || []} revealed correct={q.correct} notes={reviewNotes.notes} aiLetters={reviewNotes.aiLetters} onPick={() => {}} />
+            {q.coverAnswer?.prediction && <p className="mt-2 text-xs text-text-2"><span className="font-semibold text-text-1">Your reasoning:</span> {q.coverAnswer.prediction}</p>}
+            {!isSchoolKeyed(q, session) && <div className="mt-2"><ExplainOtherChoicesButton question={q} notes={reviewNotes.notes} onDone={() => setReviewNotesRevision((value) => value + 1)} /></div>}
+            {(q.explanation || Object.keys(q.whyWrong || {}).length > 0) ? (
+              <div className="mt-3">
+                <QuestionExplanation notesInline selectedLetter={picked} text={q.explanation} correctLetter={q.correct} whyWrong={q.whyWrong} choices={q.choices} sourceType={q.sourceType || session.sourceType} aiWritten={q.explanationSource === "ai"} />
+              <ConnectionFeedback question={q} userId={userId} lectureId={q.lectureId} blockId={session.blockId} />
+              </div>
+            ) : picked != null ? (
+              <p role="status" className="mt-3 rounded border border-warn/40 bg-panel p-3 text-sm text-text-2">No answer rationale was saved with this source question.</p>
+            ) : null}
+            {!isSchoolKeyed(q, session) && <div className="mt-2"><QuestionQualityRating userId={userId} question={q} /></div>}
+            {picked != null && picked !== q.correct && !isSchoolKeyed(q, session) && <LearningGapNote key={q.questionId} userId={userId} question={q} blockId={session.blockId} lectureId={q.lectureId} />}
+            {picked != null && picked !== q.correct && !isSchoolKeyed(q, session) && <details><summary className="cursor-pointer py-2 text-sm text-text-3">Review this miss · optional</summary><MissReflection userId={userId} question={q} /><MissDiagnosis question={q} selectedChoice={picked} initialResult={reviewDiagnostics[q.questionId]} onSkip={()=>saveReviewDiagnostic(q.questionId,{skipped:true}).catch(()=>{})} onNavigateToLecture={onNavigateToLecture} onComplete={(diagnostic) => {
+              recordMissType(userId, diagnostic.primaryType, `${session.sessionId}:${q.questionId}`);
+              saveReviewDiagnostic(q.questionId,diagnostic).catch(()=>{});
+            }} /></details>}
+            {tutorModeEnabled && <TutorPanelForQuestion question={q} callAI={callAI} />}
+          </article>
+        );
+      })}
+      <details open={isIndependentAssessment(session) || undefined} className="rounded-lg border border-border bg-bg-elevated p-3">
+        <summary className="cursor-pointer text-sm font-semibold text-text-2">Study report · lectures to revisit, objectives, export</summary>
+        <div className="mt-3 space-y-3">
       {lectureRows.length > 0 && <section className="rounded-lg border border-border p-3">
         <h3 className="font-semibold">Lectures and concepts to revisit</h3>
         <p className="text-xs text-text-3">Only lectures with missed answers appear below. Concepts come from each question’s saved objective or topic link.</p>
@@ -783,52 +839,8 @@ function SubmittedExamReview({ session, tutorModeEnabled, callAI, userId, object
       </div>}
       <LectureCheckpointReport session={session} objectivesById={objectivesById} connectionLabels={checkpointConnectionLabels} ratings={questionRatingsStore.read(userId).ratings} />
       <ReservedAssessmentReport session={session} excludedIds={questions.filter(q=>questionRatingsStore.isExcluded(userId,q)).map(q=>q.questionId)} objectivesById={objectivesById} lectureLabelsByLectureId={lectureLabelsByLectureId} />
-      {!isIndependentAssessment(session) && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {[[incompleteDiagnostic?"Prepared accuracy":"Score", `${percent}%`], ["Correct", correctCount], ["Incorrect", incorrectCount], [incompleteDiagnostic?"Missing":"Unused", incompleteDiagnostic?missingQuestionCount:questions.length - answered.length]].map(([label, value]) => <div key={label} className="rounded-lg border border-border bg-panel p-3"><div className="font-mono text-[10px] uppercase text-text-3">{label}</div><div className="text-lg font-bold text-text-1">{value}</div></div>)}
-      </div>}
-      <div className="flex flex-wrap gap-2">
-        {[["incorrect", `Incorrect (${incorrectCount})`], ["correct", `Correct (${correctCount})`], ["unused", `Unused (${questions.length - answered.length})`], ["all", `All (${questions.length})`]].map(([value, label]) => <button key={value} type="button" onClick={() => setFilter(value)} aria-pressed={filter === value} className={`rounded-lg border-2 px-3 py-2 text-xs font-bold ${filter === value ? "border-accent bg-accent/15 ring-2 ring-accent/30" : "border-border"}`}>{filter === value ? "✓ " : ""}{label}</button>)}
-      </div>
-      {visible.map((q) => {
-        const picked = pickedFor(session, q.questionId);
-        const lectureId = q.lectureId || q.lectureIds?.[0];
-        const lectureLabel = q.lectureLabel || lectureLabelsByLectureId?.[lectureId];
-        const objectiveLabel = (q.objectiveIds || []).map((id) => {
-          const objective = objectivesById?.[id];
-          return objective?.objective || objective?.text || objective?.code || objective?.objectiveCode || id;
-        }).filter(Boolean).join("; ");
-        const context = [lectureLabel, objectiveLabel].filter(Boolean).join(" · ");
-        const reviewNotes = mergeAiChoiceNotes(q, choiceNotes({ text: q.explanation, whyWrong: q.whyWrong, choices: q.choices, correctLetter: q.correct, sourceType: q.sourceType || session.sourceType }).notes);
-        return (
-          <article key={q.questionId} data-testid="review-question" className="rounded-lg border border-border bg-bg-elevated p-3">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-accent-text">Question {questions.findIndex((item) => item.questionId === q.questionId) + 1} · {questionRatingsStore.isExcluded(userId, q) ? "Excluded · answer preserved" : picked == null ? "Unused" : picked === q.correct ? "✓ Correct" : "✕ Incorrect"}</h3>
-              {context && <span className="text-xs text-text-3">{context}</span>}
-            </div>
-            <QuestionMeta question={q} objectivesById={objectivesById} lectureLabelsByLectureId={lectureLabelsByLectureId} />
-            <QuestionStem text={q.stem} questionId={q.questionId} />
-            <SchoolQuestionFigure question={q} userId={userId} />
-            <ChoiceList questionId={q.questionId} choices={q.choices} choiceColumns={q.choiceColumns} choiceLayout={q.choiceLayout} picked={picked} crossedChoices={(session.answers || []).find(answer => answer.questionId === q.questionId)?.eliminatedChoices || []} revealed correct={q.correct} notes={reviewNotes.notes} aiLetters={reviewNotes.aiLetters} onPick={() => {}} />
-            {q.coverAnswer?.prediction && <p className="mt-2 text-xs text-text-2"><span className="font-semibold text-text-1">Your reasoning:</span> {q.coverAnswer.prediction}</p>}
-            <div className="mt-2"><ExplainOtherChoicesButton question={q} notes={reviewNotes.notes} onDone={() => setReviewNotesRevision((value) => value + 1)} /></div>
-            {(q.explanation || Object.keys(q.whyWrong || {}).length > 0) ? (
-              <div className="mt-3">
-                <QuestionExplanation notesInline selectedLetter={picked} text={q.explanation} correctLetter={q.correct} whyWrong={q.whyWrong} choices={q.choices} sourceType={q.sourceType || session.sourceType} />
-              <ConnectionFeedback question={q} userId={userId} lectureId={q.lectureId} blockId={session.blockId} />
-              </div>
-            ) : picked != null ? (
-              <p role="status" className="mt-3 rounded border border-warn/40 bg-panel p-3 text-sm text-text-2">No answer rationale was saved with this source question.</p>
-            ) : null}
-            <div className="mt-2"><QuestionQualityRating userId={userId} question={q} /></div>
-            {picked != null && picked !== q.correct && <LearningGapNote key={q.questionId} userId={userId} question={q} blockId={session.blockId} lectureId={q.lectureId} />}
-            {picked != null && picked !== q.correct && <details><summary className="cursor-pointer py-2 text-sm text-text-3">Review this miss · optional</summary><MissReflection userId={userId} question={q} /><MissDiagnosis question={q} selectedChoice={picked} initialResult={reviewDiagnostics[q.questionId]} onSkip={()=>saveReviewDiagnostic(q.questionId,{skipped:true}).catch(()=>{})} onNavigateToLecture={onNavigateToLecture} onComplete={(diagnostic) => {
-              recordMissType(userId, diagnostic.primaryType, `${session.sessionId}:${q.questionId}`);
-              saveReviewDiagnostic(q.questionId,diagnostic).catch(()=>{});
-            }} /></details>}
-            {tutorModeEnabled && <TutorPanelForQuestion question={q} callAI={callAI} />}
-          </article>
-        );
-      })}
+        </div>
+      </details>
     </div>
   );
 }
