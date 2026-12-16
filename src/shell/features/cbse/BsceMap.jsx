@@ -1,6 +1,6 @@
 import { DrillHeader } from "../../../ui/Sheet.jsx";
 import { useMemo, useState } from "react";
-import { Baby, Bone, Brain, ChevronDown, Dna, Droplets, FlaskConical, GraduationCap, HeartHandshake, HeartPulse, Search, Shield, Sparkles, Utensils, Wind } from "lucide-react";
+import { TestTubes, Baby, Bone, Brain, ChevronDown, Dna, Droplets, FlaskConical, GraduationCap, HeartHandshake, HeartPulse, Search, Shield, Sparkles, Utensils, Wind } from "lucide-react";
 import { buildBsceMap, bsceQuestionsFor, reviewLinks, STATUS_LABELS, topicReviewPrompt } from "./bsceMap.js";
 import { cbseQuestionKey } from "./cbsePrep.js";
 import { useBankDisplayName } from "../../hooks/useBankDisplayName.jsx";
@@ -8,7 +8,7 @@ import { useBankDisplayName } from "../../hooks/useBankDisplayName.jsx";
 const pct = value => value == null ? "—" : `${Math.round(value * 100)}%`;
 const STATUS_ORDER = ["weak", "mixed", "untested", "strong", "no-questions"];
 const STATUS_CLASS = { weak: "border-bad text-bad", strong: "border-accent text-accent", mixed: "border-border text-text-1", untested: "border-border text-text-2", "no-questions": "border-border text-text-3" };
-const SYSTEM_ICONS = { gen: Dna, imm: Shield, beh: HeartHandshake, neu: Brain, msk: Bone, cvs: HeartPulse, rsp: Wind, ren: Droplets, gi: Utensils, rpr: Baby, end: FlaskConical };
+const SYSTEM_ICONS = { bio: TestTubes, gen: Dna, imm: Shield, beh: HeartHandshake, neu: Brain, msk: Bone, cvs: HeartPulse, rsp: Wind, ren: Droplets, gi: Utensils, rpr: Baby, end: FlaskConical };
 const shortLabel = label => label.split(" (")[0];
 const clip = (text, max) => { const value = String(text || "").replace(/\s+/g, " ").trim(); return value.length > max ? `${value.slice(0, max - 1)}…` : value; };
 
@@ -123,8 +123,8 @@ function SystemCard({ system, expanded, onToggle }) {
  * Opening a system lists its topics by discipline, weakest first; opening a
  * topic shows the school questions missed on it and review actions.
  */
-export function BsceMap({ pool = [], itemHistory = new Map(), weakConcepts = {}, sessions = [], calibration = {}, busy = false, onPractice, ask = null }) {
-  const map = useMemo(() => buildBsceMap({ pool, itemHistory, keyOf: cbseQuestionKey, weakConcepts, sessions, calibration }), [pool, itemHistory, weakConcepts, sessions, calibration]);
+export function BsceMap({ pool = [], labels = {}, itemHistory = new Map(), weakConcepts = {}, sessions = [], calibration = {}, busy = false, onPractice, ask = null }) {
+  const map = useMemo(() => buildBsceMap({ pool, labels, itemHistory, keyOf: cbseQuestionKey, weakConcepts, sessions, calibration }), [pool, labels, itemHistory, weakConcepts, sessions, calibration]);
   const [open, setOpen] = useState(null), [weakOnly, setWeakOnly] = useState(false), [discipline, setDiscipline] = useState("all"), [view, setView] = useState("topics");
   const launch = (label, rows) => {
     const questions = bsceQuestionsFor(rows, { count: 20, itemHistory, keyOf: cbseQuestionKey });

@@ -109,6 +109,13 @@ export function subtopicForQuestion(question, { system = null, subtopics = BSCE_
   return fallback ? { system: fallback, discipline: "Mixed", subtopic: "Other" } : null;
 }
 
+/** Saved BSCE label for a pooled school question, keyed by its content key. */
+export function bsceLabelFor(question, labels = {}) {
+  const key = String(question?.questionKey || question?.questionId || "").replace(/^cbse:/, "");
+  const label = key ? labels?.[key] : null;
+  return label?.s ? label : null;
+}
+
 /** Topic status from practice accuracy and report evidence. */
 export function topicStatus({ answered = 0, accuracy = null, reportWeak = false, questions = 0 } = {}) {
   if (answered >= MIN_ANSWERED && accuracy < WEAK_ACCURACY) return "weak";
@@ -150,8 +157,10 @@ export function systemForCategory(category) {
  * `pool` = CBSE school pool, `itemHistory` = Map(cbse key -> {correct, at}),
  * `keyOf` = the key function used for itemHistory.
  */
-export function buildBsceMap({ pool = [], itemHistory = new Map(), keyOf = question => question.questionId, weakConcepts = {}, sessions = [], calibration = {}, topics = BSCE_TOPICS } = {}) {
-  const school = pool.filter(question => questionFormat(question) !== "generated").map(question => ({ question, text: normed(questionText(question)) }));
+export function buildBsceMap({ pool = [], itemHistory = new Map(), keyOf = question => question.questionId, weakConcepts = {}, sessions = [], calibration = {}, topics = BSCE_TOPICS, labels = {} } = {}) {
+  // A saved AI label (system, discipline, subtopic, 180-topic number) replaces
+  // keyword filing for that question; unlabeled questions still use keywords.
+  const school = pool.filter(question => questionFormat(question) !== "generated").map(question => ({ question, text: normed(questionText(question)), label: bsceLabelFor(question, labels) }));
   const reports = reportEntries(weakConcepts).map(entry => {
     const practice = targetPracticeSince(entry, { sessions, calibration });
     return { entry, broad: !!entry.reportTarget?.broad || !!systemForCategory(entry.concept) && !(entry.reportTarget?.keywords || []).length, improved: practice.improved };
@@ -162,9 +171,10 @@ export function buildBsceMap({ pool = [], itemHistory = new Map(), keyOf = quest
   const topicRows = topics.map(topic => {
     // Same rule as textMatchesTopic, run only on questions holding a keyword's first word.
     const hits = new Map(), matched = new Set();
+    school.forEach((item, index) => { if (item.label?.n === topic.n) matched.add(index); });
     for (const { keyword, first, phrase, specific } of preparedKeywords(topic)) {
       for (const index of wordIndex.get(first) || []) {
-        if (matched.has(index) || phrase && !school[index].text.value.includes(` ${keyword} `)) continue;
+        if (school[index].label || matched.has(index) || phrase && !school[index].text.value.includes(` ${keyword} `)) continue;
         const count = (hits.get(index) || 0) + 1;
         if (specific || count >= 2) matched.add(index); else hits.set(index, count);
       }
@@ -196,7 +206,8 @@ export function buildBsceMap({ pool = [], itemHistory = new Map(), keyOf = quest
     const history = itemHistory.get(keyOf(item.question));
     const topic = topicOf.get(keyOf(item.question)) || null;
     const saved = item.question.bsceSystem || null;
-    let place = subtopicForQuestion(item.question, { system: topic?.system || saved })
+    const label = item.label;
+    let place = label ? { system: label.s, discipline: label.d || "Mixed", subtopic: label.sub || "Other" } : subtopicForQuestion(item.question, { system: topic?.system || saved })
       || subtopicForQuestion(withExplanation(item.question))
       || (saved ? { system: saved, discipline: "Mixed", subtopic: "Other" } : null)
       || { system: null, discipline: "Mixed", subtopic: "Other" };

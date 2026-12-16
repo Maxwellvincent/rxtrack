@@ -172,3 +172,24 @@ describe("saved system labels", () => {
     expect(map.unfiledMisses?.length || 0).toBe(0);
   });
 });
+
+describe("AI blueprint labels", () => {
+  it("file a labeled question by its label, not by its keywords", () => {
+    // Keywords alone would file this collagen question under neurology ("forearms", "demyelinating" neighbours).
+    const question = { questionId: "cbse:k1", questionKey: "cbse:k1", stem: "Easy bruising and poor wound healing on the forearms. Which function is defective?", choices: { A: "Activity of prolyl hydroxylase", B: "Myelin synthesis" }, correct: "A" };
+    const labels = { k1: { s: "bio", d: "Biochemistry", sub: "Collagen, elastin & connective tissue biochem", n: null } };
+    const map = buildBsceMap({ pool: [question], labels, itemHistory: new Map([["cbse:k1", { correct: false, at: 1 }]]) });
+    const bio = map.systems.find(system => system.id === "bio");
+    expect(bio.missed).toBe(1);
+    expect(bio.subtopics[0].subtopic).toBe("Collagen, elastin & connective tissue biochem");
+    expect(map.systems.filter(system => system.id !== "bio").every(system => system.missed === 0)).toBe(true);
+  });
+  it("attach a labeled question only to its labeled 180 topic", () => {
+    const urea = BSCE_TOPICS.find(topic => topic.n === 156);
+    const question = { questionId: "cbse:k2", questionKey: "cbse:k2", stem: "Hyperammonemia after a protein meal; orotic acid is high.", choices: { A: "Ornithine transcarbamylase", B: "Carbamoyl phosphate synthetase I" }, correct: "A" };
+    const labels = { k2: { s: "bio", d: "Biochemistry", sub: "Amino acids & urea cycle", n: 43 } };
+    const map = buildBsceMap({ pool: [question], labels, itemHistory: new Map() });
+    expect(map.topics.find(topic => topic.n === 43).questions).toHaveLength(1);
+    expect(map.topics.find(topic => topic.n === urea.n).questions).toHaveLength(0);
+  });
+});

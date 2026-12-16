@@ -105,7 +105,16 @@ CBSE sets. Reports imported before mapping get a "Map report categories" button.
 
 **BSCE blueprint map** (CBSE Prep, `BsceMap.jsx`, `bsceMap.js`): the 180 topics of the
 "BSCE Review: 180 High Yield Topics" BlueSlides deck live in `bsceBlueprint.js`, each filed under
-one of 11 USMLE systems and a discipline (Anatomy, Physiology, Biochemistry, …) with match keywords.
+one of 12 systems and a discipline (Anatomy, Physiology, Biochemistry, Molecular Biology, …) with match keywords.
+Biochemistry & Nutrition (`bio`) is its own system, split from General Principles (`gen`, now genetics,
+cell biology and general pharmacology) on 2026-12-07; `BSCE_SUBTOPICS` grew to 90 board-review
+subtopics the same day (enzyme kinetics, DNA replication & repair, lung mechanics, PV loops, limb
+development, …).
+**AI blueprint labels** (`stores/bsceLabels.js`, kv `rxt-bsce-labels-v1`, `{ labels: { [cbseQuestionKey]:
+{ s, d, sub, n, at } } }`): a labeled question is filed by its label (system, discipline, subtopic and
+optional 180-topic number) instead of by keywords (`bsceLabelFor` in `bsceMap.js`); unlabeled questions
+still use the keyword rules below. Labels are written by a one-off batch script through the llm-bridge
+Claude backend, not by the app.
 A school question (homework, IMCQ, ESoft) belongs to a topic when its stem or keyed answer names one
 specific multi-word keyword, one specific 9+-letter keyword, or any two keywords (`GENERIC` words such as
 "hemorrhage" or "preload" never count alone). Each topic is ✕ weak (under 70% on 2+ answered, or covered by

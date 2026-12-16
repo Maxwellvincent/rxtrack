@@ -10,6 +10,7 @@ import * as evidenceStore from "../../../stores/learnerEvidence.js";
 import * as schoolResultsStore from "../../../stores/schoolResults.js";
 import * as calibrationStore from "../../../stores/calibrationByBlock.js";
 import * as termsStore from "../../../stores/terms.js";
+import * as bsceLabelsStore from "../../../stores/bsceLabels.js";
 import { createSessionShape } from "../../../examSessions.js";
 import { createExamSession, listExamSessions } from "../../../firebaseData.js";
 import { createQuestionPool } from "../../../questionPool.js";
@@ -42,6 +43,7 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
   const objectives = useObjectives(null, userId), terms = useTerms(userId), weak = useStoreResource(weakStore, userId);
   const evidence = useStoreResource(evidenceStore, userId), calibration = useStoreResource(calibrationStore, userId);
   const schoolResults = useStoreResource(schoolResultsStore, userId);
+  const bsceLabels = useStoreResource(bsceLabelsStore, userId);
   const [history, setHistory] = useState({ userId: null, sessions: [], error: null });
   const [refresh, setRefresh] = useState(0), [active, setActive] = useState(null), [reviewing, setReviewing] = useState(false);
   const [count, setCount] = useState(15), [mode, setMode] = useState("balanced"), [source, setSource] = useState("all"), [term, setTerm] = useState("all");
@@ -192,7 +194,7 @@ export function CbseDashboard({ userId, block, onReviewLecture, onManageSources,
       </div>
     </section>}
     {!loading && !loadError && <PracticeModeTabs ariaLabel="CBSE sections" modes={tabs} value={tab} onChange={chooseTab} />}
-    {!loading && !loadError && tab === "systems" && <BsceMap pool={pool.questions} itemHistory={progress.itemHistory} weakConcepts={weak.data || {}} sessions={sessions} calibration={calibration.data || {}} busy={busy} onPractice={practiceBsce} ask={callAI} />}
+    {!loading && !loadError && tab === "systems" && <BsceMap pool={pool.questions} labels={bsceLabels.data?.labels || {}} itemHistory={progress.itemHistory} weakConcepts={weak.data || {}} sessions={sessions} calibration={calibration.data || {}} busy={busy} onPractice={practiceBsce} ask={callAI} />}
     {!loading && !loadError && tab === "esoft" && <EsoftChecklist bare rows={esoftRows} busy={busy} onPractice={practiceEsoft} missedOf={esoftMissed} blocks={fileBlocks} onFile={fileEsoft} guessOf={row => guessHomeBlock(row.id, fileBlocks)} />}
     {!loading && !loadError && tab === "reports" && <ReportTargets bare userId={userId} weakConcepts={weak.data || {}} pool={pool.questions} sessions={sessions} calibration={calibration.data || {}} itemHistory={progress.itemHistory} lectureTitles={labels} blockNames={blockNames} busy={busy} refreshKey={refresh} onPractice={practiceCategory} onReviewLecture={onReviewLecture} />}
     {!loading && !loadError && tab === "history" && <section aria-label="History" className="grid gap-6 lg:grid-cols-[2fr_1fr]">
