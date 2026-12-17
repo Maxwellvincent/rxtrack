@@ -32,7 +32,7 @@ export function ollamaCloudProvider({ model, apiKey, url = "https://ollama.com/a
     async complete({ system, prompt, maxTokens, temperature, signal }) {
       const response = await fetchImpl(url, {
         method: "POST",
-        headers: { "content-type": "application/json", Authorization: `Bearer ${apiKey()}` },
+        headers: { "content-type": "application/json", Authorization: `Bearer ${String(apiKey() || "").trim()}` },
         body: JSON.stringify({
           model, stream: false, think: false, format: "json",
           messages: [{ role: "system", content: system || "" }, { role: "user", content: prompt || "" }],
@@ -41,7 +41,8 @@ export function ollamaCloudProvider({ model, apiKey, url = "https://ollama.com/a
         signal,
       });
       if (!response.ok) {
-        const error = new Error(`ollama-cloud HTTP ${response.status}`);
+        const detail = (await response.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200);
+        const error = new Error(`ollama-cloud HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
         error.retryAfter = response.headers?.get?.("retry-after");
         throw error;
       }
@@ -62,7 +63,7 @@ export function anthropicProvider({ model, apiKey, baseUrl = "https://api.anthro
     async complete({ system, prompt, maxTokens, temperature, signal }) {
       const response = await fetchImpl(`${baseUrl}/v1/messages`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-api-key": apiKey(), "anthropic-version": "2023-06-01" },
+        headers: { "content-type": "application/json", "x-api-key": String(apiKey() || "").trim(), "anthropic-version": "2023-06-01" },
         body: JSON.stringify({
           model, max_tokens: Math.max(1000, Number(maxTokens) || 8000), temperature: temperature ?? 0.35,
           system: `${system || ""}\nReturn only valid JSON.`, messages: [{ role: "user", content: prompt || "" }],
@@ -70,7 +71,8 @@ export function anthropicProvider({ model, apiKey, baseUrl = "https://api.anthro
         signal,
       });
       if (!response.ok) {
-        const error = new Error(`anthropic HTTP ${response.status}`);
+        const detail = (await response.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200);
+        const error = new Error(`anthropic HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
         error.retryAfter = response.headers?.get?.("retry-after");
         throw error;
       }
@@ -104,6 +106,7 @@ export class SpendCapReached extends Error {
 export function createChainCall(providers, state) {
   return async (system, prompt, _fallback, maxTokens, _explicitProvider, temperature, options = {}) => {
     let lastError = null;
+    const failures = [];
     for (const provider of providers) {
       if (state.spentUsd >= state.spendCapUsd) throw new SpendCapReached(state.spentUsd, state.spendCapUsd);
       if ((state.pausedUntil.get(provider.name) || 0) > state.now()) continue;
@@ -117,12 +120,13 @@ export function createChainCall(providers, state) {
       } catch (error) {
         if (options.signal?.aborted) throw error;
         lastError = error;
+        failures.push(`${provider.name}: ${String(error?.message || error).slice(0, 240)}`);
         const kind = capacityKind(error);
         state.failures[kind || "error"] = (state.failures[kind || "error"] || 0) + 1;
         if (kind) state.pausedUntil.set(provider.name, state.now() + (error.retryAfter ? retryAfterMs(error.retryAfter, state.now()) : DEFAULT_CAPACITY_PAUSE_MS));
       }
     }
-    const error = new Error(`All cloud question providers failed${lastError ? `: ${lastError.message}` : " (all paused for capacity)"}`);
+    const error = new Error(`All cloud question providers failed${failures.length ? `: ${failures.join(" | ")}` : lastError ? `: ${lastError.message}` : " (all paused for capacity)"}`);
     error.questionRouteExhausted = true;
     throw error;
   };
