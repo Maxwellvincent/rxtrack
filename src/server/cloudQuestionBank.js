@@ -37,6 +37,19 @@ export function bankTarget(objectives = []) {
   return Math.min(BANK_MAX, Math.max(BANK_MIN, Math.round((objectives.length || 0) * BANK_PER_OBJECTIVE)));
 }
 
+/**
+ * Difficulty for the next round. Banks are built about half medium, half hard;
+ * expert rounds join only when the lecture's level is expert and both lower
+ * levels have produced questions. A level whose last round saved nothing sits
+ * out one round. Review rules are the same at every level.
+ */
+export function nextBankDifficulty({ lectureDifficulty, byDifficulty = {}, coldLevel = null } = {}) {
+  const levels = ["medium", "hard"];
+  if (lectureDifficulty === "expert" && (byDifficulty.medium || 0) > 0 && (byDifficulty.hard || 0) > 0) levels.push("expert");
+  const candidates = levels.filter((level) => level !== coldLevel);
+  return (candidates.length ? candidates : levels).reduce((best, level) => ((byDifficulty[level] || 0) < (byDifficulty[best] || 0) ? level : best));
+}
+
 /** Ready = reviewed, unseen, non-fallback questions (the same rule the app's reserve uses). */
 export function readyCount(questions = []) {
   return readyReserve(questions).length;
@@ -78,7 +91,8 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
     atoms: input.atoms || [], examples: selectClinicalExamplesForBlock(exemplars, input.blockId),
     analyses: readClinicalAnalysesForBlock(userId, input.blockId), lecture: { id: lectureId, lectureTitle: input.lectureTitle }, lectureTitle: input.lectureTitle || "Lecture",
   });
-  let added = 0, emptyRounds = 0, stopReason = null, lastError = null;
+  let added = 0, emptyRounds = 0, stopReason = null, lastError = null, coldLevel = null;
+  const byDifficulty = {}, roundsByDifficulty = {};
   const rejections = {};
 
   try {
@@ -87,12 +101,14 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
       if (remaining < 60_000) { stopReason = "time"; break; }
       const history = generatedQuestions.questionsForAllLectures(userId);
       let roundAdded = 0;
+      const difficulty = nextBankDifficulty({ lectureDifficulty: input.difficulty, byDifficulty, coldLevel });
+      roundsByDifficulty[difficulty] = (roundsByDifficulty[difficulty] || 0) + 1;
       try {
         await prepareObjectiveQuiz({
           objectives: input.objectives, evidenceModel: evidence || undefined,
           lectureTitle: input.lectureTitle || "Lecture", lectureText: input.lectureText, lectureIdHint: lectureId,
           blockId: input.blockId, atoms: input.atoms || [], userId,
-          difficulty: input.difficulty || "medium", generationVersion: "v2",
+          difficulty, generationVersion: "v2",
           questionCount: Math.min(ROUND_SIZE, target - readyNow()),
           exemplars: exemplars || [], clinicalCorrelateLibrary,
           avoidStems: history.map((question) => question.stem).filter(Boolean), avoidQuestions: history,
@@ -118,9 +134,12 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
       await generatedQuestions.flushPendingWrites();
       await backend.flush();
       added += roundAdded;
+      byDifficulty[difficulty] = (byDifficulty[difficulty] || 0) + roundAdded;
+      coldLevel = roundAdded ? null : difficulty;
       if (stopReason) break;
       if (!roundAdded) emptyRounds += 1; else emptyRounds = 0;
-      if (emptyRounds >= 2) { stopReason = "no-progress"; break; }
+      // Mixed levels: allow one empty round per level before giving up.
+      if (emptyRounds >= 3) { stopReason = "no-progress"; break; }
     }
   } finally {
     await generatedQuestions.flushPendingWrites().catch(() => {});
@@ -132,7 +151,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
   const ready = Math.max(startReady, readyCountFromDocs(docs, userId, lectureId));
   return {
     status: ready >= target ? "ready" : stopReason === "spend-cap" ? "capped" : stopReason === "time" ? "partial" : "short",
-    ready, target, added, stopReason,
+    ready, target, added, stopReason, byDifficulty, roundsByDifficulty,
     spentUsd: Number(state.spentUsd.toFixed(4)), calls: state.calls, providerFailures: state.failures,
     rejections, error: lastError ? String(lastError.message || lastError).slice(0, 400) : null,
   };

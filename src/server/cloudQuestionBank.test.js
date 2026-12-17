@@ -5,7 +5,7 @@ vi.mock("../shell/features/objectives/objectivePartsLoader.js", () => ({ ensureO
 vi.mock("../engine/questionReuse.js", () => ({ hasReusableQuestionReview: (question) => question.reviewed === true }));
 
 import { prepareObjectiveQuiz } from "../shell/features/objectives/quizLaunch.js";
-import { bankTarget, runQuestionBankJob } from "./cloudQuestionBank.js";
+import { bankTarget, nextBankDifficulty, runQuestionBankJob } from "./cloudQuestionBank.js";
 import { createChainCall, createRoutingState, callCostUsd } from "./providerChain.js";
 
 const userId = "u1";
@@ -29,6 +29,21 @@ describe("bankTarget", () => {
   });
 });
 
+describe("nextBankDifficulty", () => {
+  it("builds medium and hard first, evenly, even for an expert-level lecture", () => {
+    expect(nextBankDifficulty({ lectureDifficulty: "expert" })).toBe("medium");
+    expect(nextBankDifficulty({ lectureDifficulty: "expert", byDifficulty: { medium: 10 } })).toBe("hard");
+    expect(nextBankDifficulty({ lectureDifficulty: "medium", byDifficulty: { medium: 10, hard: 10 } })).toBe("medium");
+  });
+  it("adds expert rounds only once medium and hard both produced questions", () => {
+    expect(nextBankDifficulty({ lectureDifficulty: "expert", byDifficulty: { medium: 10, hard: 10 } })).toBe("expert");
+    expect(nextBankDifficulty({ lectureDifficulty: "hard", byDifficulty: { medium: 10, hard: 10 } })).toBe("medium");
+  });
+  it("rests a level whose last round saved nothing", () => {
+    expect(nextBankDifficulty({ lectureDifficulty: "expert", coldLevel: "medium" })).toBe("hard");
+  });
+});
+
 describe("runQuestionBankJob", () => {
   it("runs rounds until the bank is full and saves in the app's shard format", async () => {
     prepareObjectiveQuiz.mockImplementation(async (args, deps) => { deps.onAccepted(Array.from({ length: args.questionCount }, question)); });
@@ -36,6 +51,8 @@ describe("runQuestionBankJob", () => {
     const writes = [];
     const result = await runQuestionBankJob({ userId, input, docs, writeDoc: async (path, value) => { writes.push(path); docs.set(path, value.data); }, providers, deadline: Date.now() + 540_000 });
     expect(result).toEqual(expect.objectContaining({ status: "ready", ready: 24, target: 24, added: 24 }));
+    expect(prepareObjectiveQuiz.mock.calls.map(([args]) => args.difficulty)).toEqual(["medium", "hard", "medium"]);
+    expect(result.byDifficulty).toEqual({ medium: 14, hard: 10 });
     expect(prepareObjectiveQuiz).toHaveBeenCalledTimes(3);
     expect(writes.some((path) => path === "users/u1/kv/rxt-gen-questions-index-v2")).toBe(true);
     expect(docs.get("users/u1/kv/rxt-gen-questions-v2%3Alec1%3A0")).toHaveLength(24);
@@ -55,10 +72,10 @@ describe("runQuestionBankJob", () => {
     expect(result.ready).toBe(24);
   });
 
-  it("stops after two rounds that add nothing, without looping", async () => {
+  it("stops after three rounds that add nothing, without looping", async () => {
     prepareObjectiveQuiz.mockResolvedValue(undefined);
     const result = await runQuestionBankJob({ userId, input, docs: new Map(), writeDoc: async () => {}, providers, deadline: Date.now() + 540_000 });
-    expect(prepareObjectiveQuiz).toHaveBeenCalledTimes(2);
+    expect(prepareObjectiveQuiz).toHaveBeenCalledTimes(3);
     expect(result).toEqual(expect.objectContaining({ status: "short", stopReason: "no-progress", ready: 0 }));
   });
 
