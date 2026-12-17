@@ -5,8 +5,13 @@ import {numberedAuditEvidence} from './auditEvidence.js';
 import {retrieveLectureEvidence} from './schoolAlignment.js';
 import {lectureSourceObjectives} from './sourceObjectiveScope.js';
 import {GENERATED_QUESTION_CONTRACT} from './questionContract.js';
+import {boardFactReviewPrompt} from './boardFacts.js';
 
 export function buildBlindSourceReviewPrompt(questions,cfg) {
+ return baseBlindSourceReviewPrompt(questions,cfg)+boardFactReviewPrompt(cfg);
+}
+
+function baseBlindSourceReviewPrompt(questions,cfg) {
  const visible=questions.map((q,index)=>({index,stem:q.stem,choices:q.choices,rationaleLetters:Object.keys(q.choices || {}),objectiveIds:q.objectiveIds}));
  const hasTrustedSchool=(cfg.examples || []).some(q=>q?.factualAuthority===true && q.correct && q.choices?.[q.correct]);
  const catalog=(!hasTrustedSchool && preparedLectureCatalog(cfg)) || numberedAuditEvidence(cfg,retrieveLectureEvidence(cfg.lectureText || '',cfg.objectives || [],visible.map(q=>({content:q.stem})),14000));
@@ -23,7 +28,7 @@ export function decodeBlindSourceReviews(result,cfg={}) {
   const compact=v.rule!==undefined;
   const d=Array.isArray(v.d)?{closestAlternative:v.d[0],stemClue:v.d[1],whyAlternativeFails:v.d[2],keyUniquelySupported:v.d[3],alternativeAlsoCorrect:v.d[4]}:v.d;
   const objective=(cfg.objectives || []).find(row=>String(row.id || row.code)===o[0]);
-  return {...(v.cr||v.sourceRelationshipIds?{sourceRelationshipIds:v.cr||v.sourceRelationshipIds}:{}),index:v.i,answer:v.k,unique:d?.keyUniquelySupported,approved:v.a,objectiveAligned:v.al,issues:v.x,rationale:v.n,
+  return {...(v.cr||v.sourceRelationshipIds?{sourceRelationshipIds:v.cr||v.sourceRelationshipIds}:{}),...(Array.isArray(v.bf||v.boardFacts)?{boardFacts:v.bf||v.boardFacts}:{}),index:v.i,answer:v.k,unique:d?.keyUniquelySupported,approved:v.a,objectiveAligned:v.al,issues:v.x,rationale:v.n,
    objectiveAlignment:{objectiveId:o[0],objectiveClause:compact ? objective?.objective || objective?.text : o[1],testedRelationship:compact?v.rule:o[2],bestSourceObjectiveCode:compact?o[1]:o[3],whyAssignedOverNeighbor:compact?o[2]:o[4]},
    discrimination:d,reasoning:{orderLevel:r[0],steps:r[1],evidenceIds:r[2],allStepsRequired:r[3],connectedChain:r[4],singleEndpoint:r[5],choiceShortcut:r[6]},
    answerRoute:{kind:compact?v.route:b[0],stemClue:d?.stemClue,requiredRelationship:compact?v.rule:b[1],whyNotRestatement:compact?(Array.isArray(r[1])?r[1].join(' → '):undefined):b[2],outcomeRestatement:compact?v.restated:b[3],choiceShortcut:r[6]},

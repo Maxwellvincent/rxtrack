@@ -86,7 +86,21 @@ export function ChoiceNote({ note, letter, correctLetter, pickedLetter, aiWritte
 }
 
 /** Shared answer reasoning for lecture quizzes, Practice, and submitted Exams. */
-export function QuestionExplanation({ text, correctLetter, whyWrong, choices = {}, sourceType = null, selectedLetter = null, notesInline = false, aiWritten = false }) {
+// Standard board-level facts the question used that are not on the lecture
+// slides. Labelled so the learner can tell them apart from slide content.
+export function BoardFactsNote({ facts }) {
+  const list = (Array.isArray(facts) ? facts : []).map(String).filter(Boolean);
+  if (!list.length) return null;
+  return (
+    <div data-testid="board-facts" className="rounded border border-border bg-bg-elevated p-2 text-[12px] leading-snug text-text-3">
+      <span className="mr-1 rounded bg-panel px-1.5 py-0.5 text-[11px] font-semibold text-text-2">Board fact</span>
+      not from your slides:
+      <ul className="mt-1 list-disc pl-5">{list.map((fact) => <li key={fact}>{fact}</li>)}</ul>
+    </div>
+  );
+}
+
+export function QuestionExplanation({ text, correctLetter, whyWrong, choices = {}, sourceType = null, selectedLetter = null, notesInline = false, aiWritten = false, boardFacts = [] }) {
   const parsed = parsedBullets(text);
   const structured = Object.keys(whyWrong || {})
     .filter((letter) => letter in choices)
@@ -103,11 +117,12 @@ export function QuestionExplanation({ text, correctLetter, whyWrong, choices = {
     // Per-choice reasoning already sits under each choice; keep only the general point.
     const inlineNotes = choiceNotes({ text, whyWrong, choices, correctLetter, sourceType }).notes;
     const general = parsed.lead && parsed.lead !== inlineNotes[correctLetter] ? parsed.lead : (!Object.keys(inlineNotes).length ? cleanText(text) : "");
-    if (!general && !isSourceBank) return null;
+    if (!general && !isSourceBank && !boardFacts?.length) return null;
     return (
       <div className="space-y-2 rounded border-l-2 border-accent bg-panel p-3 text-[14px] leading-relaxed text-text-2">
         {aiWritten && <div className="text-[11px] font-semibold text-text-3">AI-written rationale · not from the school key</div>}
         {general && <div data-testid="general-explanation"><LabAnnotatedText text={general} className="block" /></div>}
+        <BoardFactsNote facts={boardFacts} />
       </div>
     );
   }
@@ -153,6 +168,7 @@ export function QuestionExplanation({ text, correctLetter, whyWrong, choices = {
           </li>)}
         </ul>}
       </details>}
+      <BoardFactsNote facts={boardFacts} />
     </div>
   );
 }

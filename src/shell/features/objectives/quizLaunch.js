@@ -453,6 +453,7 @@ export function buildQuizConfig({
   sourcePages: suppliedSourcePages = null,
   templatePriority = null,
   schoolVariantTargets = [],
+  allowBoardFacts = false,
 }) {
   const learnerModel = evidenceModel || readLearnerEvidence(userId);
   const pool = sortWeakestFirst(withLadderTargets(withSchoolEmphasis(connectionAwareObjectives(objectivesWithConceptGaps(objectivesWithPracticeEvidence(objectives, learnerModel), atoms, learnerModel),{lectures,lectureIdHint,lectureText:suppliedLectureText,sourcePages:suppliedSourcePages,blockId,userId},learnerModel), exemplars), learnerModel, { now: Date.now() }, objective => ladderOrderProfile(objective).allowed));
@@ -512,6 +513,7 @@ export function buildQuizConfig({
       requireReasoningAudit: true,
       requireDiscriminationAudit: true,
       requireBlindKeyCheck: true,
+      ...(allowBoardFacts ? { allowBoardFacts: true } : {}),
       focusNotes: [
         String(focusNotes || "").trim(),
         relationshipPrompt(relationshipPlan),

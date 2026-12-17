@@ -108,7 +108,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
           objectives: input.objectives, evidenceModel: evidence || undefined,
           lectureTitle: input.lectureTitle || "Lecture", lectureText: input.lectureText, lectureIdHint: lectureId,
           blockId: input.blockId, atoms: input.atoms || [], userId,
-          difficulty, generationVersion: "v2",
+          difficulty, generationVersion: "v2", allowBoardFacts: true,
           questionCount: Math.min(ROUND_SIZE, target - readyNow()),
           exemplars: exemplars || [], clinicalCorrelateLibrary,
           avoidStems: history.map((question) => question.stem).filter(Boolean), avoidQuestions: history,

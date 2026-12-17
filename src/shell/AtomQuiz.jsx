@@ -447,6 +447,7 @@ export function AtomQuiz({ questions, blockId = "lecture-extract", blockName = "
             )}
             {(q.explanation || Object.keys(q.whyWrong || {}).length > 0) && (
               <QuestionExplanation
+                boardFacts={q.boardFacts}
                 notesInline
                 selectedLetter={picked}
                 sourceType={q.sourceType}

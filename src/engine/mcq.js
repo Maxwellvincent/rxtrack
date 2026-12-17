@@ -24,6 +24,7 @@ import { QUESTION_CLARITY_CONTRACT, questionClarityIssues } from "./questionClar
 import { STEP1_WRITING_CONTRACT } from "./step1WritingStandard.js";
 import { SCHOOL_DIFFICULTY_CONTRACT, schoolCalibratedConfig } from "./schoolDifficulty.js";
 import { numberedAuditEvidence, resolveAuditEvidence } from "./auditEvidence.js";
+import { boardFactReviewPrompt, boardFactWriterPrompt, normalizeBoardFacts } from "./boardFacts.js";
 import { questionWritingBenchmarkPrompt } from "./questionWritingStandard.js";
 // mcq.js — pure MCQ generation helpers (port of the monolith's
 // genTopicVignettesWithContext prompt + validation into the shell/engine).
@@ -766,6 +767,7 @@ export function normalizeQuestions(raw) {
       clinicalCueUsed: q.clinicalCueUsed ? String(q.clinicalCueUsed).trim() : null,
       clinicalCorrelateId: q.clinicalCorrelateId ? String(q.clinicalCorrelateId).trim() : null,
       clinicalReasoningStage: ["recognition", "mechanism", "discrimination"].includes(q.clinicalReasoningStage) ? q.clinicalReasoningStage : null,
+      ...(normalizeBoardFacts(q.boardFacts).length ? { boardFacts: normalizeBoardFacts(q.boardFacts) } : {}),
     };
     out.push(shuffleChoices(validated));
     if (out.length >= 100) break;
@@ -1078,11 +1080,12 @@ function auditQuestionPayload(question, index) {
     clinicalCueUsed: question.clinicalCueUsed,
     clinicalCorrelateId: question.clinicalCorrelateId,
     clinicalReasoningStage: question.clinicalReasoningStage,
+    ...(question.boardFacts?.length ? { boardFacts: question.boardFacts } : {}),
   };
 }
 
 export function buildQuestionAuditPrompt(questions,cfg={}){
-  return buildQuestionAuditPromptBase(questions,cfg)+thirdOrderReviewPrompt({...cfg,requestedThirdOrder:questions.some(q=>q.orderLevel==='third-order')});
+  return buildQuestionAuditPromptBase(questions,cfg)+thirdOrderReviewPrompt({...cfg,requestedThirdOrder:questions.some(q=>q.orderLevel==='third-order')})+boardFactReviewPrompt(cfg);
 }
 function buildQuestionAuditPromptBase(questions, cfg = {}) {
   cfg = schoolCalibratedConfig(cfg);
@@ -1543,8 +1546,10 @@ export async function auditGeneratedQuestions(questions, cfg = {}, deps = {}) {
       if ((!acceptedWithNotes && review?.approved !== true) || blockingIssues.length
         || !structurallyUsableSet.has(question) || (!locallyUsableSet.has(question) && !semanticObjectiveAlignment)) return [];
       if (cfg.requireReasoningAudit && !reasoningAudit) return [];
+      const boardFacts = cfg.allowBoardFacts ? normalizeBoardFacts(question.boardFacts, review.boardFacts) : [];
       return [{
         ...question,
+        ...(boardFacts.length ? { boardFacts } : {}),
         ...(reasoningAudit ? { orderLevel: reasoningAudit.orderLevel, reasoningAudit } : {}),
         ...(!question.questionPlan?.relationship && reasoningAudit && verifiedDiscrimination(review.discrimination, question) ? { questionPlan: {
           relationship: review.objectiveAlignment?.testedRelationship || '',
@@ -1823,7 +1828,7 @@ Issue codes: incorrect_key, ambiguous_key, unsupported_fact, objective_mismatch,
 }
 
 export function buildMcqPrompt(cfg = {}) {
-  return buildBaseMcqPrompt(cfg)+ladderStepPrompt(cfg.objectives)+studyGuidePrompt(cfg.studyGuideRows)+reviewSourcePrompt(cfg.reviewSourceContext);
+  return buildBaseMcqPrompt(cfg)+ladderStepPrompt(cfg.objectives)+studyGuidePrompt(cfg.studyGuideRows)+reviewSourcePrompt(cfg.reviewSourceContext)+boardFactWriterPrompt(cfg);
 }
 function buildBaseMcqPrompt(cfg = {}) {
   cfg = schoolCalibratedConfig(cfg);

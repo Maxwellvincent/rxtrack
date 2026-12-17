@@ -35,7 +35,7 @@ export function AtomQuizReview({ question, record, index, total, canPrev, canNex
       {record ? `${record.correct ? "✓ Correct" : "✕ Incorrect"}${record.confidence ? ` · confidence ${record.confidence}/5` : ""}${picked == null ? " · your pick was not saved for this question" : ""}` : "Answer details unavailable."}
     </p>
     {(question.explanation || Object.keys(question.whyWrong || {}).length > 0) && <div className="mt-3">
-      <QuestionExplanation notesInline selectedLetter={picked} text={question.explanation} correctLetter={question.correct} whyWrong={question.whyWrong} choices={question.choices} sourceType={question.sourceType} />
+      <QuestionExplanation boardFacts={question.boardFacts} notesInline selectedLetter={picked} text={question.explanation} correctLetter={question.correct} whyWrong={question.whyWrong} choices={question.choices} sourceType={question.sourceType} />
     </div>}
     <div className="mt-3 flex items-center justify-between">
       <Button variant="outline" disabled={!canPrev} onClick={onPrev}>← Prev</Button>

@@ -665,7 +665,7 @@ function PracticeFormat({ controller, tutorModeEnabled, submitOpts, callAI, user
               {!q.correct ? "Unscored · source key needs verification" : isCorrect ? "✓ Correct" : "✕ Incorrect"}
             </div>
             {(q.explanation || Object.keys(q.whyWrong || {}).length > 0) && (
-              <QuestionExplanation notesInline selectedLetter={picked} text={q.explanation} correctLetter={q.correct} whyWrong={q.whyWrong} choices={q.choices} sourceType={q.sourceType || session.sourceType} aiWritten={q.explanationSource === "ai"} />
+              <QuestionExplanation boardFacts={q.boardFacts} notesInline selectedLetter={picked} text={q.explanation} correctLetter={q.correct} whyWrong={q.whyWrong} choices={q.choices} sourceType={q.sourceType || session.sourceType} aiWritten={q.explanationSource === "ai"} />
             )}
             <ConnectionFeedback question={q} userId={userId} lectureId={q.lectureId} blockId={session.blockId} />
             {q.correct && !isCorrect && !isSchoolKeyed(q, session) && <LearningGapNote key={q.questionId} userId={userId} question={q} blockId={session.blockId} lectureId={q.lectureId} />}
@@ -799,7 +799,7 @@ function SubmittedExamReview({ session, tutorModeEnabled, callAI, userId, object
             {!isSchoolKeyed(q, session) && <div className="mt-2"><ExplainOtherChoicesButton question={q} notes={reviewNotes.notes} onDone={() => setReviewNotesRevision((value) => value + 1)} /></div>}
             {(q.explanation || Object.keys(q.whyWrong || {}).length > 0) ? (
               <div className="mt-3">
-                <QuestionExplanation notesInline selectedLetter={picked} text={q.explanation} correctLetter={q.correct} whyWrong={q.whyWrong} choices={q.choices} sourceType={q.sourceType || session.sourceType} aiWritten={q.explanationSource === "ai"} />
+                <QuestionExplanation boardFacts={q.boardFacts} notesInline selectedLetter={picked} text={q.explanation} correctLetter={q.correct} whyWrong={q.whyWrong} choices={q.choices} sourceType={q.sourceType || session.sourceType} aiWritten={q.explanationSource === "ai"} />
               <ConnectionFeedback question={q} userId={userId} lectureId={q.lectureId} blockId={session.blockId} />
               </div>
             ) : picked != null ? (

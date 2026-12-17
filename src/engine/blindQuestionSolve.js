@@ -4,8 +4,13 @@ import {ANSWER_ROUTE_CONTRACT,answerRouteIssue} from './questionAnswerRoute.js';
 import { numberedAuditEvidence } from './auditEvidence.js';
 import { retrieveLectureEvidence } from './schoolAlignment.js';
 import { preparedLectureCatalog, lectureEvidenceForConfig } from './lectureQuestionContext.js';
+import { boardFactSolvePrompt } from './boardFacts.js';
 const norm=value=>String(value || '').toLowerCase().replace(/\s+/g,' ').trim();
 export function buildBlindSolvePrompt(questions,cfg={}) {
+ return baseBlindSolvePrompt(questions,cfg)+boardFactSolvePrompt(cfg);
+}
+
+function baseBlindSolvePrompt(questions,cfg={}) {
  const visible=questions.map((q,index)=>({index,stem:q.stem,choices:q.choices}));
  const query=visible.map(q=>({term:'',content:`${q.stem} ${Object.values(q.choices || {}).join(' ')}`}));
  const sharedCatalog=cfg.promptProfile === 'local' ? preparedLectureCatalog(cfg) : null;

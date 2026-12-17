@@ -52,6 +52,7 @@ describe("runQuestionBankJob", () => {
     const result = await runQuestionBankJob({ userId, input, docs, writeDoc: async (path, value) => { writes.push(path); docs.set(path, value.data); }, providers, deadline: Date.now() + 540_000 });
     expect(result).toEqual(expect.objectContaining({ status: "ready", ready: 24, target: 24, added: 24 }));
     expect(prepareObjectiveQuiz.mock.calls.map(([args]) => args.difficulty)).toEqual(["medium", "hard", "medium"]);
+    expect(prepareObjectiveQuiz.mock.calls.every(([args]) => args.allowBoardFacts === true)).toBe(true);
     expect(result.byDifficulty).toEqual({ medium: 14, hard: 10 });
     expect(prepareObjectiveQuiz).toHaveBeenCalledTimes(3);
     expect(writes.some((path) => path === "users/u1/kv/rxt-gen-questions-index-v2")).toBe(true);
