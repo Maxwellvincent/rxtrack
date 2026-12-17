@@ -25,6 +25,7 @@ import { ensureObjectiveParts } from "../features/objectives/objectivePartsLoade
 import { loadLecture } from "../features/lectures/lectureStudy.js";
 import { RESERVE_BATCH, instantQuestionCount, nextReserveLecture, readyReserve, reserveLectures } from "./questionReserve.js";
 import { readReservePriority } from "./reservePriority.js";
+import { cloudBankActive, readQuestionBankJob } from "./cloudQuestionBank.js";
 
 const TICK_MS = 45_000;
 const FIRST_TICK_MS = 20_000;
@@ -93,6 +94,8 @@ export function useQuestionReserveBuilder({ userId, blockId, lectures, objective
       if (Date.now() < status.pausedUntil || foregroundPreparationRunning()) return;
       const now = Date.now();
       const pausedIds = new Set([...paused.current].filter(([, until]) => until > now).map(([id]) => id));
+      // The cloud bank is building this lecture: no need to spend Mac/bridge calls on it too.
+      for (const lecture of all || []) if (cloudBankActive(readQuestionBankJob(uid, lecture.id))) pausedIds.add(lecture.id);
       const next = nextReserveLecture(reserveLectures(all || [], { blockId: bid, now, priorityIds: readReservePriority(bid) }), lecture => lectureReadyCount(uid, lecture.id), pausedIds);
       if (!next) return;
       running = true;

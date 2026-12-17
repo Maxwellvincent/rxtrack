@@ -13,6 +13,7 @@ import * as dismissedMissesStore from '../../../stores/dismissedMisses.js';
 import {PracticeModeTabs} from './PracticeModeTabs.jsx';
 import { lectureReadyCount, useReserveStatus } from "../../reserve/useQuestionReserveBuilder.js";
 import { instantFallbackQuestions } from "../../reserve/questionReserve.js";
+import { bankStatusLabel, useQuestionBankJob } from "../../reserve/cloudQuestionBank.js";
 import {repairTransferPlan,repairTransferPrompt} from "../../../engine/repairTransfer.js";
 import {isIndependentAttempt} from '../../../engine/practiceAssistance.js';
 import {ReviewSourceStatus} from './ReviewSourceStatus.jsx';
@@ -159,12 +160,15 @@ const LAST_WORKSPACE_KEY='rxt-lecture-workspace-last';
 function readLastWorkspace(){ try{ return globalThis.localStorage?.getItem(LAST_WORKSPACE_KEY)==='companion'?'companion':'practice'; }catch{ return 'practice'; } }
 function writeLastWorkspace(value){ try{ globalThis.localStorage?.setItem(LAST_WORKSPACE_KEY,value); }catch{ /* storage unavailable */ } }
 
-/** "⚡ N ready to go" for this lecture's background-built question reserve. */
+/** "Bank: N/M ready" (cloud-built bank) or "⚡ N ready to go" (in-app reserve) for this lecture. */
 function ReserveLine({ userId, lectureId }) {
   const reserveStatus = useReserveStatus();
+  const bankJob = useQuestionBankJob(userId, lectureId);
   useStoreResource(generatedQuestionsStore, userId);
   if (!userId || !lectureId) return null;
   const ready = lectureReadyCount(userId, lectureId);
+  const bankLabel = bankStatusLabel(bankJob, ready);
+  if (bankLabel) return <p className="text-xs text-text-2">⚡ {bankLabel}</p>;
   const building = reserveStatus.running?.lectureId === lectureId;
   if (!ready && !building) return null;
   return <p className="text-xs text-text-2">⚡ {ready} question{ready === 1 ? "" : "s"} ready to go{building ? " · adding more in the background…" : " · built in the background, so quizzes open without waiting"}</p>;

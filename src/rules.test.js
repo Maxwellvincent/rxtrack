@@ -121,6 +121,21 @@ maybeDescribe("security rules (emulator)", () => {
     });
   });
 
+  describe("firestore.rules — questionBankJobs is server-only (read-only for its owner)", () => {
+    it("denies a client write to questionBankJobs", async () => {
+      const a = testEnv.authenticatedContext(UID_A);
+      await assertFails(a.firestore().doc(`users/${UID_A}/questionBankJobs/lec1`).set({ status: "queued" }));
+    });
+
+    it("allows the owner to read, and denies another user", async () => {
+      await testEnv.withSecurityRulesDisabled(async (ctx) => {
+        await ctx.firestore().doc(`users/${UID_A}/questionBankJobs/lec1`).set({ status: "ready", ready: 60, target: 60 });
+      });
+      await assertSucceeds(testEnv.authenticatedContext(UID_A).firestore().doc(`users/${UID_A}/questionBankJobs/lec1`).get());
+      await assertFails(testEnv.authenticatedContext(UID_B).firestore().doc(`users/${UID_A}/questionBankJobs/lec1`).get());
+    });
+  });
+
   describe("firestore.rules — client Anki ingest is writable", () => {
     it("allows a client write to ankiCards", async () => {
       const a = testEnv.authenticatedContext(UID_A);

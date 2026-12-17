@@ -1,0 +1,122 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../shell/features/objectives/quizLaunch.js", () => ({ prepareObjectiveQuiz: vi.fn(), selectExemplarsForBlock: () => [], selectClinicalExamplesForBlock: () => [], readClinicalAnalysesForBlock: () => [] }));
+vi.mock("../shell/features/objectives/objectivePartsLoader.js", () => ({ ensureObjectiveParts: vi.fn() }));
+vi.mock("../engine/questionReuse.js", () => ({ hasReusableQuestionReview: (question) => question.reviewed === true }));
+
+import { prepareObjectiveQuiz } from "../shell/features/objectives/quizLaunch.js";
+import { bankTarget, runQuestionBankJob } from "./cloudQuestionBank.js";
+import { createChainCall, createRoutingState, callCostUsd } from "./providerChain.js";
+
+const userId = "u1";
+const input = { lectureId: "lec1", lectureTitle: "Porphyrias", blockId: "b1", objectives: Array.from({ length: 8 }, (_, i) => ({ id: `o${i}`, objective: `Objective ${i}` })), lectureText: "Heme synthesis text", atoms: [] };
+const words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima"];
+let made = 0;
+const question = () => {
+  made += 1;
+  const w = (k) => words[(made * 7 + k * 5) % words.length] + made.toString(36) + k;
+  return { stem: `${w(1)} ${w(2)} ${w(3)} ${w(4)} ${w(5)}`, choices: { A: w(6), B: w(7) }, correct: "A", reviewed: true, generationVersion: "v2" };
+};
+const providers = { writer: [], reviewer: [] };
+
+afterEach(() => vi.clearAllMocks());
+
+describe("bankTarget", () => {
+  it("is about three per objective, between 20 and 80", () => {
+    expect(bankTarget([])).toBe(20);
+    expect(bankTarget(Array(20).fill({}))).toBe(60);
+    expect(bankTarget(Array(50).fill({}))).toBe(80);
+  });
+});
+
+describe("runQuestionBankJob", () => {
+  it("runs rounds until the bank is full and saves in the app's shard format", async () => {
+    prepareObjectiveQuiz.mockImplementation(async (args, deps) => { deps.onAccepted(Array.from({ length: args.questionCount }, question)); });
+    const docs = new Map();
+    const writes = [];
+    const result = await runQuestionBankJob({ userId, input, docs, writeDoc: async (path, value) => { writes.push(path); docs.set(path, value.data); }, providers, deadline: Date.now() + 540_000 });
+    expect(result).toEqual(expect.objectContaining({ status: "ready", ready: 24, target: 24, added: 24 }));
+    expect(prepareObjectiveQuiz).toHaveBeenCalledTimes(3);
+    expect(writes.some((path) => path === "users/u1/kv/rxt-gen-questions-index-v2")).toBe(true);
+    expect(docs.get("users/u1/kv/rxt-gen-questions-v2%3Alec1%3A0")).toHaveLength(24);
+    expect(docs.get("users/u1/kv/rxt-gen-questions-v2%3Alec1%3A0")[0].preparedBy).toBe("cloud-bank");
+  });
+
+  it("counts questions already in the bank and only fills the gap", async () => {
+    prepareObjectiveQuiz.mockImplementation(async (args, deps) => { deps.onAccepted(Array.from({ length: args.questionCount }, question)); });
+    const existing = Array.from({ length: 20 }, question);
+    const docs = new Map([
+      ["users/u1/kv/rxt-gen-questions-index-v2", { lec1: { parts: 1, generatedAt: "2026-12-01" } }],
+      ["users/u1/kv/rxt-gen-questions-v2%3Alec1%3A0", existing],
+    ]);
+    const result = await runQuestionBankJob({ userId, input, docs, writeDoc: async (path, value) => { docs.set(path, value.data); }, providers, deadline: Date.now() + 540_000 });
+    expect(prepareObjectiveQuiz).toHaveBeenCalledTimes(1);
+    expect(prepareObjectiveQuiz.mock.calls[0][0].questionCount).toBe(4);
+    expect(result.ready).toBe(24);
+  });
+
+  it("stops after two rounds that add nothing, without looping", async () => {
+    prepareObjectiveQuiz.mockResolvedValue(undefined);
+    const result = await runQuestionBankJob({ userId, input, docs: new Map(), writeDoc: async () => {}, providers, deadline: Date.now() + 540_000 });
+    expect(prepareObjectiveQuiz).toHaveBeenCalledTimes(2);
+    expect(result).toEqual(expect.objectContaining({ status: "short", stopReason: "no-progress", ready: 0 }));
+  });
+
+  it("stops when providers are exhausted and reports the error", async () => {
+    prepareObjectiveQuiz.mockRejectedValue(Object.assign(new Error("All cloud question providers failed: ollama-cloud HTTP 429"), { questionRouteExhausted: true }));
+    const result = await runQuestionBankJob({ userId, input, docs: new Map(), writeDoc: async () => {}, providers, deadline: Date.now() + 540_000 });
+    expect(prepareObjectiveQuiz).toHaveBeenCalledTimes(1);
+    expect(result).toEqual(expect.objectContaining({ status: "short", stopReason: "providers" }));
+    expect(result.error).toMatch(/429/);
+  });
+
+  it("does not start a round without enough time left", async () => {
+    const result = await runQuestionBankJob({ userId, input, docs: new Map(), writeDoc: async () => {}, providers, deadline: Date.now() + 30_000 });
+    expect(prepareObjectiveQuiz).not.toHaveBeenCalled();
+    expect(result.status).toBe("partial");
+  });
+
+  it("refuses a job without lecture text or objectives", async () => {
+    await expect(runQuestionBankJob({ userId, input: { ...input, lectureText: "" }, docs: new Map(), writeDoc: async () => {}, providers, deadline: Date.now() + 540_000 })).rejects.toThrow(/Lecture text/);
+    await expect(runQuestionBankJob({ userId, input: { ...input, objectives: [] }, docs: new Map(), writeDoc: async () => {}, providers, deadline: Date.now() + 540_000 })).rejects.toThrow(/objectives/);
+  });
+});
+
+describe("createChainCall", () => {
+  const ok = (name, model, text = '{"ok":true}') => ({ name, provider: name, model, complete: vi.fn(async () => ({ text, inputTokens: 10_000, outputTokens: 1_000 })) });
+  const failing = (name, message, retryAfter) => ({ name, provider: name, model: "m", complete: vi.fn(async () => { throw Object.assign(new Error(message), { retryAfter }); }) });
+
+  it("parses JSON from the first provider and records its cost", async () => {
+    const state = createRoutingState();
+    const call = createChainCall([ok("a", "gemma4:31b")], state);
+    await expect(call("sys", "prompt", {}, 4000)).resolves.toEqual({ ok: true });
+    expect(state.spentUsd).toBeCloseTo(callCostUsd("gemma4:31b", 10_000, 1_000));
+  });
+
+  it("pauses a provider on 429 and goes straight to the backup next time", async () => {
+    let clock = 1_000;
+    const state = createRoutingState({ now: () => clock });
+    const limited = failing("a", "ollama-cloud HTTP 429", "120");
+    const backup = ok("b", "claude-sonnet-5");
+    const call = createChainCall([limited, backup], state);
+    await call("s", "p");
+    await call("s", "p");
+    expect(limited.complete).toHaveBeenCalledTimes(1);
+    expect(backup.complete).toHaveBeenCalledTimes(2);
+    clock += 121_000;
+    await call("s", "p");
+    expect(limited.complete).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses calls once the spending cap is reached", async () => {
+    const state = createRoutingState({ spendCapUsd: 0.001 });
+    const call = createChainCall([ok("a", "deepseek-v4-pro")], state);
+    await call("s", "p");
+    await expect(call("s", "p")).rejects.toMatchObject({ code: "SPEND_CAP" });
+  });
+
+  it("reports exhaustion when every provider fails", async () => {
+    const call = createChainCall([failing("a", "ollama-cloud HTTP 402"), failing("b", "anthropic HTTP 500")], createRoutingState());
+    await expect(call("s", "p")).rejects.toMatchObject({ questionRouteExhausted: true, message: expect.stringMatching(/anthropic HTTP 500/) });
+  });
+});

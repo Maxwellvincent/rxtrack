@@ -1,0 +1,152 @@
+// Cloud question bank: runs the same objective-first writer / independent
+// review / repair engine the app uses (prepareObjectiveQuiz) inside a Cloud
+// Function, so a lecture's full bank is built after upload instead of while
+// the learner waits. Bundled for functions/ by scripts/build-functions-engine.mjs.
+//
+// The browser stores work unchanged here: createServerBackend() feeds them a
+// preloaded copy of the user's kv/state documents and collects their writes,
+// so saved questions land in exactly the format the app already reads
+// (rxt-gen-questions-v2 shards + rxt-gen-questions-index-v2).
+import { __setCloudBackendForTests, resetCloudStores } from "../stores/cloudBase.js";
+import * as generatedQuestions from "../stores/generatedQuestions.js";
+import { prepareObjectiveQuiz, readClinicalAnalysesForBlock, selectClinicalExamplesForBlock, selectExemplarsForBlock } from "../shell/features/objectives/quizLaunch.js";
+import * as questionBanksStore from "../stores/questionBanks.js";
+import * as questionBankMetaStore from "../stores/questionBankMeta.js";
+import * as sourceUseStore from "../stores/sourceUse.js";
+import * as learnerEvidenceStore from "../stores/learnerEvidence.js";
+import { buildClinicalCorrelateLibrary } from "../engine/clinicalCorrelates.js";
+import { ensureObjectiveParts } from "../shell/features/objectives/objectivePartsLoader.js";
+import { readyReserve } from "../shell/reserve/questionReserve.js";
+import { QUESTION_PREPARATION_POLICY } from "../questionPreparation.js";
+import { createServerBackend } from "./adminBackend.js";
+import { encodeDocId } from "../idCodec.js";
+import { createChainCall, createRoutingState, SpendCapReached } from "./providerChain.js";
+
+export { createServerBackend } from "./adminBackend.js";
+export { encodeDocId, decodeDocId } from "../idCodec.js";
+export { createChainCall, createRoutingState, ollamaCloudProvider, anthropicProvider, callCostUsd, SpendCapReached } from "./providerChain.js";
+
+export const BANK_MIN = 20;
+export const BANK_MAX = 80;
+export const BANK_PER_OBJECTIVE = 3;
+const ROUND_SIZE = 10;
+const ROUND_RESERVE_MS = 75_000;
+
+/** About three reviewed questions per objective, 20 to 80 per lecture. */
+export function bankTarget(objectives = []) {
+  return Math.min(BANK_MAX, Math.max(BANK_MIN, Math.round((objectives.length || 0) * BANK_PER_OBJECTIVE)));
+}
+
+/** Ready = reviewed, unseen, non-fallback questions (the same rule the app's reserve uses). */
+export function readyCount(questions = []) {
+  return readyReserve(questions).length;
+}
+
+/**
+ * Build questions for one lecture until its bank reaches the target, time runs
+ * short, the spending cap is hit, or providers are exhausted.
+ *
+ * @param {object} job
+ * @param {string} job.userId
+ * @param {object} job.input   snapshot the app enqueued: { lectureId, lectureTitle, blockId, objectives, evidence, lectureText, atoms, exemplars, clinicalCorrelateLibrary, difficulty }
+ * @param {Map<string, any>} job.docs  preloaded users/<uid>/kv/* and state/* data, by path
+ * @param {(path: string, value: object) => Promise<void>} job.writeDoc
+ * @param {{ writer: object[], reviewer: object[] }} job.providers  provider lists for createChainCall
+ * @param {number} job.deadline   epoch ms by which the run must have returned
+ * @param {number} [job.spendCapUsd]  what this run may still spend
+ */
+export async function runQuestionBankJob({ userId, input, docs, writeDoc, providers, deadline, spendCapUsd = Infinity, now = () => Date.now(), log = () => {} }) {
+  const lectureId = input?.lectureId;
+  if (!userId || !lectureId) throw new Error("Question bank job needs a user and a lecture.");
+  if (!input.lectureText) throw new Error("Lecture text was not included in the job.");
+  if (!(input.objectives || []).length) throw new Error("No objectives are linked to this lecture.");
+
+  const backend = createServerBackend(docs, writeDoc);
+  resetCloudStores();
+  __setCloudBackendForTests(backend.api);
+  const state = createRoutingState({ spendCapUsd, now });
+  const callAIJSON = createChainCall(providers.writer, state);
+  const reviewAIJSON = createChainCall(providers.reviewer, state);
+  const target = Number(input.target) || bankTarget(input.objectives);
+  const readyNow = () => readyCount(generatedQuestions.questionsForLecture(userId, lectureId));
+  const startReady = readyNow();
+  // School examples, clinical correlates and learner evidence come from the
+  // user's own documents (preloaded above), exactly as the app reads them.
+  const evidence = input.evidence || learnerEvidenceStore.read(userId);
+  const exemplars = input.exemplars || selectExemplarsForBlock(questionBanksStore.read(userId) || {}, questionBankMetaStore.read(userId) || {}, input.blockId, sourceUseStore.read(userId));
+  const clinicalCorrelateLibrary = input.clinicalCorrelateLibrary || buildClinicalCorrelateLibrary({
+    atoms: input.atoms || [], examples: selectClinicalExamplesForBlock(exemplars, input.blockId),
+    analyses: readClinicalAnalysesForBlock(userId, input.blockId), lecture: { id: lectureId, lectureTitle: input.lectureTitle }, lectureTitle: input.lectureTitle || "Lecture",
+  });
+  let added = 0, emptyRounds = 0, stopReason = null, lastError = null;
+  const rejections = {};
+
+  try {
+    while (readyNow() < target) {
+      const remaining = deadline - now() - ROUND_RESERVE_MS;
+      if (remaining < 60_000) { stopReason = "time"; break; }
+      const history = generatedQuestions.questionsForAllLectures(userId);
+      let roundAdded = 0;
+      try {
+        await prepareObjectiveQuiz({
+          objectives: input.objectives, evidenceModel: evidence || undefined,
+          lectureTitle: input.lectureTitle || "Lecture", lectureText: input.lectureText, lectureIdHint: lectureId,
+          blockId: input.blockId, atoms: input.atoms || [], userId,
+          difficulty: input.difficulty || "medium", generationVersion: "v2",
+          questionCount: Math.min(ROUND_SIZE, target - readyNow()),
+          exemplars: exemplars || [], clinicalCorrelateLibrary,
+          avoidStems: history.map((question) => question.stem).filter(Boolean), avoidQuestions: history,
+        }, {
+          ...QUESTION_PREPARATION_POLICY,
+          callAIJSON, reviewAIJSON,
+          ensureObjectiveParts, maxPrepareAttempts: 1, prepareConcurrency: 2,
+          maxPreparationMs: Math.min(300_000, remaining),
+          onAccepted: (batch) => {
+            const tagged = batch.map((question) => ({ ...question, preparedBy: "cloud-bank" }));
+            roundAdded += tagged.length;
+            generatedQuestions.addQuestions(userId, lectureId, tagged);
+          },
+        }, (progress) => {
+          for (const [issue, count] of Object.entries(progress?.diagnostics?.rejections || {})) rejections[issue] = Math.max(rejections[issue] || 0, count);
+        });
+      } catch (error) {
+        lastError = error;
+        if (error instanceof SpendCapReached || error?.code === "SPEND_CAP") { stopReason = "spend-cap"; }
+        else if (error?.questionRouteExhausted) { stopReason = "providers"; }
+        else log("question bank round failed", error?.message || String(error));
+      }
+      await generatedQuestions.flushPendingWrites();
+      await backend.flush();
+      added += roundAdded;
+      if (stopReason) break;
+      if (!roundAdded) emptyRounds += 1; else emptyRounds = 0;
+      if (emptyRounds >= 2) { stopReason = "no-progress"; break; }
+    }
+  } finally {
+    await generatedQuestions.flushPendingWrites().catch(() => {});
+    await backend.flush();
+    __setCloudBackendForTests(null);
+    resetCloudStores();
+  }
+
+  const ready = Math.max(startReady, readyCountFromDocs(docs, userId, lectureId));
+  return {
+    status: ready >= target ? "ready" : stopReason === "spend-cap" ? "capped" : stopReason === "time" ? "partial" : "short",
+    ready, target, added, stopReason,
+    spentUsd: Number(state.spentUsd.toFixed(4)), calls: state.calls, providerFailures: state.failures,
+    rejections, error: lastError ? String(lastError.message || lastError).slice(0, 400) : null,
+  };
+}
+
+/** Ready count straight from the saved shards, after the run's backend is removed. */
+function readyCountFromDocs(docs, userId, lectureId) {
+  const encode = encodeDocId;
+  const index = docs.get(`users/${userId}/kv/${encode("rxt-gen-questions-index-v2")}`) || {};
+  const parts = Number(index[lectureId]?.parts) || 0;
+  const questions = [];
+  for (let part = 0; part < parts; part += 1) {
+    const chunk = docs.get(`users/${userId}/kv/${encode(`rxt-gen-questions-v2:${lectureId}:${part}`)}`);
+    if (Array.isArray(chunk)) questions.push(...chunk);
+  }
+  return readyCount(questions);
+}

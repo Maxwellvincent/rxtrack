@@ -592,5 +592,48 @@ if (process.env.DEPLOY_DATALAB === "1") {
   );
 }
 
+// ── Cloud question bank (see questionBank.js) ─────────────────────────────
+// Needs the OLLAMA_API_KEY secret to exist before any functions deploy:
+//   firebase functions:secrets:set OLLAMA_API_KEY
+const { onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
+const { FieldValue } = require("firebase-admin/firestore");
+const questionBank = require("./questionBank");
+const OLLAMA = defineSecret("OLLAMA_API_KEY");
+// Daily ceiling on estimated provider spend for the cloud question bank, all
+// lectures together. Override in functions/.env: QUESTION_BANK_DAILY_USD=5
+const QUESTION_BANK_DAILY_USD = defineString("QUESTION_BANK_DAILY_USD", { default: "3" });
+// Ollama Cloud model that drafts questions (deepseek-v4-pro reviews). See questionBank.js.
+const QUESTION_BANK_WRITER = defineString("QUESTION_BANK_WRITER", { default: "deepseek-v4-pro" });
+
+exports.enqueueQuestionBank = onCall(
+  { memory: "512MiB", timeoutSeconds: 60 },
+  (req) => questionBank.enqueueQuestionBankHandler(req, { db: db(), bucket: bucket(), assertAllowed }).catch((error) => {
+    if (error instanceof HttpsError) throw error;
+    throw new HttpsError("invalid-argument", error?.message || String(error));
+  })
+);
+exports.processQuestionBankJob = onDocumentWritten(
+  { document: "users/{uid}/questionBankJobs/{jobId}", secrets: [OLLAMA, ANTHROPIC], memory: "2GiB", timeoutSeconds: 540, maxInstances: 3, retry: false },
+  (event) => questionBank.processQuestionBankJobHandler({
+    uid: event.params.uid,
+    before: event.data?.before?.exists ? event.data.before.data() : null,
+    after: event.data?.after?.exists ? event.data.after.data() : null,
+    ref: event.data?.after?.ref,
+  }, {
+    db: db(), bucket: bucket(), logger,
+    dailyCapUsd: Math.max(0, Number(QUESTION_BANK_DAILY_USD.value()) || 0),
+    serverTimestamp: () => FieldValue.serverTimestamp(), increment: (n) => FieldValue.increment(n),
+    providers: questionBank.questionBankProviders({
+      ollamaKey: () => OLLAMA.value(), anthropicKey: () => ANTHROPIC.value(),
+      anthropicModel: ANTHROPIC_MODEL, anthropicBaseUrl: ANTHROPIC_BASE_URL, writerModel: QUESTION_BANK_WRITER.value(),
+    }),
+  })
+);
+exports.dailyQuestionBankTopUp = onSchedule(
+  { schedule: "every day 05:00", timeZone: "America/New_York", timeoutSeconds: 300 },
+  () => questionBank.dailyQuestionBankTopUpHandler({ db: db(), logger })
+);
+
 // Mirrors struggleTasks content into focus-hud-lvm; see struggleTaskBridge.js.
 exports.bridgeStruggleTaskToFocusHud = require("./struggleTaskBridge").bridgeStruggleTaskToFocusHud;

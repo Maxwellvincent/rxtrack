@@ -26,6 +26,7 @@ service cloud.firestore {
       match /ungeneratedCards/{id}{ allow read, write: if owner(uid); } // client Anki-ingest writes; server marks generated
       match /questionImages/{id} { allow read, write: if owner(uid); }
       match /recognitionItems/{id}{ allow read: if owner(uid); allow write: if false; } // server-only (Admin bypasses)
+      match /questionBankJobs/{lectureId}{ allow read: if owner(uid); allow write: if false; } // cloud question-bank status, written only by Cloud Functions
     }
   }
 }

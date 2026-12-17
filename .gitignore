@@ -41,3 +41,6 @@ functions/.env.*
 scripts/run-migrate.ps1
 .vercel
 .env*
+
+# Cloud question engine bundle, built from src/ by scripts/build-functions-engine.mjs (predeploy)
+functions/lib/

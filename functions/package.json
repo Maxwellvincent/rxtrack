@@ -1,13 +1,13 @@
 {
   "name": "functions",
-  "description": "RXTrack Cloud Functions \u2014 server-side AI gateway (Task 7)",
+  "description": "RXTrack Cloud Functions — server-side AI gateway (Task 7)",
   "main": "index.js",
   "type": "commonjs",
   "engines": {
     "node": "22"
   },
   "scripts": {
-    "test": "vitest run handlers.test.js"
+    "test": "node ../scripts/build-functions-engine.mjs && vitest run"
   },
   "dependencies": {
     "firebase-admin": "^12.7.0",
