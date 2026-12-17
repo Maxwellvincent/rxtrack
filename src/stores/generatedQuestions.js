@@ -10,7 +10,12 @@
  * Firestore is the source of truth through cloudBase. The legacy whole-pool KV
  * document is read for migration compatibility, but new writes use bounded
  * per-lecture chunks so the cache cannot grow past Firestore's 1 MiB limit.
- * Each lecture keeps up to 150 questions and the working set retains 30 lectures.
+ *
+ * Nothing is evicted. Until 2026-12-17 each lecture kept only its newest 150
+ * questions and the pool kept only the 30 most recently updated lectures; an
+ * evicted lecture was marked `deleted` in the index while its shard documents
+ * stayed in Firestore. read() restores those lectures from the surviving shards
+ * (or the legacy pool) and the next save writes them back into the index.
  */
 import { readCloud, writeCloudAwait, subscribeToCloudStore, isHydrated as cloudIsHydrated, readError as cloudReadError } from "./cloudBase.js";
 import { readJson, writeJson } from "./base.js";
@@ -25,6 +30,36 @@ let persistQueue = Promise.resolve();
 let pendingPersistError = null;
 const optimisticValues = new Map();
 const shardKey = (lectureId, part) => `rxt-gen-questions-v2:${lectureId}:${part}`;
+// Evicted lectures have no part count in their index marker; probe this many shards.
+const MAX_RESTORE_PARTS = 8;
+
+function dedupeQuestions(questions) {
+  const seen = new Set();
+  return questions.filter((question) => {
+    const id = question?.id || normalizedStem(question?.stem);
+    if (!id || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+/**
+ * Questions of a lecture the old caps marked deleted. Its shard documents were
+ * never removed, so read them until the first missing part. Returns the legacy
+ * entry (or null) while the first shard has not loaded.
+ */
+function restoreEvictedLecture(userId, lectureId, legacyEntry) {
+  const questions = [];
+  for (let part = 0; part < MAX_RESTORE_PARTS; part += 1) {
+    const chunk = readCloud(userId, shardKey(lectureId, part), null);
+    if (Array.isArray(chunk)) { questions.push(...chunk); continue; }
+    if (part === 0 && !cloudIsHydrated(userId, shardKey(lectureId, part))) return legacyEntry || null;
+    break;
+  }
+  const merged = dedupeQuestions([...questions, ...(legacyEntry?.questions || [])]);
+  if (!merged.length) return null;
+  return { questions: merged, generatedAt: legacyEntry?.generatedAt || "", restored: true };
+}
 
 export function read(userId) {
   const cacheId = userId || "anon";
@@ -36,7 +71,11 @@ export function read(userId) {
   if (!index) return legacy;
   const result = { ...legacy };
   for (const [lectureId, metadata] of Object.entries(index)) {
-    if (metadata?.deleted) { delete result[lectureId]; continue; }
+    if (metadata?.deleted) {
+      const restored = restoreEvictedLecture(userId, lectureId, legacy[lectureId]);
+      if (restored) result[lectureId] = restored; else delete result[lectureId];
+      continue;
+    }
     if (!metadata || !Number.isInteger(metadata.parts)) continue;
     const questions = [];
     let complete = true;
@@ -72,7 +111,12 @@ function splitQuestions(questions) {
 
 async function persist(userId, value, previous) {
   if (!userId) {
-    writeJson(userId, key, value);
+    // Signed-out pool lives in localStorage. A full quota keeps the questions in
+    // memory for this session instead of dropping any of them.
+    try { writeJson(userId, key, value); } catch (error) {
+      if (!/quota/i.test(String(error?.name || "") + String(error?.message || ""))) throw error;
+      console.warn("generated questions: local storage is full; signed-out questions are kept for this session only");
+    }
     return value;
   }
   activeUserId = userId;
@@ -80,9 +124,11 @@ async function persist(userId, value, previous) {
   const priorIndex = readCloud(userId, indexKey, null) || {};
   const nextIndex = {};
   const writes = [];
-  for (const [lectureId, entry] of Object.entries(value || {})) {
+  for (const [lectureId, stored] of Object.entries(value || {})) {
+    // A lecture restored from surviving shards is rewritten under a live index entry.
+    const { restored: _restored, ...entry } = stored || {};
     const oldEntry = previous?.[lectureId] ?? legacy[lectureId];
-    if (priorIndex[lectureId] && !priorIndex[lectureId].deleted && JSON.stringify(oldEntry) === JSON.stringify(entry)) {
+    if (priorIndex[lectureId] && !priorIndex[lectureId].deleted && JSON.stringify(oldEntry) === JSON.stringify(stored)) {
       nextIndex[lectureId] = priorIndex[lectureId];
       continue;
     }
@@ -90,8 +136,10 @@ async function persist(userId, value, previous) {
     parts.forEach((part, i) => writes.push(writeCloudAwait(userId, shardKey(lectureId, i), part)));
     nextIndex[lectureId] = { parts: parts.length, generatedAt: entry?.generatedAt || new Date().toISOString() };
   }
-  for (const lectureId of new Set([...Object.keys(legacy), ...Object.keys(priorIndex)])) {
-    if (!Object.prototype.hasOwnProperty.call(value || {}, lectureId)) nextIndex[lectureId] = { deleted: true, updatedAt: Date.now() };
+  // A lecture missing from `value` is never marked deleted: it may simply not
+  // have loaded yet when the value was built. Keep its existing index entry.
+  for (const [lectureId, metadata] of Object.entries(priorIndex)) {
+    if (!Object.prototype.hasOwnProperty.call(nextIndex, lectureId)) nextIndex[lectureId] = metadata;
   }
   // Publish the index only after every replacement chunk is confirmed saved.
   await Promise.all(writes);
@@ -149,19 +197,14 @@ export function addQuestions(userId, lectureId, newQuestions) {
       timesCorrect: Number(question.timesCorrect) || 0,
     });
   }
-  const merged = [...existing, ...fresh];
+  // No per-lecture or per-pool cap: questions are only ever added. Firestore
+  // size is handled by per-lecture shards (see persist).
   const next = {
     ...current,
-    [lectureId]: { questions: merged.slice(-150), generatedAt: now },
+    [lectureId]: { questions: [...existing, ...fresh], generatedAt: now },
   };
-  // Cap to 30 most-recently-updated lectures
-  const entries = Object.entries(next).sort(
-    (a, b) => String(b[1].generatedAt || "").localeCompare(String(a[1].generatedAt || ""))
-  );
-  const capped = Object.fromEntries(entries.slice(0, 30));
-  queuePersist(userId, capped, current);
-  if (!userId) writeJson(userId, key, capped);
-  return capped;
+  queuePersist(userId, next, current);
+  return next;
 }
 
 /** Seen is separate from answered: displaying an item never awards performance credit. */
@@ -279,8 +322,9 @@ export function subscribe(cb) {
   const subscribeShards = () => {
     shardUnsubs.forEach((unsub) => unsub());
     const index = activeUserId ? (readCloud(activeUserId, indexKey, {}) || {}) : {};
-    shardUnsubs = activeUserId ? Object.entries(index).filter(([, metadata]) => !metadata?.deleted).flatMap(([lectureId, metadata]) =>
-      Array.from({ length: Math.max(0, Number(metadata?.parts) || 0) }, (_, part) =>
+    // Evicted lectures (old caps) have no part count: watch the shards they may still have.
+    shardUnsubs = activeUserId ? Object.entries(index).flatMap(([lectureId, metadata]) =>
+      Array.from({ length: metadata?.deleted ? MAX_RESTORE_PARTS : Math.max(0, Number(metadata?.parts) || 0) }, (_, part) =>
         subscribeToCloudStore(shardKey(lectureId, part), cb))) : [];
     cb();
   };

@@ -22,7 +22,7 @@ work order for **T0.3** (redirect every shared write through its store module).
 | `rxt-calibration` | `stores/calibrationByBlock.js` | append log, union by concept + timestamp (`mergeCalibration`) |
 | `rxt-lecture-round` | `stores/lectureRounds.js` | furthest round wins, per lecture (`mergeRoundProgress`) |
 | `rxt-lecture-qstats` | `stores/lectureQuestionStats.js` | highest answered count wins, per lecture; `correct` taken from the same side (`mergeQuestionStats`) |
-| `rxt-gen-questions` | `stores/generatedQuestions.js` | additive per lecture, dedup by stem, capped to 30 lectures |
+| `rxt-gen-questions` | `stores/generatedQuestions.js` | additive per lecture, dedup by stem, no cap (per-lecture shards; lectures the old 30-lecture cap evicted are restored from surviving shards, 2026-12-17) |
 | `rxt-assessments` | `stores/assessments.js` | shallow merge by block id (re-import may remove a cancelled event) |
 | `rxt-question-banks` | `stores/questionBanks.js` | shallow merge by filename |
 
