@@ -601,8 +601,8 @@ const { FieldValue } = require("firebase-admin/firestore");
 const questionBank = require("./questionBank");
 const OLLAMA = defineSecret("OLLAMA_API_KEY");
 // Daily ceiling on estimated provider spend for the cloud question bank, all
-// lectures together. Override in functions/.env: QUESTION_BANK_DAILY_USD=5
-const QUESTION_BANK_DAILY_USD = defineString("QUESTION_BANK_DAILY_USD", { default: "3" });
+// lectures together. Override in functions/.env: QUESTION_BANK_DAILY_USD=20
+const QUESTION_BANK_DAILY_USD = defineString("QUESTION_BANK_DAILY_USD", { default: "10" });
 // Ollama Cloud model that drafts questions (deepseek-v4-pro reviews). See questionBank.js.
 const QUESTION_BANK_WRITER = defineString("QUESTION_BANK_WRITER", { default: "deepseek-v4-pro" });
 
