@@ -73,6 +73,15 @@ describe("runQuestionBankJob", () => {
     expect(result.ready).toBe(24);
   });
 
+  it("returns the reviewer's rejection reasons from each round, tagged by difficulty", async () => {
+    prepareObjectiveQuiz.mockImplementation(async (_args, _deps, onProgress) => {
+      onProgress({ diagnostics: { rejections: { unsupported_fact: 1 }, rejectionNotes: [{ issues: ["unsupported_fact"], rationale: "Uses a fact the slides lack." }] } });
+    });
+    const result = await runQuestionBankJob({ userId, input, docs: new Map(), writeDoc: async () => {}, providers, deadline: Date.now() + 540_000 });
+    expect(result.rejectionNotes).toHaveLength(3);
+    expect(result.rejectionNotes[0]).toEqual({ difficulty: "medium", issues: ["unsupported_fact"], rationale: "Uses a fact the slides lack." });
+  });
+
   it("stops after three rounds that add nothing, without looping", async () => {
     prepareObjectiveQuiz.mockResolvedValue(undefined);
     const result = await runQuestionBankJob({ userId, input, docs: new Map(), writeDoc: async () => {}, providers, deadline: Date.now() + 540_000 });

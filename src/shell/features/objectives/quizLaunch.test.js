@@ -1272,3 +1272,13 @@ describe("first pass on an objective already at mastery", () => {
     expect(plan.map((o) => [o.id, o._targetQuestionCount, o._targetPartIds])).toEqual([["other-dementias", 1, ["ftd-mgmt"]]]);
   });
 });
+
+describe("rejectionNote", () => {
+  it("keeps the reviewer's one-line reason but masks answer letters", async () => {
+    const { rejectionNote } = await import("./quizLaunch.js");
+    expect(rejectionNote({ issues: ["incorrect_key"], rationale: "Keyed answer C is wrong;  option (B) is the best answer." }))
+      .toEqual({ issues: ["incorrect_key"], rationale: "Keyed answer [x] is wrong; option [x] is the best answer." });
+    expect(rejectionNote({ issues: [], rationale: "" })).toBeNull();
+    expect(rejectionNote({ issues: ["missed_open_part"], rationale: "x".repeat(400) }).rationale).toHaveLength(240);
+  });
+});

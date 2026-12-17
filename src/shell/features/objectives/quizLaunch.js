@@ -787,6 +787,18 @@ export function remainingObjectiveAllocation(plan = [], answered = [], limit = 5
  * weak items, but that must never silently turn a 10-question quiz into a one-question quiz.
  * Refill only the missing slots and carry accepted stems forward so retries stay fresh.
  */
+const REJECTION_NOTE_LIMIT = 40;
+// The reviewer's one-line reason for a rejection, for diagnostics. Choice
+// letters are masked so a logged note never names the answer key.
+export function rejectionNote(rejection) {
+  const rationale = String(rejection?.rationale || "").replace(/\s+/g, " ").trim()
+    .replace(/\b(choices?|options?|answers?|keys?|keyed|letters?)\s*\(?[A-H]\)?(?![a-z])/gi, "$1 [x]")
+    .replace(/\(([A-H])\)/g, "([x])")
+    .slice(0, 240);
+  const issues = (rejection?.issues || []).map(String).slice(0, 4);
+  return rationale || issues.length ? { issues, rationale } : null;
+}
+
 export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {}) {
   args = sourceScopedQuizArgs(args);
   const contextConfig = buildQuizConfig(args)?.config;
@@ -795,8 +807,8 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
   // Draft, review and repair share one wall-clock budget. Independent per-call
   // five-minute timeouts otherwise multiply into a very long preparation run.
   const startedAt = Date.now();
-  const diagnostics = { version: 1, requested: Number(args.questionCount) || 0, accepted: 0, calls: [], rejections: {}, source: { objectives: args.objectives?.length || 0, schoolExamples: args.exemplars?.length || 0 } };
-  const diagnosticSnapshot = () => ({ ...diagnostics, elapsedMs: Date.now() - startedAt, calls: diagnostics.calls.map(call => ({ ...call })), rejections: { ...diagnostics.rejections } });
+  const diagnostics = { version: 1, requested: Number(args.questionCount) || 0, accepted: 0, calls: [], rejections: {}, rejectionNotes: [], source: { objectives: args.objectives?.length || 0, schoolExamples: args.exemplars?.length || 0 } };
+  const diagnosticSnapshot = () => ({ ...diagnostics, elapsedMs: Date.now() - startedAt, calls: diagnostics.calls.map(call => ({ ...call })), rejections: { ...diagnostics.rejections }, rejectionNotes: diagnostics.rejectionNotes.map(note => ({ ...note })) });
   const reportProgress = progress => onProgress({ ...progress, diagnostics: diagnosticSnapshot() });
   const reject = issue => { diagnostics.rejections[issue] = (diagnostics.rejections[issue] || 0) + 1; };
   let writerShortfall = "";
@@ -1044,6 +1056,8 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
       }
       for (const rejection of result.rejections || []) {
         for (const issue of rejection.issues || []) reject(issue);
+        const note = rejectionNote(rejection);
+        if (note && diagnostics.rejectionNotes.length < REJECTION_NOTE_LIMIT) diagnostics.rejectionNotes.push(note);
         // Keep the writer's own words: "evidence does not state X" names the
         // real cause (LEC 74's dropped slide) where review counts cannot.
         if (rejection.issues?.includes("writer_reported_shortfall") && rejection.rationale) writerShortfall = String(rejection.rationale).replace(/\s+/g, " ").trim().slice(0, 300);

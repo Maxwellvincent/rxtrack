@@ -94,13 +94,14 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
   let added = 0, emptyRounds = 0, stopReason = null, lastError = null, coldLevel = null;
   const byDifficulty = {}, roundsByDifficulty = {};
   const rejections = {};
+  const rejectionNotes = [];
 
   try {
     while (readyNow() < target) {
       const remaining = deadline - now() - ROUND_RESERVE_MS;
       if (remaining < 60_000) { stopReason = "time"; break; }
       const history = generatedQuestions.questionsForAllLectures(userId);
-      let roundAdded = 0;
+      let roundAdded = 0, roundNotes = [];
       const difficulty = nextBankDifficulty({ lectureDifficulty: input.difficulty, byDifficulty, coldLevel });
       roundsByDifficulty[difficulty] = (roundsByDifficulty[difficulty] || 0) + 1;
       try {
@@ -124,6 +125,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
           },
         }, (progress) => {
           for (const [issue, count] of Object.entries(progress?.diagnostics?.rejections || {})) rejections[issue] = Math.max(rejections[issue] || 0, count);
+          roundNotes = progress?.diagnostics?.rejectionNotes || roundNotes;
         });
       } catch (error) {
         lastError = error;
@@ -134,6 +136,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
       await generatedQuestions.flushPendingWrites();
       await backend.flush();
       added += roundAdded;
+      for (const note of roundNotes) if (rejectionNotes.length < 60) rejectionNotes.push({ difficulty, ...note });
       byDifficulty[difficulty] = (byDifficulty[difficulty] || 0) + roundAdded;
       coldLevel = roundAdded ? null : difficulty;
       if (stopReason) break;
@@ -153,7 +156,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
     status: ready >= target ? "ready" : stopReason === "spend-cap" ? "capped" : stopReason === "time" ? "partial" : "short",
     ready, target, added, stopReason, byDifficulty, roundsByDifficulty,
     spentUsd: Number(state.spentUsd.toFixed(4)), calls: state.calls, providerFailures: state.failures,
-    rejections, error: lastError ? String(lastError.message || lastError).slice(0, 400) : null,
+    rejections, rejectionNotes, error: lastError ? String(lastError.message || lastError).slice(0, 400) : null,
   };
 }
 
