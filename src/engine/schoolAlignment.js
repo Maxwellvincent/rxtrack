@@ -16,8 +16,15 @@ export function isObjectiveIndexText(text) {
     .filter(line => !((line.match(/SOM\.[A-Z0-9.]+/g) || []).length >= 2 && /SOM\.[A-Z0-9.]+\s*[;,]/.test(line)
       && line.replace(/SOM\.[A-Z0-9.]+/g, '').replace(/[\s;,]/g, '') === ''))
     .join('\n');
-  return (listed.match(/SOM\.[A-Z0-9.]+/g) || []).length >= 3;
+  const codeCount = (listed.match(/SOM\.[A-Z0-9.]+/g) || []).length;
+  if (codeCount < 3) return false;
+  // An objective list is mostly codes and one-line objectives. A long extracted
+  // page that holds several teaching slides, each tagged with its objective
+  // code, is teaching text: dropping it hid most of a lecture from the reviewer.
+  const prose = listed.replace(/SOM\.[A-Z0-9.]+/g, '').replace(/\s+/g, ' ').trim().length;
+  return prose / codeCount < OBJECTIVE_INDEX_CHARS_PER_CODE;
 }
+const OBJECTIVE_INDEX_CHARS_PER_CODE = 300;
 
 export function alignSchoolQuestions(examples = [], objectives = [], atoms = []) {
   const targets = [...objectives.map(o => ({ id: o.id || o.code, code: o.code, text: textOf(o), kind: 'objective' })),

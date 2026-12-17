@@ -76,7 +76,8 @@ async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), a
       tx.set(ref, base, { merge: true });
       return { status: running ? "running" : full ? "ready" : job.status || "short", ready: Number(job.ready) || 0, target };
     }
-    tx.set(ref, { ...base, status: "queued", runToken: token(), queuedAtMs: now, lastError: null }, { merge: true });
+    // singleRun: a test run does exactly one pass and never re-queues itself.
+    tx.set(ref, { ...base, status: "queued", runToken: token(), queuedAtMs: now, lastError: null, singleRun: req.data?.singleRun === true }, { merge: true });
     return { status: "queued", ready: Number(job.ready) || 0, target };
   });
 }
@@ -139,7 +140,7 @@ async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) 
 
   if (result.spentUsd > 0) await spendRef.set({ usd: increment(result.spentUsd), calls: increment(result.calls), updatedAt: serverTimestamp() }, { merge: true });
   const moving = result.added > 0 || result.stopReason === "time";
-  const requeue = result.status !== "ready" && result.status !== "capped" && moving && claimed.runsToday < MAX_RUNS_PER_DAY;
+  const requeue = !claimed.singleRun && result.status !== "ready" && result.status !== "capped" && moving && claimed.runsToday < MAX_RUNS_PER_DAY;
   await ref.set({
     status: requeue ? "queued" : result.status, ...(requeue ? { runToken: token(), queuedAtMs: now() } : {}),
     ready: result.ready, target: result.target, finishedAtMs: now(),
@@ -161,7 +162,7 @@ async function dailyQuestionBankTopUpHandler({ db, now = Date.now(), logger = co
     const job = doc.data() || {};
     const stuck = job.status === "running" && now - (Number(job.startedAtMs) || 0) > STUCK_RUN_MS;
     if (!(REQUEUE_STATUSES.has(job.status) || stuck) || Number(job.ready) >= Number(job.target)) continue;
-    await doc.ref.set({ status: "queued", runToken: token(), queuedAtMs: now, runsDay: dayKey(now), runsToday: 0 }, { merge: true });
+    await doc.ref.set({ status: "queued", runToken: token(), queuedAtMs: now, runsDay: dayKey(now), runsToday: 0, singleRun: false }, { merge: true });
     queued += 1;
   }
   logger.info("question bank daily top-up", { queued, jobs: snap.size });

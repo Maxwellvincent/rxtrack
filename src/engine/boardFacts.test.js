@@ -39,7 +39,9 @@ describe("board facts", () => {
     expect(audit).toContain("BOARD FACT POLICY");
     expect(audit).toContain("Lead exposure is classic");
     expect(buildBlindSourceReviewPrompt([question], on)).toContain("BOARD FACT POLICY");
-    expect(buildBlindSolvePrompt([question], on)).toContain("deciding relationship must come from the supplied lecture");
+    expect(buildBlindSolvePrompt([question], on)).toContain("only when the supplied lecture evidence names its topic");
+    expect(audit).toContain("the lecture names its topic");
+    expect(audit).toContain("a tested relationship whose topic no catalog excerpt names");
     // Unchanged checks are named as still in force.
     expect(audit).toMatch(/correct single best key, blind solve, ambiguity, vignette consistency/);
   });

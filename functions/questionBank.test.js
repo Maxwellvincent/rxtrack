@@ -43,6 +43,14 @@ describe("enqueueQuestionBankHandler", () => {
     expect(db.docs.get("users/u1/questionBankJobs/lec%2E1")).toEqual(expect.objectContaining({ status: "queued", target: 30, lectureTitle: "Porphyrias" }));
   });
 
+  it("marks a test run as single-run so it never re-queues itself", async () => {
+    const db = fakeDb();
+    await qb.enqueueQuestionBankHandler({ auth: { uid: "u1" }, data: { input, singleRun: true } }, { db, bucket: fakeBucket(), assertAllowed: allow, now: Date.parse("2026-12-17T10:00:00Z") });
+    expect(db.docs.get("users/u1/questionBankJobs/lec%2E1").singleRun).toBe(true);
+    await qb.enqueueQuestionBankHandler({ auth: { uid: "u1" }, data: { input } }, { db, bucket: fakeBucket(), assertAllowed: allow, now: Date.parse("2026-12-17T11:00:00Z") });
+    expect(db.docs.get("users/u1/questionBankJobs/lec%2E1").singleRun).toBe(false);
+  });
+
   it("does not queue a full bank or a lecture already running", async () => {
     const now = Date.parse("2026-12-17T10:00:00Z");
     const db = fakeDb({
@@ -113,7 +121,7 @@ describe("dailyQuestionBankTopUpHandler", () => {
   it("re-queues short, failed and stuck jobs, and leaves full or active ones", async () => {
     const now = Date.parse("2026-12-17T10:00:00Z");
     const db = fakeDb({
-      "users/u1/questionBankJobs/a": { status: "short", ready: 5, target: 30 },
+      "users/u1/questionBankJobs/a": { status: "short", ready: 5, target: 30, singleRun: true },
       "users/u1/questionBankJobs/b": { status: "failed", ready: 0, target: 30 },
       "users/u1/questionBankJobs/c": { status: "ready", ready: 30, target: 30 },
       "users/u1/questionBankJobs/d": { status: "running", startedAtMs: now - 60 * 60_000, ready: 2, target: 30 },
@@ -122,5 +130,6 @@ describe("dailyQuestionBankTopUpHandler", () => {
     const result = await qb.dailyQuestionBankTopUpHandler({ db, now, logger: { info: vi.fn() } });
     expect(result).toEqual({ queued: 3 });
     expect(["a", "b", "c", "d", "e"].map((id) => db.docs.get(`users/u1/questionBankJobs/${id}`).status)).toEqual(["queued", "queued", "ready", "queued", "running"]);
+    expect(db.docs.get("users/u1/questionBankJobs/a").singleRun).toBe(false);
   });
 });

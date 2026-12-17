@@ -11,6 +11,9 @@ describe('objective index slides',()=>{
     expect(isObjectiveIndexText(index)).toBe(true);
     expect(isObjectiveIndexText('SOM.A.0001\nSOM.A.0002\nSOM.A.0003')).toBe(true);
     expect(isObjectiveIndexText(slide)).toBe(false);
+    // A long extracted page of several slides, each tagged with its code, is teaching text.
+    const taggedSlides=Array.from({length:6},(_,i)=>`SOM.1a.BPM2.3.DM.2.BCHM.MB.240${i}\nSlide ${i}: lead inhibits ALA dehydratase and ferrochelatase, so ALA and protoporphyrin accumulate; ${'teaching detail '.repeat(25)}`).join('\n');
+    expect(isObjectiveIndexText(taggedSlides)).toBe(false);
     const text=[index,slide,'Alzheimer disease: donepezil and memantine for cognition'].join('\f');
     expect(completeLectureEvidence(text)).toContain('(e.g., SSRIs)');
     expect(retrieveLectureEvidence(text,[{id:'o',text:'Describe management of frontotemporal dementia'}],[],7000)).toContain('(e.g., SSRIs)');
