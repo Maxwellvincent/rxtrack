@@ -44,3 +44,6 @@ scripts/run-migrate.ps1
 
 # Cloud question engine bundle, built from src/ by scripts/build-functions-engine.mjs (predeploy)
 functions/lib/
+
+# Firebase emulator / local secrets for Cloud Functions (OLLAMA_API_KEY)
+functions/.secret.local
