@@ -65,7 +65,8 @@ async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), a
     const snap = await tx.get(ref);
     const job = snap.exists ? snap.data() : {};
     const running = job.status === "running" && now - (Number(job.startedAtMs) || 0) < STUCK_RUN_MS;
-    const full = Number(job.ready) >= target && !req.data?.force;
+    // A bank is full once it meets its target and the last run found no uncovered concept (status "short").
+    const full = Number(job.ready) >= Math.max(target, Number(job.target) || 0) && job.status !== "short" && !req.data?.force;
     const day = dayKey(now);
     const runsToday = job.runsDay === day ? Number(job.runsToday) || 0 : 0;
     const base = {

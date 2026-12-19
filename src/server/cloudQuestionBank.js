@@ -21,6 +21,9 @@ import { QUESTION_PREPARATION_POLICY } from "../questionPreparation.js";
 import { createServerBackend } from "./adminBackend.js";
 import { encodeDocId } from "../idCodec.js";
 import { createChainCall, createRoutingState, SpendCapReached } from "./providerChain.js";
+import * as lectureConceptsStore from "../stores/lectureConcepts.js";
+import * as lectureCompanionStore from "../stores/lectureCompanion.js";
+import { CONCEPT_SYSTEM, CONCEPT_VERSION, QUESTIONS_PER_CONCEPT, conceptAsObjective, conceptCoverage, conceptFocusNote, conceptForQuestion, conceptPrompt, conceptSourceVersion, conceptsForLecture, normalizeConcepts } from "../engine/lectureConcepts.js";
 
 export { createServerBackend } from "./adminBackend.js";
 export { encodeDocId, decodeDocId } from "../idCodec.js";
@@ -31,6 +34,30 @@ export const BANK_MAX = 80;
 export const BANK_PER_OBJECTIVE = 3;
 const ROUND_SIZE = 10;
 const ROUND_RESERVE_MS = 75_000;
+const CONCEPTS_PER_ROUND = 5;
+const MIN_CONCEPT_TEXT = 500;
+
+/**
+ * The lecture's concept list: the stored one when it matches the lecture text,
+ * else one AI call (same provider chain and spending cap) that is saved for
+ * every later run. Falls back to the objectives when extraction is not possible.
+ */
+export async function ensureLectureConcepts({ userId, lectureId, input, callAIJSON, now = () => Date.now(), log = () => {} }) {
+  const stored = lectureConceptsStore.read(userId, lectureId);
+  const current = conceptsForLecture(stored, { lectureText: input.lectureText, objectives: input.objectives });
+  if (current.source === "lecture" || String(input.lectureText || "").length < MIN_CONCEPT_TEXT) return { ...current, built: false };
+  try {
+    const reply = await callAIJSON(CONCEPT_SYSTEM, conceptPrompt({ title: input.lectureTitle, lectureText: input.lectureText, objectives: input.objectives, units: lectureCompanionStore.read(userId, lectureId)?.units || [] }), null, 3000, undefined, 0.2);
+    const concepts = normalizeConcepts(reply, { objectives: input.objectives, pageCount: String(input.lectureText).split(/\f/).length, lectureText: input.lectureText });
+    if (concepts.length < 3) { log("lecture concepts: too few concepts returned", { count: concepts.length }); return { ...current, built: false }; }
+    await lectureConceptsStore.save(userId, lectureId, { version: CONCEPT_VERSION, sourceVersion: conceptSourceVersion(input.lectureText), concepts, builtAt: now() });
+    return { source: "lecture", concepts, built: true };
+  } catch (error) {
+    if (error instanceof SpendCapReached || error?.code === "SPEND_CAP") throw error;
+    log("lecture concepts: extraction failed", error?.message || String(error));
+    return { ...current, built: false };
+  }
+}
 
 /** About three reviewed questions per objective, 20 to 80 per lecture. */
 export function bankTarget(objectives = []) {
@@ -80,7 +107,6 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
   const state = createRoutingState({ spendCapUsd, now });
   const callAIJSON = createChainCall(providers.writer, state);
   const reviewAIJSON = createChainCall(providers.reviewer, state);
-  const target = Number(input.target) || bankTarget(input.objectives);
   const readyNow = () => readyCount(generatedQuestions.questionsForLecture(userId, lectureId));
   const startReady = readyNow();
   // School examples, clinical correlates and learner evidence come from the
@@ -92,25 +118,37 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
     analyses: readClinicalAnalysesForBlock(userId, input.blockId), lecture: { id: lectureId, lectureTitle: input.lectureTitle }, lectureTitle: input.lectureTitle || "Lecture",
   });
   let added = 0, emptyRounds = 0, stopReason = null, lastError = null, coldLevel = null;
+  let conceptInfo = { source: "objectives", concepts: [], built: false }, conceptSummary = null;
+  let target = Number(input.target) || bankTarget(input.objectives);
+  const lectureQuestions = () => generatedQuestions.questionsForLecture(userId, lectureId);
+  const uncoveredConcepts = () => (conceptInfo.source === "lecture" ? conceptCoverage(conceptInfo.concepts, lectureQuestions()).uncovered : []);
   const byDifficulty = {}, roundsByDifficulty = {};
   const rejections = {};
   const rejectionNotes = [];
 
   try {
-    while (readyNow() < target) {
+    try { conceptInfo = await ensureLectureConcepts({ userId, lectureId, input, callAIJSON, now, log }); }
+    catch (error) { lastError = error; stopReason = "spend-cap"; }
+    // Every concept needs at least QUESTIONS_PER_CONCEPT reviewed questions,
+    // including concepts no objective names.
+    if (conceptInfo.source === "lecture") target = Math.min(BANK_MAX, Math.max(target, conceptInfo.concepts.length * QUESTIONS_PER_CONCEPT));
+    while (!stopReason && (readyNow() < target || uncoveredConcepts().length)) {
       const remaining = deadline - now() - ROUND_RESERVE_MS;
       if (remaining < 60_000) { stopReason = "time"; break; }
       const history = generatedQuestions.questionsForAllLectures(userId);
       let roundAdded = 0, roundNotes = [];
+      const focus = uncoveredConcepts().slice(0, CONCEPTS_PER_ROUND);
+      const conceptTargets = focus.filter((concept) => !concept.objectiveIds.length).map((concept) => conceptAsObjective(concept, lectureId));
       const difficulty = nextBankDifficulty({ lectureDifficulty: input.difficulty, byDifficulty, coldLevel });
       roundsByDifficulty[difficulty] = (roundsByDifficulty[difficulty] || 0) + 1;
       try {
         await prepareObjectiveQuiz({
-          objectives: input.objectives, evidenceModel: evidence || undefined,
+          objectives: [...input.objectives, ...conceptTargets], evidenceModel: evidence || undefined,
+          focusNotes: conceptFocusNote(focus),
           lectureTitle: input.lectureTitle || "Lecture", lectureText: input.lectureText, lectureIdHint: lectureId,
           blockId: input.blockId, atoms: input.atoms || [], userId,
           difficulty, generationVersion: "v2", allowBoardFacts: true,
-          questionCount: Math.min(ROUND_SIZE, target - readyNow()),
+          questionCount: Math.min(ROUND_SIZE, Math.max(target - readyNow(), focus.length * QUESTIONS_PER_CONCEPT)),
           exemplars: exemplars || [], clinicalCorrelateLibrary,
           avoidStems: history.map((question) => question.stem).filter(Boolean), avoidQuestions: history,
         }, {
@@ -119,7 +157,11 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
           ensureObjectiveParts, maxPrepareAttempts: 1, prepareConcurrency: 2,
           maxPreparationMs: Math.min(300_000, remaining),
           onAccepted: (batch) => {
-            const tagged = batch.map((question) => ({ ...question, preparedBy: "cloud-bank" }));
+            const tagged = batch.map((question) => {
+              const synthetic = (question.objectiveIds || []).map(String).find((id) => id.startsWith("concept:"));
+              const conceptId = synthetic ? synthetic.slice("concept:".length) : conceptForQuestion(question, focus) || conceptForQuestion(question, conceptInfo.concepts);
+              return { ...question, preparedBy: "cloud-bank", ...(conceptId ? { conceptId } : {}) };
+            });
             roundAdded += tagged.length;
             generatedQuestions.addQuestions(userId, lectureId, tagged);
           },
@@ -147,14 +189,18 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
   } finally {
     await generatedQuestions.flushPendingWrites().catch(() => {});
     await backend.flush();
+    try {
+      const coverage = conceptCoverage(conceptInfo.concepts, lectureQuestions());
+      conceptSummary = { source: conceptInfo.source, built: conceptInfo.built, total: coverage.total, covered: coverage.covered };
+    } catch { conceptSummary = null; }
     __setCloudBackendForTests(null);
     resetCloudStores();
   }
 
   const ready = Math.max(startReady, readyCountFromDocs(docs, userId, lectureId));
   return {
-    status: ready >= target ? "ready" : stopReason === "spend-cap" ? "capped" : stopReason === "time" ? "partial" : "short",
-    ready, target, added, stopReason, byDifficulty, roundsByDifficulty,
+    status: ready >= target && !(conceptSummary?.source === "lecture" && conceptSummary.covered < conceptSummary.total) ? "ready" : stopReason === "spend-cap" ? "capped" : stopReason === "time" ? "partial" : "short",
+    ready, target, added, stopReason, byDifficulty, roundsByDifficulty, concepts: conceptSummary,
     spentUsd: Number(state.spentUsd.toFixed(4)), calls: state.calls, providerFailures: state.failures,
     rejections, rejectionNotes, error: lastError ? String(lastError.message || lastError).slice(0, 400) : null,
   };

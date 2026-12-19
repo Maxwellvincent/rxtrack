@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { lectureConceptBar, conceptBarLabel, CONCEPT_MARK, CONCEPT_WORD } from "../../../engine/conceptBar.js";
+import { conceptBarFor, conceptBarLabel, CONCEPT_MARK, CONCEPT_WORD } from "../../../engine/conceptBar.js";
+import { conceptCoverageLabel } from "../../../engine/lectureConcepts.js";
 
 const SEGMENT = { solid: "bg-good", shaky: "bg-warn", weak: "bg-bad", unseen: "bg-border" };
 const TEXT = { solid: "text-good", shaky: "text-warn", weak: "text-bad", unseen: "text-text-3" };
@@ -9,10 +10,15 @@ const TEXT = { solid: "text-good", shaky: "text-warn", weak: "text-bad", unseen:
  * work on. Instant: built from stored practice rows and the mastery ladder.
  * Every status carries a symbol and a word, never colour alone.
  */
-export function ConceptBar({ rows = [], objectives = [], evidence = {}, examDate = null, now: nowProp = null, onPractice = null, onOpenMap = null }) {
+// A concept with linked objectives can be practised through them; one without
+// cannot be targeted from here yet, so it is left out of the quiz button.
+const practicable = (concept) => !Array.isArray(concept.objectiveIds) || concept.objectiveIds.length > 0;
+
+export function ConceptBar({ rows = [], objectives = [], evidence = {}, examDate = null, now: nowProp = null, onPractice = null, onOpenMap = null, lectureConcepts = null, questions = [] }) {
   const [mountedAt] = useState(() => Date.now());
   const now = nowProp ?? mountedAt;
-  const bar = useMemo(() => lectureConceptBar(rows, { objectives, evidence, now, examDate }), [rows, objectives, evidence, now, examDate]);
+  const bar = useMemo(() => conceptBarFor(rows, { objectives, evidence, now, examDate, lectureConcepts, questions }), [rows, objectives, evidence, now, examDate, lectureConcepts, questions]);
+  const quizTargets = bar.toWork.filter(practicable).slice(0, 5);
   if (!bar.total) return null;
   const label = conceptBarLabel(bar);
   return (
@@ -26,6 +32,13 @@ export function ConceptBar({ rows = [], objectives = [], evidence = {}, examDate
           ))}
         </span>
       </summary>
+      {bar.coverage && (
+        <div className="mt-2 text-text-2" data-testid="concept-coverage">
+          <span className="font-semibold text-text-1">{conceptCoverageLabel(bar.coverage)}</span>
+          <span className="ml-1 text-text-3">(2 reviewed questions each)</span>
+          {bar.coverage.uncovered.length > 0 && <span className="ml-1">· still being written: {bar.coverage.uncovered.map((concept) => concept.name).join(", ")}</span>}
+        </div>
+      )}
       {bar.toWork.length > 0 ? (
         <ul className="mt-2 flex max-w-2xl flex-col gap-1">
           {bar.toWork.map((concept) => (
@@ -39,9 +52,9 @@ export function ConceptBar({ rows = [], objectives = [], evidence = {}, examDate
         </ul>
       ) : <p className="mt-2 text-good">✓ Every main concept is solid.</p>}
       <div className="mt-2 flex flex-wrap gap-2">
-        {onPractice && bar.toWork.length > 0 && (
-          <button type="button" className="rounded border border-border px-2 py-0.5 font-semibold" onClick={() => onPractice(bar.toWork.slice(0, 5).map((concept) => concept.id))}>
-            Quiz the {Math.min(5, bar.toWork.length)} weakest
+        {onPractice && quizTargets.length > 0 && (
+          <button type="button" className="rounded border border-border px-2 py-0.5 font-semibold" onClick={() => onPractice(quizTargets.map((concept) => concept.id))}>
+            Quiz the {quizTargets.length} weakest
           </button>
         )}
         {onOpenMap && <button type="button" className="rounded border border-border px-2 py-0.5 font-semibold" onClick={onOpenMap}>Concept map</button>}

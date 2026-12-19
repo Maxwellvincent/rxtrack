@@ -8,6 +8,7 @@
 //   shaky  — answered, but neither solid nor weak yet
 //   unseen — never answered independently
 import { ladderForObjective } from "./masteryLadder.js";
+import { lectureConceptBarFromConcepts } from "./lectureConcepts.js";
 
 export const CONCEPT_STATUSES = ["solid", "shaky", "weak", "unseen"];
 export const CONCEPT_MARK = { solid: "✓", shaky: "◐", weak: "✕", unseen: "○" };
@@ -64,4 +65,16 @@ export function conceptBarLabel(bar) {
     bar.counts.unseen ? `${bar.counts.unseen} not tested yet` : "",
   ].filter(Boolean);
   return [`${bar.counts.solid} of ${bar.total} solid`, ...extra].join(" · ");
+}
+
+/**
+ * The bar a lecture shows: one entry per lecture concept when the lecture has an
+ * extracted concept list (engine/lectureConcepts.js), else one per objective.
+ * A concept with no answered questions borrows its linked objectives' status.
+ */
+export function conceptBarFor(rows = [], { objectives = [], evidence = {}, now = Date.now(), examDate = null, lectureConcepts = null, questions = [] } = {}) {
+  const objectiveBar = lectureConceptBar(rows, { objectives, evidence, now, examDate });
+  if (!lectureConcepts?.length) return objectiveBar;
+  const objectiveStatus = new Map(objectiveBar.concepts.map((concept) => [String(concept.id), concept.status]));
+  return lectureConceptBarFromConcepts(lectureConcepts, questions, { objectiveStatus });
 }

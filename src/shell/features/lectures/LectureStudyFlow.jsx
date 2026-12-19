@@ -22,6 +22,8 @@ import {StudyGuidePanel} from './StudyGuidePanel.jsx';
 import {useLectureStats} from '../../hooks/useLectureQuestionStats.js';
 import * as relationshipsStore from '../../../stores/sourceRelationships.js';
 import * as objectivePartsStore from '../../../stores/objectiveParts.js';
+import * as lectureConceptsStore from '../../../stores/lectureConcepts.js';
+import { conceptsForLecture } from '../../../engine/lectureConcepts.js';
 import { withPartTargets, unattemptedParts, firstPassQuestionsRemaining, partIdsOf } from '../../../engine/objectiveParts.js';
 import { ensureObjectiveParts } from '../objectives/objectivePartsLoader.js';
 import {relationshipPages,relationshipCoverage} from '../../../engine/sourceRelationships.js';
@@ -256,6 +258,16 @@ export function LectureStudyFlow({
     subscribe: callback => lecture?.id ? objectivePartsStore.subscribe(lecture.id, callback) : () => {},
   }), [lecture?.id]);
   const partsResource = useStoreResource(partsAdapter, userId);
+  // Lecture concepts (teaching units that may span several slides), built by the
+  // cloud question bank. Without them the concept bar stays one-per-objective.
+  const conceptsAdapter = useMemo(() => ({
+    read: id => lecture?.id ? lectureConceptsStore.read(id, lecture.id) : null,
+    isHydrated: id => !lecture?.id || lectureConceptsStore.isHydrated(id, lecture.id),
+    readError: () => null,
+    subscribe: callback => lecture?.id ? lectureConceptsStore.subscribe(lecture.id, callback) : () => {},
+  }), [lecture?.id]);
+  const conceptsResource = useStoreResource(conceptsAdapter, userId);
+  const generatedResource = useStoreResource(generatedQuestionsStore, userId);
   const lectureObjectives = useMemo(() => withPartTargets(selectLectureObjectives(
     selectBlockObjectives(objectiveResource.data, blockId), lecture, learnerEvidence.data
   ), partsResource.data, learnerEvidence.data?.learningJournal || []), [objectiveResource.data, blockId, lecture, learnerEvidence.data, partsResource.data]);
@@ -1135,12 +1147,22 @@ export function LectureStudyFlow({
   }, [mixLectureQs, savedSlideQuestions, variantTargets, checkpointPreparing, orderedObjectives, title, text, blockId, atoms, userId, lecture?.id, logActivity, startQuizSession, schoolExemplars, schoolExamplesLoading, clinicalCorrelateLibrary, objectiveById, learnerEvidence.data, mismatchedLectureObjectives.length, questionBanksRes.data, questionBankMetaRes.data, lecture, connectionScope, relationshipResource.data, objectiveResource.data, lectureObjectives]);
   // Concept bar and concept map: quiz the chosen concepts (at least 3 questions).
   const [conceptMapOpen, setConceptMapOpen] = useState(false);
+  const lectureConceptList = useMemo(() => {
+    const result = conceptsForLecture(conceptsResource.data, { objectives: [] });
+    return result.source === "lecture" ? result.concepts : null;
+  }, [conceptsResource.data]);
+  const lectureBankQuestions = useMemo(() => (lecture?.id ? generatedQuestionsStore.questionsForLecture(userId, lecture.id) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read when the question store changes
+    [lecture?.id, userId, generatedResource.data]);
   const practiceConcepts = useCallback((ids) => {
-    const targets = lectureObjectives.filter((objective) => ids.includes(objective.id));
+    // Concept ids map to the objectives they serve; objective ids pass through.
+    const conceptObjectives = new Map((lectureConceptList || []).map((concept) => [concept.id, concept.objectiveIds]));
+    const objectiveIds = ids.flatMap((id) => conceptObjectives.get(id) || [id]);
+    const targets = lectureObjectives.filter((objective) => objectiveIds.includes(objective.id));
     if (!targets.length) return;
     setWorkspace('practice'); setPracticeMode('quiz');
     runQuiz(Math.max(3, targets.length), resolveDefaultDifficulty(qStats.accuracy), [], false, targets, "");
-  }, [lectureObjectives, setWorkspace, runQuiz, qStats.accuracy]);
+  }, [lectureObjectives, lectureConceptList, setWorkspace, runQuiz, qStats.accuracy]);
 
   // Prepare at most one small reserve batch per active quiz, never on page load.
   // Background work only saves unseen questions; it does not create a session or grade answers.
@@ -1507,8 +1529,10 @@ export function LectureStudyFlow({
       </p>
       {schoolLaunch.error && <p role="alert" className="mt-1 text-xs text-bad">{schoolLaunch.error}</p>}
       <ConceptBar rows={objectivePractice.rows} objectives={lectureObjectives} evidence={learnerEvidence.data || {}} examDate={practiceExamDate}
+        lectureConcepts={lectureConceptList} questions={lectureBankQuestions}
         onPractice={busy || checkpointPreparing ? null : practiceConcepts} onOpenMap={() => setConceptMapOpen(true)} />
       {conceptMapOpen && <ConceptMap userId={userId} rows={objectivePractice.rows} objectives={lectureObjectives} evidence={learnerEvidence.data || {}} examDate={practiceExamDate}
+        lectureConcepts={lectureConceptList} questions={lectureBankQuestions}
         catalog={relationshipResource.data} scope={connectionScope} units={lecture?.id ? companionStore.read(userId, lecture.id)?.units || [] : []}
         onPractice={busy || checkpointPreparing ? null : practiceConcepts} onClose={() => setConceptMapOpen(false)} />}
       </header>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { lectureConceptBar, CONCEPT_MARK, CONCEPT_WORD } from "../../../engine/conceptBar.js";
+import { conceptBarFor, CONCEPT_MARK, CONCEPT_WORD } from "../../../engine/conceptBar.js";
 import { conceptGroups, conceptMapModel } from "../../../engine/conceptMap.js";
 import { objectiveConnectionMap } from "../../../engine/objectiveConnections.js";
 import { requestConnectionMap, useConnectionMapQueue } from "../../reserve/connectionMapQueue.js";
@@ -15,6 +15,7 @@ function ConceptDetail({ node, onPractice }) {
     <p><span className={`font-semibold ${TEXT[node.status]}`}>{CONCEPT_MARK[node.status]} {CONCEPT_WORD[node.status]}</span>
       {node.attempts > 0 && node.accuracy != null && <span className="ml-2 text-text-3">{Math.round(node.accuracy * 100)}% of {node.attempts}</span>}</p>
     <p className="text-text-1">{node.code ? <span className="mr-1 font-mono text-xs text-text-3">{node.code}</span> : null}{node.text}</p>
+    {node.teaches && node.teaches !== node.text && <p className="text-xs text-text-2">{node.teaches}</p>}
     {node.connections?.length > 0 && <ul className="flex flex-col gap-1 text-xs text-text-2">
       {node.connections.map((row) => <li key={row.id}>• {row.label}{row.state ? <span className="text-text-3"> · {STATE_WORD[row.state] || row.state}</span> : null}{row.buildsOn.length ? <span className="text-text-3"> · builds on {row.buildsOn.join(", ")}</span> : null}{row.page != null ? <span className="text-text-3"> · slide {row.page}</span> : null}</li>)}
     </ul>}
@@ -28,11 +29,11 @@ function ConceptDetail({ node, onPractice }) {
  * stored connection map it lists the concepts grouped by unit and queues the
  * map build in the background.
  */
-export function ConceptMap({ userId, rows = [], objectives = [], evidence = {}, examDate = null, catalog = {}, scope = null, units = [], onPractice = null, onClose }) {
+export function ConceptMap({ userId, rows = [], objectives = [], evidence = {}, examDate = null, catalog = {}, scope = null, units = [], onPractice = null, onClose, lectureConcepts = null, questions = [] }) {
   const [now] = useState(() => Date.now());
   const [selectedId, setSelectedId] = useState(null);
   const queue = useConnectionMapQueue();
-  const bar = useMemo(() => lectureConceptBar(rows, { objectives, evidence, now, examDate }), [rows, objectives, evidence, now, examDate]);
+  const bar = useMemo(() => conceptBarFor(rows, { objectives, evidence, now, examDate, lectureConcepts, questions }), [rows, objectives, evidence, now, examDate, lectureConcepts, questions]);
   const map = useMemo(() => (scope?.objectives?.length ? objectiveConnectionMap(catalog || {}, evidence, scope, now) : []), [catalog, evidence, scope, now]);
   const model = useMemo(() => conceptMapModel({ concepts: bar.concepts, map, width: SIZE, height: SIZE }), [bar.concepts, map]);
   const groups = useMemo(() => conceptGroups(bar.concepts, units), [bar.concepts, units]);

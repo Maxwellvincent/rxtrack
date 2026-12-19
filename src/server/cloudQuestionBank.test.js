@@ -7,6 +7,7 @@ vi.mock("../engine/questionReuse.js", () => ({ hasReusableQuestionReview: (quest
 import { prepareObjectiveQuiz } from "../shell/features/objectives/quizLaunch.js";
 import { bankTarget, nextBankDifficulty, runQuestionBankJob } from "./cloudQuestionBank.js";
 import { createChainCall, createRoutingState, callCostUsd } from "./providerChain.js";
+import { encodeDocId as encodeKey } from "../idCodec.js";
 
 const userId = "u1";
 const input = { lectureId: "lec1", lectureTitle: "Porphyrias", blockId: "b1", objectives: Array.from({ length: 8 }, (_, i) => ({ id: `o${i}`, objective: `Objective ${i}` })), lectureText: "Heme synthesis text", atoms: [] };
@@ -45,6 +46,27 @@ describe("nextBankDifficulty", () => {
 });
 
 describe("runQuestionBankJob", () => {
+  it("extracts the lecture's concepts once, saves them, and writes at least two questions per concept", async () => {
+    const lectureText = `${"Heme synthesis teaching text. ".repeat(30)}\f${"Porphyria teaching text. ".repeat(30)}`;
+    const conceptReply = { concepts: Array.from({ length: 15 }, (_, i) => ({ name: `Concept ${words[i % words.length]} ${i}`, teaches: `Teaches idea ${i}`, pages: [1, 2], objectiveIds: [] })) };
+    const writer = { name: "w", provider: "ollama-cloud", model: "deepseek-v4-pro", complete: vi.fn(async () => ({ text: JSON.stringify(conceptReply), inputTokens: 6000, outputTokens: 1200 })) };
+    prepareObjectiveQuiz.mockImplementation(async (args, deps) => {
+      const targets = args.objectives.filter((objective) => String(objective.id).startsWith("concept:"));
+      expect(args.focusNotes).toContain("CONCEPT COVERAGE");
+      deps.onAccepted(Array.from({ length: args.questionCount }, (_, i) => ({ ...question(), objectiveIds: [targets[i % targets.length]?.id || "o0"] })));
+    });
+    const docs = new Map();
+    const result = await runQuestionBankJob({ userId, input: { ...input, lectureText }, docs, writeDoc: async () => {}, providers: { writer: [writer], reviewer: [writer] }, deadline: Date.now() + 540_000 });
+    expect(writer.complete).toHaveBeenCalledTimes(1);
+    expect(result).toEqual(expect.objectContaining({ status: "ready", target: 30, concepts: { source: "lecture", built: true, total: 15, covered: 15 } }));
+    const saved = docs.get(`users/${userId}/kv/${encodeKey("rxt-lecture-concepts-v1:lec1")}`);
+    expect(saved.concepts).toHaveLength(15);
+    // A second run reuses the saved list: no new extraction call.
+    writer.complete.mockClear();
+    await runQuestionBankJob({ userId, input: { ...input, lectureText }, docs, writeDoc: async () => {}, providers: { writer: [writer], reviewer: [writer] }, deadline: Date.now() + 540_000 });
+    expect(writer.complete).not.toHaveBeenCalled();
+  });
+
   it("runs rounds until the bank is full and saves in the app's shard format", async () => {
     prepareObjectiveQuiz.mockImplementation(async (args, deps) => { deps.onAccepted(Array.from({ length: args.questionCount }, question)); });
     const docs = new Map();
