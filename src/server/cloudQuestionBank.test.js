@@ -48,11 +48,14 @@ describe("nextBankDifficulty", () => {
 describe("runQuestionBankJob", () => {
   it("extracts the lecture's concepts once, saves them, and writes at least two questions per concept", async () => {
     const lectureText = `${"Heme synthesis teaching text. ".repeat(30)}\f${"Porphyria teaching text. ".repeat(30)}`;
-    const conceptReply = { concepts: Array.from({ length: 15 }, (_, i) => ({ name: `Concept ${words[i % words.length]} ${i}`, teaches: `Teaches idea ${i}`, pages: [1, 2], objectiveIds: [] })) };
+    const conceptReply = { concepts: Array.from({ length: 15 }, (_, i) => ({ name: `Concept ${words[i % words.length]} ${i}`, teaches: `Teaches idea ${i}`, pages: [1, 2], objectiveIds: i === 0 ? ["o1"] : [] })) };
     const writer = { name: "w", provider: "ollama-cloud", model: "deepseek-v4-pro", complete: vi.fn(async () => ({ text: JSON.stringify(conceptReply), inputTokens: 6000, outputTokens: 1200 })) };
     prepareObjectiveQuiz.mockImplementation(async (args, deps) => {
       const targets = args.objectives.filter((objective) => String(objective.id).startsWith("concept:"));
       expect(args.focusNotes).toContain("CONCEPT COVERAGE");
+      // Concept rounds target only the uncovered concepts, without the objective-parts gate.
+      expect(targets).toHaveLength(args.objectives.length);
+      expect(deps.ensureObjectiveParts).toBeUndefined();
       deps.onAccepted(Array.from({ length: args.questionCount }, (_, i) => ({ ...question(), objectiveIds: [targets[i % targets.length]?.id || "o0"] })));
     });
     const docs = new Map();
@@ -61,6 +64,11 @@ describe("runQuestionBankJob", () => {
     expect(result).toEqual(expect.objectContaining({ status: "ready", target: 30, concepts: { source: "lecture", built: true, total: 15, covered: 15 } }));
     const saved = docs.get(`users/${userId}/kv/${encodeKey("rxt-lecture-concepts-v1:lec1")}`);
     expect(saved.concepts).toHaveLength(15);
+    // Questions written against a concept are filed under its real objectives.
+    const bank = docs.get("users/u1/kv/rxt-gen-questions-v2%3Alec1%3A0");
+    expect(bank.length).toBeGreaterThanOrEqual(30);
+    expect(bank.every((q) => q.conceptId && !(q.objectiveIds || []).some((id) => String(id).startsWith("concept:")))).toBe(true);
+    expect(bank.filter((q) => q.conceptId === "c-concept-alpha-0").every((q) => q.objectiveIds.includes("o1"))).toBe(true);
     // A second run reuses the saved list: no new extraction call.
     writer.complete.mockClear();
     await runQuestionBankJob({ userId, input: { ...input, lectureText }, docs, writeDoc: async () => {}, providers: { writer: [writer], reviewer: [writer] }, deadline: Date.now() + 540_000 });

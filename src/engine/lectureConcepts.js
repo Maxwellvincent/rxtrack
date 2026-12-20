@@ -190,11 +190,12 @@ export function conceptAsObjective(concept, lectureId = null) {
   return {
     id: `concept:${concept.id}`, code: "", objective: `${concept.name}: ${concept.teaches || concept.name}`.slice(0, 300),
     ...(lectureId ? { linkedLecId: lectureId } : {}), conceptId: concept.id, _concept: true,
+    linkedObjectiveIds: (concept.objectiveIds || []).map(String),
   };
 }
 
 /** Focus note for a bank round: which concepts the questions must cover. */
 export function conceptFocusNote(concepts = []) {
   if (!concepts.length) return "";
-  return `CONCEPT COVERAGE (this round): write each question on one of these lecture concepts, spreading questions across them:\n${concepts.map((concept) => `- ${concept.name}: ${concept.teaches}${concept.keyTerms?.length ? ` (terms: ${concept.keyTerms.join(", ")})` : ""}`).join("\n")}`;
+  return `CONCEPT COVERAGE (this round): write each question on one of these lecture concepts, spreading questions across them:\n${concepts.map((concept) => `- ${concept.name}: ${concept.teaches}${concept.keyTerms?.length ? ` (terms: ${concept.keyTerms.join(", ")})` : ""}`).join("\n")}\nKey each answer to what the concept's own slides state. Do not key a downstream consequence the lecture does not teach (an accumulating substrate, a lab value moving up or down, a symptom) unless the slides say it; test a taught consequence instead.`;
 }

@@ -138,12 +138,17 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
       const history = generatedQuestions.questionsForAllLectures(userId);
       let roundAdded = 0, roundNotes = [];
       const focus = uncoveredConcepts().slice(0, CONCEPTS_PER_ROUND);
-      const conceptTargets = focus.filter((concept) => !concept.objectiveIds.length).map((concept) => conceptAsObjective(concept, lectureId));
+      // A concept round targets the uncovered concepts themselves. Passing every
+      // objective (with its first-pass parts gate) let that gate reject each
+      // concept-focused draft as "missed open part"; parts-first rounds resume
+      // once every concept has its questions.
+      const conceptRound = focus.length > 0;
+      const roundObjectives = conceptRound ? focus.map((concept) => conceptAsObjective(concept, lectureId)) : input.objectives;
       const difficulty = nextBankDifficulty({ lectureDifficulty: input.difficulty, byDifficulty, coldLevel });
       roundsByDifficulty[difficulty] = (roundsByDifficulty[difficulty] || 0) + 1;
       try {
         await prepareObjectiveQuiz({
-          objectives: [...input.objectives, ...conceptTargets], evidenceModel: evidence || undefined,
+          objectives: roundObjectives, evidenceModel: evidence || undefined,
           focusNotes: conceptFocusNote(focus),
           lectureTitle: input.lectureTitle || "Lecture", lectureText: input.lectureText, lectureIdHint: lectureId,
           blockId: input.blockId, atoms: input.atoms || [], userId,
@@ -154,13 +159,17 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, provid
         }, {
           ...QUESTION_PREPARATION_POLICY,
           callAIJSON, reviewAIJSON,
-          ensureObjectiveParts, maxPrepareAttempts: 1, prepareConcurrency: 2,
+          ensureObjectiveParts: conceptRound ? undefined : ensureObjectiveParts, maxPrepareAttempts: 1, prepareConcurrency: 2,
           maxPreparationMs: Math.min(300_000, remaining),
           onAccepted: (batch) => {
             const tagged = batch.map((question) => {
               const synthetic = (question.objectiveIds || []).map(String).find((id) => id.startsWith("concept:"));
               const conceptId = synthetic ? synthetic.slice("concept:".length) : conceptForQuestion(question, focus) || conceptForQuestion(question, conceptInfo.concepts);
-              return { ...question, preparedBy: "cloud-bank", ...(conceptId ? { conceptId } : {}) };
+              // File the question under the concept's real objectives so objective
+              // progress still counts it; keep it untagged to objectives if the concept has none.
+              const linked = conceptInfo.concepts.find((concept) => concept.id === conceptId)?.objectiveIds || [];
+              const objectiveIds = synthetic ? linked.map(String) : question.objectiveIds;
+              return { ...question, objectiveIds, preparedBy: "cloud-bank", ...(conceptId ? { conceptId } : {}) };
             });
             roundAdded += tagged.length;
             generatedQuestions.addQuestions(userId, lectureId, tagged);
