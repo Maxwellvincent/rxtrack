@@ -1,3 +1,4 @@
+import { orderTerms } from "./logic/termOrder.js";
 /**
  * Pure shaping helpers for the shell's data. No storage reads.
  *
@@ -12,7 +13,7 @@
 /** Flatten terms→blocks with term metadata + per-block lecture count. */
 export function flattenBlocks(terms, lectures) {
   const lecs = Array.isArray(lectures) ? lectures : [];
-  return (Array.isArray(terms) ? terms : []).flatMap((t) =>
+  return orderTerms(terms).flatMap((t) =>
     (t.blocks || []).map((b) => ({
       id: b.id,
       name: b.name,

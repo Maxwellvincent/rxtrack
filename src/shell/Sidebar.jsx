@@ -3,6 +3,8 @@ import { blockCoverage } from "./data.js";
 import { useBlocks } from "./hooks/useBlocks.js";
 import { useObjectives } from "./hooks/useObjectives.js";
 import * as termsStore from "../stores/terms.js";
+import { whenHydrated } from "../stores/whenHydrated.js";
+import { moveBlock, moveTerm } from "./logic/termOrder.js";
 import { AddBlockDialog } from "./AddBlockDialog.jsx";
 import { DeleteBlockDialog } from "./DeleteBlockDialog.jsx";
 import { RenameBlockDialog } from "./RenameBlockDialog.jsx";
@@ -18,6 +20,7 @@ import {
   toggleGroup,
 } from "./navPrefs.js";
 
+const MANAGE_ITEM = "block w-full px-5 py-2 text-left text-xs text-text-3 hover:bg-bg-elevated hover:text-text-1";
 const RAIL_KEY = "rxt-sidebar-collapsed";
 function readRail() {
   try {
@@ -38,6 +41,9 @@ export function Sidebar({ activeBlockId, onSelectBlock, onOpenPalette, userId = 
   const [childNames, setChildNames] = useState(["NB 1", "NB 2", "NB 3"]);
   const [savingGroup, setSavingGroup] = useState(false);
   const [groupError, setGroupError] = useState("");
+  const [managing, setManaging] = useState(false);
+  const [dragging, setDragging] = useState(null); // { kind: "term" | "block", id, over }
+  const [orderError, setOrderError] = useState("");
   const [addingBlock, setAddingBlock] = useState(false);
   const [deletingBlockId, setDeletingBlockId] = useState(null);
   const [renamingBlockId, setRenamingBlockId] = useState(null);
@@ -72,6 +78,55 @@ export function Sidebar({ activeBlockId, onSelectBlock, onOpenPalette, userId = 
 
   const othersCollapsed =
     activeTermId != null && byTerm.every((t) => t.id === activeTermId || collapsed.has(t.id));
+
+  const activeBlock = blocks.find((b) => b.id === activeBlockId) || null;
+  /** Run a Manage action and fold the menu away again. */
+  const pick = (action) => { setManaging(false); action(); };
+  const openSubBlocks = () => {
+    const active = blocks.find((b) => b.id === activeBlockId);
+    const term = byTerm.find((t) => t.id === active?.termId) || byTerm[0];
+    if (!term) return;
+    setOrganizeTerm(term);
+    setGroupTitle("Neuro & Behavior");
+    setChildNames(["NB 1", "NB 2", "NB 3"]);
+    setGroupError("");
+  };
+
+  const reorder = async (kind, fromId, toId) => {
+    setOrderError("");
+    try {
+      await whenHydrated([termsStore], userId);
+      const terms = termsStore.read(userId);
+      const next = (kind === "term" ? moveTerm : moveBlock)(terms, fromId, toId);
+      if (next !== terms) await termsStore.writeAwait(userId, next);
+    } catch (error) { setOrderError(error?.message || "Could not save the new order."); }
+  };
+
+  /**
+   * Drag handlers for one row; Alt+↑/↓ does the same from the keyboard.
+   * `siblings` are the ids it can trade places with, in the order shown.
+   */
+  const dragProps = (kind, id, siblings) => {
+    if (!userId) return {};
+    const from = dragging?.kind === kind ? siblings.indexOf(dragging.id) : -1;
+    const canDrop = from >= 0 && dragging.id !== id;
+    const over = canDrop && dragging.over === id;
+    return {
+      draggable: true,
+      title: "Drag to reorder (or Alt+↑ / Alt+↓)",
+      style: over ? { boxShadow: `inset 0 ${from < siblings.indexOf(id) ? "-2px" : "2px"} 0 var(--accent)` } : undefined,
+      onDragStart: (e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", id); setDragging({ kind, id, over: null }); },
+      onDragOver: (e) => { if (!canDrop) return; e.preventDefault(); if (!over) setDragging((d) => d && { ...d, over: id }); },
+      onDrop: (e) => { if (!canDrop) return; e.preventDefault(); setDragging(null); void reorder(kind, dragging.id, id); },
+      onDragEnd: () => setDragging(null),
+      onKeyDown: (e) => {
+        if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+        e.preventDefault();
+        const target = siblings[siblings.indexOf(id) + (e.key === "ArrowUp" ? -1 : 1)];
+        if (target) void reorder(kind, id, target);
+      },
+    };
+  };
 
   /* ── Collapsed rail — narrow icon strip ─────────────────────────────── */
   if (rail) {
@@ -170,7 +225,8 @@ export function Sidebar({ activeBlockId, onSelectBlock, onOpenPalette, userId = 
             <div key={term.id} className="mt-2 border-t border-border first:mt-0 first:border-t-0">
               <button
                 onClick={() => persist(toggleTerm(collapsed, term.id))}
-                title={collapsed.has(term.id) ? "Expand term" : "Collapse term"}
+                {...dragProps("term", term.id, byTerm.map((t) => t.id))}
+                aria-expanded={open}
                 className="flex w-full items-center justify-between px-4 pb-1.5 pt-4 font-mono text-[10.5px] font-semibold uppercase tracking-[0.14em] text-text-3 hover:text-text-2"
               >
                 <span className="flex items-center gap-1.5 truncate">
@@ -220,6 +276,7 @@ export function Sidebar({ activeBlockId, onSelectBlock, onOpenPalette, userId = 
                     <button
                       key={b.id}
                       onClick={() => onSelectBlock(b.id)}
+                      {...dragProps("block", b.id, group.title ? group.blocks.map((x) => x.id) : term.blocks.map((x) => x.id))}
                       className={[
                         "flex w-full items-center justify-between border-l-[3px] py-1.5 text-left text-[13px] transition-colors",
                         group.title ? "-ml-px pl-3 pr-2" : "px-4",
@@ -255,36 +312,25 @@ export function Sidebar({ activeBlockId, onSelectBlock, onOpenPalette, userId = 
         })}
       </div>
 
-      {/* Footer */}
-      <div className="flex items-center justify-between border-t border-border px-5 py-3 font-mono text-[13px] text-text-3">
-        <span>{blocks.length} blocks</span>
-        {byTerm.length > 1 && activeTermId && (
-          <button
-            onClick={() => persist(othersCollapsed ? new Set() : collapseAllExcept(byTerm, activeTermId))}
-            className="uppercase tracking-wider hover:text-text-2"
-          >
-            {othersCollapsed ? "show all" : "this term"}
-          </button>
-        )}
-      </div>
-      {userId && <button type="button" onClick={() => setAddingBlock(true)}
-        className="border-t border-border px-5 py-2 text-left text-xs text-text-3 hover:bg-bg-elevated hover:text-text-1">＋ New term or block…</button>}
+      {/* Footer: a <section>, because the phone layout hides the last <div>. */}
+      <section aria-label="Manage blocks" className="border-t border-border">
+        {orderError && <p role="alert" className="px-5 pt-2 text-xs text-bad">{orderError}</p>}
+        <button type="button" aria-expanded={managing} onClick={() => setManaging((v) => !v)}
+          className="flex w-full items-center justify-between px-5 py-2 font-mono text-[13px] text-text-3 hover:text-text-1">
+          <span>{blocks.length} blocks</span>
+          <span>Manage <span aria-hidden="true" className={"inline-block transition-transform " + (managing ? "" : "-rotate-90")}>▾</span></span>
+        </button>
+        {managing && <div className="border-t border-border pb-1">
+          {byTerm.length > 1 && activeTermId && <button type="button" onClick={() => pick(() => persist(othersCollapsed ? new Set() : collapseAllExcept(byTerm, activeTermId)))} className={MANAGE_ITEM}>
+            {othersCollapsed ? "▾ Show all terms" : "▸ Show only this term"}</button>}
+          {userId && <button type="button" onClick={() => pick(() => setAddingBlock(true))} className={MANAGE_ITEM}>＋ New term or block…</button>}
+          {byTerm.length > 0 && <button type="button" onClick={() => pick(openSubBlocks)} className={MANAGE_ITEM}>＋ Set up sub-blocks</button>}
+          {userId && activeBlock && <button type="button" onClick={() => pick(() => setRenamingBlockId(activeBlockId))} className={MANAGE_ITEM}>✎ Rename this block…</button>}
+          {userId && activeBlock && <button type="button" onClick={() => pick(() => setDeletingBlockId(activeBlockId))} className={MANAGE_ITEM + " hover:text-bad"}>✕ Delete this block…</button>}
+        </div>}
       {addingBlock && <AddBlockDialog userId={userId} onClose={() => setAddingBlock(false)} onAdded={(id) => { setAddingBlock(false); onSelectBlock(id); }} />}
-      {byTerm.length > 0 && <button type="button" onClick={() => {
-        const active = blocks.find((b) => b.id === activeBlockId);
-        const term = byTerm.find((t) => t.id === active?.termId) || byTerm[0];
-        if (!term) return;
-        setOrganizeTerm(term);
-        setGroupTitle("Neuro & Behavior");
-        setChildNames(["NB 1", "NB 2", "NB 3"]);
-        setGroupError("");
-      }} className="border-t border-border px-5 py-2 text-left text-xs text-text-3 hover:bg-bg-elevated hover:text-text-1">＋ Set up sub-blocks</button>}
-      {userId && activeBlockId && blocks.some((b) => b.id === activeBlockId) && <button type="button" onClick={() => setRenamingBlockId(activeBlockId)}
-        className="border-t border-border px-5 py-2 text-left text-xs text-text-3 hover:bg-bg-elevated hover:text-text-1">✎ Rename this block…</button>}
       {renamingBlockId && <RenameBlockDialog userId={userId} blockId={renamingBlockId} currentName={blocks.find((b) => b.id === renamingBlockId)?.name || ""}
         onClose={() => setRenamingBlockId(null)} onRenamed={() => setRenamingBlockId(null)} />}
-      {userId && activeBlockId && blocks.some((b) => b.id === activeBlockId) && <button type="button" onClick={() => setDeletingBlockId(activeBlockId)}
-        className="border-t border-border px-5 py-2 text-left text-xs text-text-3 hover:bg-bg-elevated hover:text-bad">✕ Delete this block…</button>}
       {deletingBlockId && <DeleteBlockDialog userId={userId} blockId={deletingBlockId} onClose={() => setDeletingBlockId(null)}
         onDeleted={(id) => { setDeletingBlockId(null); const next = blocks.find((b) => b.id !== id); if (next) onSelectBlock(next.id); }} />}
       {organizeTerm && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget && !savingGroup) setOrganizeTerm(null); }}>
@@ -327,6 +373,7 @@ export function Sidebar({ activeBlockId, onSelectBlock, onOpenPalette, userId = 
           }} className="rounded bg-accent px-3 py-2 text-sm font-semibold text-white disabled:opacity-60">{savingGroup ? "Saving…" : "Save sub-blocks"}</button></div>
         </section>
       </div>}
+      </section>
     </aside>
   );
 }

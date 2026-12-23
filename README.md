@@ -456,16 +456,20 @@ blocks and objectives come back.
 dates lectures uploaded earlier that have none, and records IMCQs and quiz due dates. A block has one exam date, the next
 exam still to come; import again after the midterm to point the plan at the final.
 
-**Add a term or block** (sidebar → "＋ New term or block…", `AddBlockDialog.jsx` +
+**Side menu order** (`logic/termOrder.js`): terms sort by number, unnumbered ones last, until one is dragged; then
+the learner's order is kept (`position` on the term). Blocks drag within their term, sub-blocks within their group.
+Alt+↑/↓ on a focused row does the same. The block actions below sit behind **Manage** at the bottom of the side menu.
+
+**Add a term or block** (sidebar → Manage → "＋ New term or block…", `AddBlockDialog.jsx` +
 `logic/addBlock.js`): creates an empty block in an existing term or a new one and opens it.
 
-**Rename a block** (sidebar → "✎ Rename this block…", `RenameBlockDialog.jsx` +
+**Rename a block** (sidebar → Manage → "✎ Rename this block…", `RenameBlockDialog.jsx` +
 `logic/renameBlock.js`): changes only the block's name in `rxt-terms`; its id, lectures, banks,
 reports and practice history stay attached. The comprehensive-prep page (block id `cbse-prep`)
 shows its block name as the heading, in session titles and on its bank-upload link, so renaming
 it (e.g. to "BSCE Prep") renames the page.
 
-**Delete a block** (sidebar → "✕ Delete this block…", `DeleteBlockDialog.jsx` +
+**Delete a block** (sidebar → Manage → "✕ Delete this block…", `DeleteBlockDialog.jsx` +
 `shell/logic/deleteBlock.js`): shows how many lectures and objectives go (and how many objectives
 have practice on record), downloads a JSON backup (lectures with their text, facts and images, plus
 the objectives), and deletes only after the block name is typed. Lectures and objectives
