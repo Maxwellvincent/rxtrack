@@ -32,6 +32,9 @@ describe("course-site file names", () => {
     ["2026-DLA_9_Ethical and Legal Issues in End of Life.pdf", "DLA", 9, "Ethical and Legal Issues in End of Life"],
     ["BPM 502_DLA_08_Organization_Delivery_Healthcare_Services.pdf", "DLA", 8, "Organization Delivery Healthcare Services"],
     ["2026_DLA_Communication and Empathy.pdf", "DLA", null, "Communication and Empathy"],
+    ["DLA - Communication and Empathy (2026).pdf", "DLA", null, "Communication and Empathy"],
+    ["DLA (2026) - Communication and Empathy.pdf", "DLA", null, "Communication and Empathy"],
+    ["Lecture 03 - Micro I Bacteriology (2026).pdf", "LEC", 3, "Micro I Bacteriology"],
   ])("%s", (name, type, number, title) => {
     expect(parseLectureFilename(name)).toMatchObject({ type, number, title });
   });

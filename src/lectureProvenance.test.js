@@ -19,6 +19,8 @@ describe("lecture provenance", () => {
     expect(guessSource([null, "2026-07-14", "2026-06-08"], now)).toEqual({ source: PRIOR_TERM, label: "Jun 2026 term" });
     expect(guessSource(["2026-12-20"], now).source).toBe(OFFICIAL);
     expect(guessSource([null], now).source).toBe(OFFICIAL);
+    expect(guessSource([null], now, [2025])).toEqual({ source: PRIOR_TERM, label: "2025 term" });
+    expect(guessSource([null], now, [null, 2026]).source).toBeNull();
   });
 
   it("hides objectives of a lecture not taught this term, including ones merged into it", () => {

@@ -23,6 +23,7 @@ import {
   buildLectureRecord,
   buildLectureFromExtraction,
   filenameDate,
+  filenameYear,
   parseLectureFilename,
 } from "../../logic/lectureIngest.js";
 import {
@@ -91,7 +92,7 @@ export function BulkImportModal({ blockId, termId = null, userId = null, onClose
         return;
       }
       setSkipped(raw.length - picked.length);
-      const guess = guessSource(picked.map((file) => filenameDate(file.name)));
+      const guess = guessSource(picked.map((file) => filenameDate(file.name)), new Date(), picked.map((file) => filenameYear(file.name)));
       const next = planFor(picked, guess.source);
       console.log("[bulk-import] kept", picked.length, "of", raw.length, "→ planned", next.length);
       if (!next.length) {
@@ -190,7 +191,7 @@ export function BulkImportModal({ blockId, termId = null, userId = null, onClose
   const runnable = useMemo(() => plan.filter((p) => p.action !== "keep" && (p.action !== "duplicate" || includeDuplicates)), [plan, includeDuplicates]);
 
   const run = useCallback(() => {
-    if (!runnable.length) return;
+    if (!runnable.length || !source) return;
     cancelled.current = false;
     setRunning(true); setError(""); setSummary("");
     const total = runnable.length;
@@ -211,7 +212,7 @@ export function BulkImportModal({ blockId, termId = null, userId = null, onClose
       },
     });
     onClose?.();
-  }, [runnable, importOne, userId, onImported, onClose]);
+  }, [runnable, source, importOne, userId, onImported, onClose]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={running ? undefined : onClose}>
@@ -262,7 +263,7 @@ export function BulkImportModal({ blockId, termId = null, userId = null, onClose
 
         {plan.length > 0 && (
           <fieldset className="mb-3 rounded-lg border border-border p-3 text-[13px] text-text-2" disabled={running}>
-            <legend className="px-1 text-xs text-text-3">Where are these from?</legend>
+            <legend className="px-1 text-xs text-text-3">Where are these from?{!source && " Pick one to import."}</legend>
             <label className="flex cursor-pointer items-center gap-2">
               <input type="radio" name="lecture-source" checked={source === OFFICIAL} onChange={() => chooseSource(OFFICIAL)} className="accent-accent" />
               This term&apos;s course
@@ -327,7 +328,7 @@ export function BulkImportModal({ blockId, termId = null, userId = null, onClose
         )}
 
         <div className="flex gap-2">
-          <Button onClick={run} disabled={!runnable.length || running}>
+          <Button onClick={run} disabled={!runnable.length || !source || running}>
             {running ? "Importing…" : `Import ${runnable.length || ""}`.trim()}
           </Button>
           {running && (

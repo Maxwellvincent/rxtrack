@@ -44,13 +44,25 @@ function parseCourseSiteName(filename) {
   };
 }
 
+/** A year in brackets, as the Downloads automation writes it: "(2026)". */
+const YEAR_TAG = /\s*[([](20\d{2})(?:-\d{2}-\d{2})?[)\]]\s*/g;
+
+/** The year a file name is tagged with, or null. */
+export function filenameYear(filename) {
+  const tag = [...String(filename || "").matchAll(YEAR_TAG)][0];
+  return tag ? Number(tag[1]) : null;
+}
+
 /** The teaching date a course-site filename starts with, or null. */
 export function filenameDate(filename) {
   return String(filename || "").match(/^(20\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?=[\s_-])/)?.[1] || null;
 }
 
 /** "MSK Lecture 27 - Histology of the Skin.md" → type LEC, number 27, title. */
-export function parseLectureFilename(filename) {
+export function parseLectureFilename(rawFilename) {
+  // "(2026)" says which year's deck this is. It is not a number, and left in
+  // the title it would stop next year's copy matching the same lecture.
+  const filename = String(rawFilename || "").replace(YEAR_TAG, " ").replace(/\s+(?=\.\w+$)/, "").replace(/\s{2,}/g, " ").trim();
   const courseSite = parseCourseSiteName(filename);
   if (courseSite) return courseSite;
 

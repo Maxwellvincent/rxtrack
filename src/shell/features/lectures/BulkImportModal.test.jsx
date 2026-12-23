@@ -26,3 +26,15 @@ it("spots an earlier term's decks and lets the learner say otherwise", async () 
   expect(official.checked).toBe(true);
   expect(host.querySelector('[aria-label="Name for this source"]')).toBeNull();
 });
+
+it("asks which term when a file only carries this year's tag", async () => {
+  const host = document.createElement("div");
+  await act(async () => { createRoot(host).render(<BulkImportModal blockId="b" termId="t" userId="u1" />); });
+  const input = host.querySelector('input[type="file"]');
+  Object.defineProperty(input, "files", { value: [new File(["x"], `DLA - Communication and Empathy (${new Date().getFullYear()}).pdf`)] });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  const importButton = [...host.querySelectorAll("button")].find((b) => b.textContent.startsWith("Import"));
+  expect(importButton.disabled).toBe(true);
+  await act(async () => { host.querySelectorAll('input[name="lecture-source"]')[1].click(); });
+  expect(importButton.disabled).toBe(false);
+});

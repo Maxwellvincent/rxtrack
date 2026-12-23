@@ -30,9 +30,13 @@ export function provenanceFor(source, { label = "", now = new Date() } = {}) {
 /**
  * Best first guess for a set of files, from the teaching dates in their names:
  * a term lasts under two months, so older dates mean an earlier term's decks.
+ * With only a "(2026)" tag, a past year is an earlier term, but the current
+ * year could be either, so `source` is null and the learner has to say.
  */
-export function guessSource(dates, now = new Date()) {
+export function guessSource(dates, now = new Date(), years = []) {
   const known = (dates || []).filter(Boolean).sort();
+  const year = known.length ? null : Math.max(0, ...years.filter(Boolean));
+  if (year) return year < now.getFullYear() ? { source: PRIOR_TERM, label: `${year} term` } : { source: null, label: `${year} term` };
   if (!known.length || now - new Date(`${known[known.length - 1]}T12:00:00`) < 60 * 86400000) return { source: OFFICIAL, label: "" };
   const month = new Date(`${known[0]}T12:00:00`).toLocaleDateString("en-US", { month: "short", year: "numeric" });
   return { source: PRIOR_TERM, label: `${month} term` };
