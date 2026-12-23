@@ -6,7 +6,7 @@ import { installDomStorage } from "../stores/testEnv.js";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const saved = vi.hoisted(() => ({ lectures: [], stores: {}, ok: true }));
 vi.mock("../firebaseData.js", () => ({ saveLectureToCloud: async (_u, l) => { saved.lectures.push(l); return { saved: saved.ok }; } }));
-const cloud = (name, empty) => ({ read: () => empty, isHydrated: () => true, write: async (_u, v) => { saved.stores[name] = v; } });
+const cloud = (name, empty) => ({ read: () => empty, isHydrated: () => true, readError: () => null, write: async (_u, v) => { saved.stores[name] = v; } });
 vi.mock("../stores/terms.js", () => cloud("terms", []));
 vi.mock("../stores/examDates.js", () => cloud("examDates", {}));
 // No open page reads assessments, so nothing has started loading them yet.
