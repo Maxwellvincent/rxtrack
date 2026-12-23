@@ -51,7 +51,7 @@ function nextStudyStep(row) {
 }
 
 function readFilterPrefs(blockId) {
-  const defaults = { filter: "active", activityType: "all", search: "", sort: "urgency", week: "all", showAllLectures: false };
+  const defaults = { filter: "active", activityType: "all", search: "", sort: "lecture", week: "all", showAllLectures: false };
   try {
     if (typeof localStorage === "undefined") return defaults;
     const saved = JSON.parse(localStorage.getItem(filterPrefsKey(blockId)) || "{}");
@@ -59,7 +59,10 @@ function readFilterPrefs(blockId) {
       filter: FILTERS.includes(saved.filter) ? saved.filter : defaults.filter,
       activityType: ACTIVITY_TYPES.includes(saved.activityType) ? saved.activityType : defaults.activityType,
       search: typeof saved.search === "string" ? saved.search : defaults.search,
-      sort: SORT_LABELS[saved.sort] ? saved.sort : defaults.sort,
+      // Priority was once the default and got saved with every other filter, so it
+      // counts as a choice only when it was picked from the menu.
+      sort: SORT_LABELS[saved.sort] && (saved.sort !== "urgency" || saved.sortChosen) ? saved.sort : defaults.sort,
+      sortChosen: saved.sortChosen === true,
       week: typeof saved.week === "string" ? saved.week : defaults.week,
       showAllLectures: typeof saved.showAllLectures === "boolean" ? saved.showAllLectures : defaults.showAllLectures,
     };
@@ -577,7 +580,7 @@ export function LectureList({
               <option value="all">All weeks</option>
               {weeks.map((item) => <option key={item.key} value={item.key}>{item.label}{item.range ? ` · ${item.range}` : ""} ({item.count})</option>)}
             </select>
-            <select aria-label="Sort lectures" value={sort} onChange={(e) => { setSort(e.target.value); saveFilterPrefs(blockId, { sort: e.target.value }); }} className="min-h-9 rounded border border-border bg-bg px-2 text-sm">
+            <select aria-label="Sort lectures" value={sort} onChange={(e) => { setSort(e.target.value); saveFilterPrefs(blockId, { sort: e.target.value, sortChosen: true }); }} className="min-h-9 rounded border border-border bg-bg px-2 text-sm">
               {Object.entries(SORT_LABELS).map(([key, label]) => <option key={key} value={key}>Sort: {label}</option>)}
             </select>
             {weekRows.length > 0 && <label className="ml-auto flex items-center gap-2 text-sm text-text-2">

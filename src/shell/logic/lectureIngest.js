@@ -376,6 +376,8 @@ function normalizeTitle(value) {
   return String(value || "")
     .replace(/\.[a-z0-9]+$/i, "")
     .replace(/^\s*(?:lecture|lec|dla|clin|sg|lab|us|imcq)\s*0*\d*\s*[-–—:]?\s*/i, "")
+    // A department tag some copies of a file name keep and others lose.
+    .replace(/^\s*(?:PUBH|ETHC)\b[\s_:–—-]*/, "")
     .trim()
     .toLowerCase();
 }

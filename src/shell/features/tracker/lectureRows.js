@@ -207,9 +207,10 @@ export function matchesSearch(row, search) {
 
 export const SORTS = {
   repairs: (a, b) => (b.repairCount || 0) - (a.repairCount || 0) || b.urgency - a.urgency,
-  // Default: the same ranking Today uses, so the two surfaces agree.
+  // The ranking Today and the Focus tab use.
   urgency: (a, b) => b.urgency - a.urgency,
-  lecture: (a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || a.title.localeCompare(b.title),
+  // The Library default: lectures in number order, then DLAs in theirs.
+  lecture: (a, b) => (b.type === "LEC") - (a.type === "LEC") || a.type.localeCompare(b.type) || (a.number ?? Infinity) - (b.number ?? Infinity) || a.title.localeCompare(b.title),
   coverage: (a, b) => (a.coverage ?? -1) - (b.coverage ?? -1),
   recent: (a, b) => String(b.lastActivityDate || "").localeCompare(String(a.lastActivityDate || "")),
   date: (a, b) => (a.availableDate?.getTime?.() ?? Infinity) - (b.availableDate?.getTime?.() ?? Infinity) || SORTS.lecture(a, b),

@@ -66,6 +66,12 @@ describe("loading an earlier term, then the real one", () => {
     expect(objectiveLectureNumberConflict({ lectureNumber: 12 }, lecture)).toBe(true);
   });
 
+  it("matches a title whether or not it kept its department tag", () => {
+    const old = uploaded("prior", 2, "PUBH - Biostatistics - Probability", { lectureType: "DLA" });
+    const [row] = planBulkImport([file("DLA 03_PUBH_Biostatistics - Probability.pdf")], [old], "b", { source: OFFICIAL });
+    expect(row).toMatchObject({ action: "fill", fillsId: "prior", movedFrom: 2 });
+  });
+
   it("does not overwrite a different uploaded lecture that has the same number", () => {
     const old = uploaded("prior", 5, "Virology");
     expect(old.chunks).toEqual([]);

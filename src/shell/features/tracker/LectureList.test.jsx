@@ -205,6 +205,28 @@ describe("LectureList focusLectureId (Task 12, Part B2)", () => {
     reopened.unmount();
   });
 
+  it("lists the library in number order until another sort is picked", () => {
+    const today = baseTodayReturn();
+    today.context.lectures = [[3, "DLA"], [1, "DLA"], [2, "LEC"], [2, "DLA"], [1, "LEC"]].map(([n, type]) => ({ ...makeLecture(`${type}${n}`, `Topic ${n}`), lectureNumber: n, lectureType: type }));
+    useTodayMock.mockReturnValue(today);
+    // Saved by an earlier version, where priority was the default and not a choice.
+    localStorage.setItem(`rxt-lecture-list-prefs:${BLOCK}`, JSON.stringify({ filter: "all", sort: "urgency" }));
+    const props = { blockId: BLOCK, userId: "u1", onStudyLecture: vi.fn(), onStartObjectiveQuiz: vi.fn() };
+    const open = () => {
+      const view = render(<LectureList {...props} />);
+      act(() => Array.from(view.host.querySelectorAll('[role="tab"]')).find((tab) => tab.textContent.startsWith("Library")).click());
+      return { ...view, select: view.host.querySelector('select[aria-label="Sort lectures"]') };
+    };
+    const first = open();
+    expect(first.select.value).toBe("lecture");
+    expect(first.host.textContent.match(/(?:LEC|DLA) \d/g)).toEqual(["LEC 1", "LEC 2", "DLA 1", "DLA 2", "DLA 3"]);
+    act(() => { first.select.value = "urgency"; first.select.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    first.unmount();
+    const again = open();
+    expect(again.select.value).toBe("urgency");
+    again.unmount();
+  });
+
   it("restores the selected school-week filter after leaving and reopening the list", () => {
     const props = { blockId: BLOCK, userId: "u1", onStudyLecture: vi.fn(), onStartObjectiveQuiz: vi.fn() };
     const first = render(<LectureList {...props} />);
