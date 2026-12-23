@@ -448,6 +448,11 @@ another block and skip it unless the learner explicitly includes it. The legacy 
 lectures from the local shadow copy; the cloud is authoritative for them, which is what let deleted
 blocks and objectives come back.
 
+**Import a schedule** (⋯ → Import schedule, `ScheduleImportModal.jsx`): a BPM2 schedule `.md`, or a course calendar
+`.ics` (`schedule/icsToSchedule.js`: "BPM3 Lecture 01" events become block BPM 3 in Term 3). Adds dated lecture slots,
+dates lectures uploaded earlier that have none, and records IMCQs and quiz due dates. A block has one exam date, the next
+exam still to come; import again after the midterm to point the plan at the final.
+
 **Add a term or block** (sidebar → "＋ New term or block…", `AddBlockDialog.jsx` +
 `logic/addBlock.js`): creates an empty block in an existing term or a new one and opens it.
 

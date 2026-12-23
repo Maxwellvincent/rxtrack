@@ -3,10 +3,16 @@
 // Non-destructive: reuses existing blocks/lectures by identity, never clobbers
 // uploaded lectures. The UI writes the result back + pushes to the cloud.
 
+
+
+import { isRemoved } from "../lectureProvenance.js";
+
 const defaultId = () =>
   (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "b" + Math.random().toString(36).slice(2));
 
-const norm = (s) => String(s || "").trim().toLowerCase();
+// "BPM 3" and "BPM3" are the same block.
+const norm = (s) => String(s || "").replace(/\s+/g, "").toLowerCase();
+const isLec = (l) => (l.lectureType || "LEC") === "LEC";
 
 // Firestore rejects `undefined`. Coerce undefined → null on shallow object fields
 // so both our new stubs and any pre-existing lectures push cleanly.
@@ -24,7 +30,7 @@ export function mergeScheduleIntoStores(blocks, existing, opts = {}) {
   // blockId → [{activity, number, date, start, end, location}]. Replaced per
   // block on re-import: the schedule .md is the source of truth for them.
   const assessments = { ...(existing.assessments || {}) };
-  const summary = { blocksAdded: 0, blocksUpdated: 0, examDatesSet: 0, lecturesAdded: 0, assessmentsSet: 0 };
+  const summary = { blocksAdded: 0, blocksUpdated: 0, examDatesSet: 0, lecturesAdded: 0, lecturesDated: 0, assessmentsSet: 0 };
 
   let term = terms.find((t) => norm(t.name) === norm(termName));
   if (!term) { term = { id: idgen(), name: termName, color, blocks: [] }; terms.push(term); }
@@ -32,7 +38,9 @@ export function mergeScheduleIntoStores(blocks, existing, opts = {}) {
 
   // Index existing lectures by blockId+number so we never re-add or clobber one.
   const lecKey = (blockId, number) => `${blockId}::${number}`;
-  const haveLec = new Set(lectures.map((l) => lecKey(l.blockId, l.lectureNumber)));
+  // DLA 03 is not Lecture 03, and a lecture dropped from the term holds no slot.
+  const haveLec = new Map(lectures.map((l, i) => [l, i]).filter(([l]) => isLec(l) && !isRemoved(l)).map(([l, i]) => [lecKey(l.blockId, l.lectureNumber), i]));
+  const changedLectureIds = [];
 
   for (const desc of blocks) {
     let block = term.blocks.find((b) => norm(b.name) === norm(desc.name));
@@ -59,10 +67,22 @@ export function mergeScheduleIntoStores(blocks, existing, opts = {}) {
 
     for (const lec of desc.lectures || []) {
       const k = lecKey(block.id, lec.number);
-      if (haveLec.has(k)) continue;
-      haveLec.add(k);
+      if (haveLec.has(k)) {
+        // Uploaded before the schedule was: it only lacks its date. A date it
+        // already has may be the learner's own edit, so that stays.
+        const index = haveLec.get(k);
+        if (lec.date && !lectures[index].lectureDate) {
+          lectures[index] = { ...lectures[index], lectureDate: lec.date };
+          changedLectureIds.push(lectures[index].id);
+          summary.lecturesDated += 1;
+        }
+        continue;
+      }
+      haveLec.set(k, lectures.length);
+      const id = idgen();
+      changedLectureIds.push(id);
       lectures.push({
-        id: idgen(), blockId: block.id, termId: term.id, lectureType: "LEC", lectureNumber: lec.number,
+        id, blockId: block.id, termId: term.id, lectureType: "LEC", lectureNumber: lec.number,
         filename: `${desc.system} LEC ${String(lec.number).padStart(2, "0")}`,
         // `lectureDate` is the field every consumer reads (App's getAvailableDate,
         // shell/logic/schedule.js, Tracker). This used to write only `date`, which
@@ -84,5 +104,5 @@ export function mergeScheduleIntoStores(blocks, existing, opts = {}) {
     return noUndef({ ...l, termId });
   });
 
-  return { terms, examDates, lectures: cleanLectures, assessments, summary };
+  return { terms, examDates, lectures: cleanLectures, assessments, changedLectureIds, summary };
 }
