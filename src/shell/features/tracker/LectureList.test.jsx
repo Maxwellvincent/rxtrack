@@ -42,6 +42,7 @@ vi.mock("../../logic/lectureStatus.js", async (importOriginal) => ({
   setLectureConfirmation: (...args) => setConfirmationMock(...args),
 }));
 
+const { __setQuestionBankJobsForTests } = await import("../../reserve/cloudQuestionBank.js");
 const { LectureList } = await import("./LectureList.jsx");
 
 function render(ui) {
@@ -310,6 +311,19 @@ describe("LectureList focusLectureId (Task 12, Part B2)", () => {
     expect(host.querySelector('[role="dialog"]').textContent).toMatch(/Lecture One/);
     expect(host.querySelector('[role="dialog"]').textContent).toMatch(/Lecture Two/);
     expect(deleteLecturesFullyMock).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it("shows each lecture's question bank count without opening it", () => {
+    __setQuestionBankJobsForTests("u1", [["lec-1", { status: "running", target: 60 }]]);
+    const { host, unmount } = render(
+      <LectureList blockId={BLOCK} userId="u1" onStudyLecture={vi.fn()} onStartObjectiveQuiz={vi.fn()} onBack={vi.fn()} />
+    );
+    act(() => Array.from(host.querySelectorAll('[role="tab"]')).find((tab) => tab.textContent.startsWith("Library")).click());
+    expect(host.textContent.match(/Bank: 0\/60 ready · building in the cloud/g)).toHaveLength(1);
+    act(() => __setQuestionBankJobsForTests("u1", [["lec-1", { status: "ready", target: 60 }], ["lec-2", { status: "queued", target: 40 }]]));
+    expect(host.textContent).toMatch(/Bank: 0\/40 ready · building/);
+    act(() => __setQuestionBankJobsForTests("u1", []));
     unmount();
   });
 

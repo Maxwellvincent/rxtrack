@@ -16,6 +16,7 @@ import { REVIEW_TARGET, reviewLabel } from "../lectures/lectureReviewDays.js";
 import * as questionBanksStore from "../../../stores/questionBanks.js";
 import * as questionBankMetaStore from "../../../stores/questionBankMeta.js";
 import { schoolQuestionsByLecture, schoolQuestionSummary } from "../lectures/lectureSchoolQuestions.js";
+import { BankCount } from "../../reserve/BankCount.jsx";
 import { RenameLecture } from "../lectures/RenameLecture.jsx";
 import { useToday } from "../today/useToday.js";
 import { useLectureQuestionStats } from "../../hooks/useLectureQuestionStats.js";
@@ -168,7 +169,8 @@ function Row({ row, userId, stats, reviewDays = null, schoolQuestions = null, on
               <span role="img" aria-label={`${practiced} of ${row.total} objectives practiced`} className="inline-block h-1.5 w-16 overflow-hidden rounded-full bg-border"><span className="block h-full bg-accent" style={{ width: `${pct}%` }} /></span>
               {practiced}/{row.total} practiced
             </span> : <span>No objectives linked</span>}
-            <span>{answered ? `${answered} q · ${accuracy}%` : "No questions yet"}</span>
+            <span>{answered ? `${answered} q · ${accuracy}%` : "None answered yet"}</span>
+            <BankCount userId={userId} lectureId={row.lectureId} />
             {row.struggling > 0 && <span>⚠ {row.struggling} weak</span>}
             {row.mastered > 0 && <span>✓ {row.mastered} ready</span>}
             {row.repairCount > 0 && <span>◈ {row.repairCount} repairs</span>}
