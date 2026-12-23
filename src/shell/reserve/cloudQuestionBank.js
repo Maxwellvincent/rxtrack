@@ -17,6 +17,8 @@ import { objectivesWithPracticeEvidence } from "../../engine/objectivePractice.j
 import { selectBlockObjectives, selectLectureObjectives } from "../logic/objectives.js";
 import { resolveDefaultDifficulty } from "../features/objectives/quizLaunch.js";
 import { loadLecture } from "../features/lectures/lectureStudy.js";
+import { hasLectureContent } from "../logic/lectureIngest.js";
+import { isUnconfirmed } from "../../lectureProvenance.js";
 import { reserveLectures } from "./questionReserve.js";
 
 const TICK_MS = 2 * 60_000;
@@ -25,9 +27,14 @@ const PER_TICK = 2;
 // Resend a lecture's snapshot when it is this old, so new objectives or edits reach the bank.
 const REFRESH_INPUT_MS = 3 * 24 * 60 * 60_000;
 const UNAVAILABLE_PAUSE_MS = 60 * 60_000;
+const NOT_READY_PAUSE_MS = 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+/** New unconfirmed lectures started per day: a whole term is ready in about two weeks. */
+export const UNCONFIRMED_PER_DAY = 5;
 
 // ── Job status store: users/<uid>/questionBankJobs, live ───────────────────
 let jobs = new Map();
+let jobsLoaded = false; // until the first snapshot, "no job" may only mean "not known yet"
 let watchedUser = null;
 let unsubscribe = null;
 const listeners = new Set();
@@ -38,6 +45,7 @@ function watch(userId) {
   unsubscribe?.();
   watchedUser = userId;
   jobs = new Map();
+  jobsLoaded = false;
   unsubscribe = null;
   if (!userId || !db) return;
   try {
@@ -45,6 +53,7 @@ function watch(userId) {
       const next = new Map();
       snap.forEach((doc) => { const data = doc.data() || {}; next.set(data.lectureId || decodeDocId(doc.id), data); });
       jobs = next;
+      jobsLoaded = true;
       emit();
     }, (error) => console.warn("cloud question bank status:", error?.message || error));
   } catch (error) {
@@ -63,7 +72,7 @@ export function useQuestionBankJob(userId, lectureId) {
 /** Test seam. */
 export function __setQuestionBankJobsForTests(userId, entries) {
   unsubscribe?.(); unsubscribe = null;
-  watchedUser = userId; jobs = new Map(entries); emit();
+  watchedUser = userId; jobs = new Map(entries); jobsLoaded = true; emit();
 }
 
 /** A queued or running cloud job: the in-app builder leaves that lecture alone. */
@@ -77,6 +86,28 @@ export function needsCloudEnqueue(job, now = Date.now()) {
   if (cloudBankActive(job)) return false;
   if (Number(job.ready) >= Number(job.target) && Number(job.target) > 0) return false;
   return now - (Number(job.inputUpdatedAtMs) || 0) > REFRESH_INPUT_MS;
+}
+
+/**
+ * The next earlier-term lecture to build while nothing more urgent is waiting,
+ * or null. A whole term of decks arrives at once, so these go one at a time, in
+ * course order, a few a day: never while any bank is building, and not again
+ * today once the spending cap was reached.
+ */
+export function nextUnconfirmedLecture(lectures = [], { blockId, jobs: known, now = Date.now(), skip = () => false }) {
+  const all = [...known.values()];
+  if (all.some(cloudBankActive)) return null;
+  if (all.some((job) => job.status === "capped" && now - (Number(job.finishedAtMs) || 0) < DAY_MS)) return null;
+  const mine = lectures.filter((l) => l?.id && l.blockId === blockId && isUnconfirmed(l) && hasLectureContent(l));
+  const startedToday = mine.filter((l) => now - (Number(known.get(l.id)?.inputUpdatedAtMs) || 0) < DAY_MS).length;
+  if (startedToday >= UNCONFIRMED_PER_DAY) return null;
+  const isLec = (l) => (l.lectureType || "LEC") === "LEC";
+  return mine
+    .filter((l) => needsCloudEnqueue(known.get(l.id), now) && !skip(l))
+    // Lectures with nothing yet come before ones being topped up.
+    .sort((a, b) => known.has(a.id) - known.has(b.id)
+      || (a.lectureNumber ?? Infinity) - (b.lectureNumber ?? Infinity) || 0
+      || isLec(b) - isLec(a))[0] || null;
 }
 
 /** Short text for a lecture: "Bank: 54/60 ready · building in the cloud". */
@@ -116,6 +147,7 @@ export async function enqueueQuestionBank(input) {
 /**
  * Mount once in the shell. Sends recently uploaded and upcoming lectures to the
  * cloud bank, a couple at a time, whenever their bank has no fresh snapshot.
+ * With none of those waiting, it works slowly through unconfirmed lectures.
  */
 export function useCloudQuestionBank({ userId, blockId, lectures, objectives, enabled = true, deps = {} }) {
   const inputs = useRef({});
@@ -132,17 +164,23 @@ export function useCloudQuestionBank({ userId, blockId, lectures, objectives, en
       if (!alive || running || !uid || !objs || Date.now() < pausedUntil) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       const now = Date.now();
+      const recentlySent = (lecture) => now - (sent.current.get(lecture.id) || 0) <= REFRESH_INPUT_MS;
       const due = reserveLectures(all || [], { blockId: bid, now })
-        .filter((lecture) => now - (sent.current.get(lecture.id) || 0) > REFRESH_INPUT_MS)
+        .filter((lecture) => !recentlySent(lecture))
         .filter((lecture) => needsCloudEnqueue(readQuestionBankJob(uid, lecture.id), now))
         .slice(0, PER_TICK);
+      if (!due.length && jobsLoaded) {
+        const slow = nextUnconfirmedLecture(all || [], { blockId: bid, jobs, now, skip: recentlySent });
+        if (slow) due.push(slow);
+      }
       if (!due.length) return;
       running = true;
       try {
         for (const lecture of due) {
           sent.current.set(lecture.id, now);
           const input = await build({ userId: uid, blockId: bid, lecture, objectives: objs, evidence: learnerEvidenceStore.read(uid) });
-          if (!input) continue;
+          // Its text or objectives may still be on their way: look again in an hour.
+          if (!input) { sent.current.set(lecture.id, now - REFRESH_INPUT_MS + NOT_READY_PAUSE_MS); continue; }
           await enqueue(input);
         }
       } catch (error) {

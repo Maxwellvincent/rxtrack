@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bankStatusLabel, cloudBankActive, needsCloudEnqueue } from "./cloudQuestionBank.js";
+import { bankStatusLabel, cloudBankActive, needsCloudEnqueue, nextUnconfirmedLecture, UNCONFIRMED_PER_DAY } from "./cloudQuestionBank.js";
 
 const now = Date.parse("2026-12-17T12:00:00Z");
 const day = 24 * 60 * 60_000;
@@ -35,5 +35,37 @@ describe("bankStatusLabel", () => {
 describe("cloudBankActive", () => {
   it("is true only while queued or running", () => {
     expect(["queued", "running", "ready", "short", undefined].map((status) => cloudBankActive({ status }))).toEqual([true, true, false, false, false]);
+  });
+});
+
+describe("nextUnconfirmedLecture", () => {
+  const lec = (id, lectureNumber, extra = {}) => ({ id, blockId: "b", lectureType: "LEC", lectureNumber, confirmation: "unconfirmed", uploadedAt: "x", ...extra });
+  const lectures = [
+    lec("noNumber", null), lec("dla1", 1, { lectureType: "DLA" }), lec("l2", 2), lec("l1", 1),
+    lec("slot", 0, { uploadedAt: undefined }), lec("mine", 0, { confirmation: "confirmed" }), lec("gone", 0, { confirmation: "removed" }), lec("other", 0, { blockId: "x" }),
+  ];
+  const next = (jobs, extra) => nextUnconfirmedLecture(lectures, { blockId: "b", jobs: new Map(Object.entries(jobs)), now, ...extra })?.id ?? null;
+  const done = { status: "ready", ready: 60, target: 60, inputUpdatedAtMs: now - 2 * day };
+
+  it("goes through uploaded unconfirmed lectures in course order", () => {
+    expect(next({})).toBe("l1");
+    expect(next({ l1: done })).toBe("dla1");
+    expect(next({ l1: done, dla1: done })).toBe("l2");
+    expect(next({ l1: done, dla1: done, l2: done })).toBe("noNumber");
+    expect(next({ l1: done, dla1: done, l2: done, noNumber: done })).toBeNull();
+    expect(next({}, { skip: (l) => l.id === "l1" })).toBe("dla1");
+  });
+
+  it("waits while any bank is building, and for a day after the spending cap", () => {
+    expect(next({ elsewhere: { status: "running" } })).toBeNull();
+    expect(next({ elsewhere: { status: "capped", finishedAtMs: now - 1000 } })).toBeNull();
+    expect(next({ elsewhere: { status: "capped", finishedAtMs: now - 2 * day } })).toBe("l1");
+  });
+
+  it("starts only a few a day", () => {
+    const many = Array.from({ length: 10 }, (_, i) => lec(`n${i}`, i + 1));
+    const jobs = new Map(many.slice(0, UNCONFIRMED_PER_DAY).map((l) => [l.id, { ...done, inputUpdatedAtMs: now - 1000 }]));
+    expect(nextUnconfirmedLecture(many, { blockId: "b", jobs, now })).toBeNull();
+    expect(nextUnconfirmedLecture(many, { blockId: "b", jobs, now: now + day }).id).toBe(`n${UNCONFIRMED_PER_DAY}`);
   });
 });

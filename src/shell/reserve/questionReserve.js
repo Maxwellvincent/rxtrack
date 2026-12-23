@@ -55,7 +55,8 @@ const time = value => {
  *
  * A prior-term lecture does not count as a recent upload until it is confirmed:
  * loading a whole term of old decks would otherwise start a paid question bank
- * for each. It is still picked up when Today plans it or its date is near.
+ * for each. It is still picked up when Today plans it or its date is near, and
+ * the cloud bank works through the rest slowly (nextUnconfirmedLecture).
  */
 export function reserveLectures(lectures = [], { blockId, now = Date.now(), priorityIds = [] } = {}) {
   const inBlock = lectures.filter(lecture => lecture?.id && !isRemoved(lecture) && (!blockId || lecture.blockId === blockId));
