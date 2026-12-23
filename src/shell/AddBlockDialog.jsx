@@ -1,5 +1,6 @@
 import { useState } from "react";
 import * as termsStore from "../stores/terms.js";
+import { whenHydrated } from "../stores/whenHydrated.js";
 import { addBlockToTerms } from "./logic/addBlock.js";
 
 const NEW_TERM = "";
@@ -15,7 +16,7 @@ export function AddBlockDialog({ userId, onClose, onAdded, deps = {} }) {
     event.preventDefault(); setError(""); setBusy(true);
     try {
       // The save replaces the whole term list, so never build it from a list that hasn't loaded.
-      if (terms.isHydrated && !terms.isHydrated(userId)) throw new Error("Your terms are still loading. Try again in a moment.");
+      await whenHydrated([terms], userId, deps.wait);
       const next = addBlockToTerms(terms.read(userId), { termId: termId || null, termName, blockName });
       await terms.writeAwait(userId, next.terms);
       onAdded?.(next.blockId);

@@ -24,6 +24,7 @@ import { sessionBytes, MAX_EXAM_SESSION_BYTES } from "./examSessions.js";
 import { lectureMetaForCloud, stripLectureBodyForLocalCache } from "./shell/logic/lectureMetaCache.js";
 import { hasLectureMetadata } from "./shell/logic/lectureCloudRecord.js";
 import { stripUndefined } from "./stores/cloudBase.js";
+import { selectDocuments } from "./firestoreSelect.js";
 
 // SP1 T0.3: shared-data keys are owned by src/stores/*. Values reaching here are
 // ALREADY merged by this module's own merge fns — whose argument order differs
@@ -632,8 +633,45 @@ export async function pushAllLocalDataToCloud(userId) {
 
 // ─── PULL SUPABASE DATA TO LOCAL ─────────────────────
 
+const PULLED_UID_KEY = "rxt-last-pulled-uid";
+
+/**
+ * Whether this browser already holds this learner's lectures and blocks from an
+ * earlier visit, so the app can open on them while the pull refreshes behind.
+ */
+export function hasPulledBefore(userId) {
+  try { return localStorage.getItem(PULLED_UID_KEY) === userId && !!storeForKey("rxt-lec-meta").read(userId)?.length; }
+  catch { return false; }
+}
+
+/**
+ * The cloud's lecture list, keeping what the learner changed on this device
+ * while it was downloading: rows added or edited since `before`, and deletions.
+ */
+export function withLocalChanges(fromCloud, before, current) {
+  const was = new Map((before || []).map((l) => [l.id, JSON.stringify(l)]));
+  const now = new Map((current || []).map((l) => [l.id, l]));
+  const inCloud = new Set(fromCloud.map((l) => l.id));
+  const changed = (l) => l && was.get(l.id) !== JSON.stringify(l);
+  return [
+    ...fromCloud.filter((l) => now.has(l.id) || !was.has(l.id)).map((l) => (changed(now.get(l.id)) ? now.get(l.id) : l)),
+    ...(current || []).filter((l) => !inCloud.has(l.id) && changed(l)),
+  ];
+}
+
+/** Lecture documents without their slide text; whole documents if that read fails. */
+async function readLectureRecords(userId) {
+  try { return await selectDocuments(userId, "lectures", ["data"]); }
+  catch (error) {
+    console.warn("lecture list: field read failed, downloading whole lectures", error?.message);
+    const snap = await getDocs(collection(db, "users", userId, "lectures"));
+    return snap.docs.map((d) => ({ id: decodeDocId(d.id), data: d.data() }));
+  }
+}
+
 export async function pullAllDataFromCloud(userId) {
   if (!userId) return {};
+  const lecturesBefore = storeForKey("rxt-lec-meta").read(userId) || [];
 
   console.log("Pulling data for user:", userId);
 
@@ -642,20 +680,20 @@ export async function pullAllDataFromCloud(userId) {
   // even if e.g. state/terms is missing (independent-pull requirement).
   // These reads are independent: avoid three extra network round trips before
   // the shell can use the merged metadata. No writes begin until all succeed.
-  const [[terms,perf,comp,weak,tracker],objsSnap,lecsSnap,kvSnap]=await Promise.all([
+  const [[terms,perf,comp,weak,tracker],objsSnap,lectureRecords,kvSnap]=await Promise.all([
     Promise.all([
       readDoc(stateRef(userId,"terms")),readDoc(stateRef(userId,"performance")),
       readDoc(stateRef(userId,"completion")),readDoc(stateRef(userId,"weak_concepts")),
       readDoc(stateRef(userId,"tracker")),
     ]),
     getDocs(collection(db,"users",userId,"objectives")),
-    getDocs(collection(db,"users",userId,"lectures")),
+    readLectureRecords(userId),
     getDocs(query(collection(db,"users",userId,"kv"),limit(1))),
   ]);
 
   if (
     terms == null && perf == null && comp == null && weak == null && tracker == null &&
-    objsSnap.empty && lecsSnap.empty && kvSnap.empty
+    objsSnap.empty && !lectureRecords.length && kvSnap.empty
   ) {
     console.log("No cloud data found — skipping pull");
     return { empty: true };
@@ -671,13 +709,12 @@ export async function pullAllDataFromCloud(userId) {
   // Lectures: cloud adds to local, local stubs preserved. All slide text stays
   // in Firestore and is fetched on demand by Study; the list store is metadata
   // only so a large active block cannot exhaust the browser storage quota.
-  if (!lecsSnap.empty) {
+  if (lectureRecords.length) {
     // Belt and braces with the tombstone deletes on push: a doc this device
     // already buried must not walk back in from a stale cloud copy.
     const buried = readLectureTombstoneIds();
-    const fromCloud = lecsSnap.docs.filter((d) => !buried.has(decodeDocId(d.id)) && hasLectureMetadata(d.data())).map((d) => {
-      const v = d.data();
-      const lec = stripLectureBodyForLocalCache({ ...(v.data || {}), id: decodeDocId(d.id) });
+    const fromCloud = lectureRecords.filter((d) => !buried.has(d.id) && hasLectureMetadata(d.data)).map((d) => {
+      const lec = stripLectureBodyForLocalCache({ ...(d.data.data || {}), id: d.id });
       // Full slide text is fetched from the lecture document when Study opens.
       // Keeping every active-term deck's chunks in this metadata array exhausted
       // localStorage for large blocks and prevented the following objective pull.
@@ -686,7 +723,8 @@ export async function pullAllDataFromCloud(userId) {
     // Uploads are confirmed in Firestore before they reach this cache, so a
     // lecture missing from the cloud was deleted; keeping it locally let the
     // next push recreate it.
-    storeForKey("rxt-lec-meta").writeCloudSaved(userId, fromCloud);
+    const lectures = storeForKey("rxt-lec-meta");
+    lectures.writeCloudSaved(userId, withLocalChanges(fromCloud, lecturesBefore, lectures.read(userId)));
   }
 
   // Objectives: merge per block using same merge function as push
@@ -730,6 +768,8 @@ export async function pullAllDataFromCloud(userId) {
     persistLocal("rxt-tracker-v2", merged);
   }
 
+  try { localStorage.setItem(PULLED_UID_KEY, userId); } catch { /* full storage: next visit waits for the pull again */ }
+
   // Pull user_kv in background — non-blocking
   pullUserKvFromCloud(userId).catch(() => {});
 
@@ -748,26 +788,25 @@ export async function pullAllDataFromCloud(userId) {
 export async function pullUserKvFromCloud(userId) {
   if (!userId) return;
   try {
-    const snap = await getDocs(collection(db, "users", userId, "kv"));
-    if (snap.empty) return;
+    // Names first: most of this collection is question and slide caches that are
+    // never restored here, and downloading them all slowed every visit.
+    const names = (await selectDocuments(userId, "kv")).map((d) => d.id);
+    for (const key of names.filter(isCloudServedKey)) {
+      try { localStorage.removeItem(key); localStorage.removeItem(`rxt:${userId}:${key}`); } catch { /* best effort */ }
+    }
+    const hasLocalCopy = (key) => localStorage.getItem(key) != null || localStorage.getItem(`rxt:${userId}:${key}`) != null;
+    const wanted = names.filter((key) => !isCloudServedKey(key) && (!SKIP_ON_PULL.has(key) || hasLocalCopy(key)));
+    const docs = (await Promise.all(wanted.map((key) => getDocFromServer(doc(db, "users", userId, "kv", encodeDocId(key)))))).filter((d) => d.exists());
     let count = 0;
     let quotaFull = false;
-    snap.docs.forEach((d) => {
+    docs.forEach((d) => {
       if (quotaFull) return;
       const val = d.data()?.data;
       if (val == null) return;
       const key = decodeDocId(d.id);
-      if (isCloudServedKey(key)) {
-        // Signed-in reads of these keys come from Firestore only; a local copy
-        // is an older cloud snapshot that no reader uses.
-        if (snap.metadata?.fromCache === false) {
-          try { localStorage.removeItem(key); localStorage.removeItem(`rxt:${userId}:${key}`); } catch { /* best effort */ }
-        }
-        return;
-      }
       if (SKIP_ON_PULL.has(key)) {
         // Only redundant, byte-identical cloud copies can be reclaimed.
-        if (snap.metadata?.fromCache === false && snap.metadata?.hasPendingWrites === false) {
+        if (d.metadata?.fromCache === false && d.metadata?.hasPendingWrites === false) {
           releaseConfirmedCloudCopy(key, val);
           releaseConfirmedCloudCopy(`rxt:${userId}:${key}`, val);
         }

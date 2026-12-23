@@ -9,7 +9,11 @@ vi.mock("../firebaseData.js", () => ({ saveLectureToCloud: async (_u, l) => { sa
 const cloud = (name, empty) => ({ read: () => empty, isHydrated: () => true, write: async (_u, v) => { saved.stores[name] = v; } });
 vi.mock("../stores/terms.js", () => cloud("terms", []));
 vi.mock("../stores/examDates.js", () => cloud("examDates", {}));
-vi.mock("../stores/assessments.js", () => cloud("assessments", {}));
+// No open page reads assessments, so nothing has started loading them yet.
+vi.mock("../stores/assessments.js", () => {
+  let started = false;
+  return { ...cloud("assessments", {}), read: () => { started = true; return {}; }, isHydrated: () => started };
+});
 
 const lecturesStore = await import("../stores/lectures.js");
 const { ScheduleImportModal } = await import("./ScheduleImportModal.jsx");
@@ -28,6 +32,7 @@ async function importCalendar() {
   const input = host.querySelector('input[type="file"]');
   Object.defineProperty(input, "files", { value: [{ name: "t3.ics", text: async () => ICS }] });
   await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 120)); });
   expect(host.textContent).toContain("under Term 3");
   await act(async () => { [...host.querySelectorAll("button")].find((b) => b.textContent.startsWith("Confirm")).click(); });
   return host;

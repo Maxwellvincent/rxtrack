@@ -56,6 +56,35 @@ describe.skipIf(!globalThis.process?.env?.FIRESTORE_EMULATOR_HOST || !globalThis
     expect(JSON.parse(localStorage.getItem("rxt-question-notes"))).toEqual({ note: "hello" });
   });
 
+  it("the lecture list is read without slide text, and matches a whole-document read", async () => {
+    await signInWithEmailAndPassword(auth, "d@d.com", "pw1234");
+    const { selectDocuments } = await import("./firestoreSelect.js");
+    const { saveLectureToCloud, pullAllDataFromCloud, hasPulledBefore } = await import("./firebaseData");
+    const lecture = { id: "lec 1/a%b.c", blockId: "b1", termId: "t1", lectureTitle: "Micro", lectureNumber: 3, score: 0.5, confirmedAt: null, isOn: true, tags: ["x", { y: 1 }], none: [] };
+    await saveLectureToCloud(uid, { ...lecture, chunks: [{ markdown: "SLIDE TEXT ".repeat(1000) }] });
+    const rows = await selectDocuments(uid, "lectures", ["data"]);
+    expect(rows.find((r) => r.id === lecture.id).data).toEqual({ data: lecture });
+
+    localStorage.clear();
+    expect(hasPulledBefore(uid)).toBe(false);
+    await pullAllDataFromCloud(uid);
+    expect(hasPulledBefore(uid)).toBe(true);
+    expect(hasPulledBefore("someone-else")).toBe(false);
+    const { read } = await import("./stores/lectures.js");
+    expect(read(uid).find((l) => l.id === lecture.id)).toEqual(lecture);
+  });
+
+  it("the background pull leaves question caches in the cloud", async () => {
+    await __test.writeDoc(doc(db, "users", uid, "kv", __test.encodeDocId("rxt-gen-questions-v2:lec1:0")), { q: 1 });
+    await __test.writeDoc(doc(db, "users", uid, "kv", __test.encodeDocId("rxt-question-notes")), { note: "kept" });
+    localStorage.clear();
+    localStorage.setItem("rxt-gen-questions-v2:lec1:0", "old copy");
+    const { pullUserKvFromCloud } = await import("./firebaseData");
+    await pullUserKvFromCloud(uid);
+    expect(localStorage.getItem("rxt-gen-questions-v2:lec1:0")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("rxt-question-notes"))).toEqual({ note: "kept" });
+  });
+
   it("saveMcqBankEntry then pull restores the question", async () => {
     // The previous test signed in as a different user (kvonly@d.com) —
     // restore auth to the original `uid` before writing to its subtree,

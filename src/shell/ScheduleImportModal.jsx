@@ -10,6 +10,7 @@ import * as termsStore from "../stores/terms.js";
 import * as examDatesStore from "../stores/examDates.js";
 import * as lecturesStore from "../stores/lectures.js";
 import * as assessmentsStore from "../stores/assessments.js";
+import { whenHydrated } from "../stores/whenHydrated.js";
 
 function downloadIcs(events, name) {
   const ics = scheduleToIcs(events, { calName: name });
@@ -31,10 +32,6 @@ function downloadIcs(events, name) {
  * existing block as new.
  */
 function buildPreview(text, defaultTermName, userId) {
-  // The merge writes whole lists back, so never compute it from ones still loading.
-  for (const store of [termsStore, examDatesStore, assessmentsStore]) {
-    if (userId && store.isHydrated && !store.isHydrated(userId)) throw new Error("Your terms are still loading. Try again in a moment.");
-  }
   const isIcs = /^\s*BEGIN:VCALENDAR/i.test(text);
   const events = isIcs ? parseIcs(text) : parseSchedule(text);
   const calendar = isIcs ? icsToSchedule(events) : null;
@@ -62,7 +59,8 @@ export function ScheduleImportModal({ userId, termName = "Term 2", onClose }) {
     if (!file) return;
     setFileName(file.name);
     try {
-      const md = await file.text();
+      // The merge writes whole lists back, so never compute it from ones still loading.
+      const [md] = await Promise.all([file.text(), whenHydrated([termsStore, examDatesStore, assessmentsStore], userId)]);
       const p = buildPreview(md, termName, userId);
       if (!p.blocks.length) throw new Error("No blocks found — is this a course schedule (.ics or .md)?");
       setPreview(p);
@@ -111,7 +109,7 @@ export function ScheduleImportModal({ userId, termName = "Term 2", onClose }) {
 
         {!done && (
           <label className="mb-4 flex cursor-pointer items-center justify-between rounded-lg border-2 border-dashed border-border px-4 py-3 text-sm hover:border-border-strong">
-            <span className="text-text-2">{fileName || "Choose schedule .ics / .md / .txt"}</span>
+            <span className="text-text-2">{fileName ? `${fileName}${!preview && !error ? " · reading…" : ""}` : "Choose schedule .ics / .md / .txt"}</span>
             <span className="font-mono text-[12px] text-text-3">browse</span>
             <input type="file" accept=".ics,.md,.markdown,.txt" className="hidden"
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onFile(f); }} />

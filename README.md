@@ -219,7 +219,10 @@ notes stay on the Firestore lecture document, and the teaching map is cached as
 matching reads via `teachingMapForMatching`). Lecture pushes drop `teachingMapIndex`
 (`lectureMetaForCloud`) because a merge would replace the cloud map's `sections` array. The sign-in
 `kv` pull does not restore cloud-served caches (`isCloudServedKey` in `stores/capped.js`: question
-bank shards, bank analyses, atom indexes) and removes copies an older pull left behind. Rules:
+bank shards, bank analyses, atom indexes, generated-question shards) and removes copies an older pull left behind.
+**Opening the app**: a browser that has loaded this account before opens at once on its cached lectures and refreshes in
+the background (`hasPulledBefore`); a first visit waits up to 8 s. The lecture list and `kv` names are read through the
+REST API with a field list (`firestoreSelect.js`), because the web SDK would download every deck's slide text. Rules:
 `firestore.rules`, `storage.rules` (owner-only folders: `lecture-images/`, `question-images/`,
 `exam-sources/`, `lecture-sources/`, and the upload-only PDF inbox `users/{uid}/ocr-inbox/` the OCR
 functions read and delete); indexes: `firestore.indexes.json`. Storage

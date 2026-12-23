@@ -24,7 +24,7 @@ import { TabBar } from "./TabBar.jsx";
 import { CommandPalette } from "../ui/CommandPalette.jsx";
 import { Button } from "../ui/Button.jsx";
 import { PracticeModeTabs } from "./features/lectures/PracticeModeTabs.jsx";
-import { signInWithGoogle, signOut, onAuthChange, completeRedirectSignIn, pullAllDataFromCloud } from "../firebaseData.js";
+import { signInWithGoogle, signOut, onAuthChange, completeRedirectSignIn, hasPulledBefore, pullAllDataFromCloud } from "../firebaseData.js";
 const AnkiSyncModal=lazy(()=>import("../AnkiSyncModal.jsx"));
 const ScheduleImportModal=lazy(()=>import("./ScheduleImportModal.jsx").then(m=>({default:m.ScheduleImportModal})));
 const ObjectivesContainer=lazy(()=>import("./features/objectives/ObjectivesContainer.jsx").then(m=>({default:m.ObjectivesContainer})));
@@ -142,6 +142,12 @@ export default function Shell() {
       // event and leave the successful user staring at the sign-in screen.
       const generation = ++bootGeneration;
       if (!uid) { if (alive) { setUserId(null); setPhase("signedout"); } return; }
+      // Been here before: open on what this browser has, and refresh behind it.
+      if (hasPulledBefore(uid)) {
+        if (alive) { setUserId(uid); setPhase("ready"); }
+        pullAllDataFromCloud(uid).catch((e) => console.warn("cloud pull failed", e?.message));
+        return;
+      }
       if (alive) { setUserId(uid); setPhase("loading"); }
       // Never hang on a slow/stuck cloud query — proceed after 8s with whatever loaded.
       const timeout = new Promise((res) => setTimeout(res, 8000));

@@ -13,7 +13,7 @@ const T2 = { id: "t2", name: "Term 2", blocks: [{ id: "b", name: "BPM 2" }] };
 
 async function open(terms, onAdded = vi.fn()) {
   const host = document.createElement("div"); document.body.append(host); root = createRoot(host);
-  await act(async () => root.render(<AddBlockDialog userId="u" onAdded={onAdded} deps={{ terms }} />));
+  await act(async () => root.render(<AddBlockDialog userId="u" onAdded={onAdded} deps={{ terms, wait: { timeoutMs: 0, pollMs: 0 } }} />));
   const type = (label, value) => act(async () => {
     const input = host.querySelector(`[aria-label="${label}"]`);
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value);
@@ -37,8 +37,9 @@ it("creates a term with its first block and leaves the others alone", async () =
 it("does not save over a term list that has not loaded", async () => {
   const terms = { read: () => [], isHydrated: () => false, writeAwait: vi.fn() };
   const { host } = await open(terms);
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
   expect(terms.writeAwait).not.toHaveBeenCalled();
-  expect(host.querySelector('[role="alert"]').textContent).toContain("still loading");
+  expect(host.querySelector('[role="alert"]').textContent).toContain("could not be loaded");
 });
 
 it("adds to an existing term by id or by name, and refuses a duplicate block", () => {
