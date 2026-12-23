@@ -13,6 +13,7 @@ import { useObjectives } from "../../hooks/useObjectives.js";
 import { useObjectivesWithParts } from "../../hooks/useObjectiveParts.js";
 
 const NO_OBJECTIVES = [];
+import { withoutRemovedObjectives } from "../../../lectureProvenance.js";
 import { useStoreResource } from "../../hooks/useStoreResource.js";
 import { useWeakConcepts } from "../../hooks/useWeakConcepts.js";
 import { blockReadinessSummary } from "./blockReadiness.js";
@@ -31,6 +32,7 @@ export function BlockReadinessDashboard({ blockId, userId, onStudyLecture, compa
   const questionHistory = useQuestionPractice(userId, blockId);
   const practiceSummary = useMemo(() => questionProgress(questionHistory.studyAnswers, questionHistory.sessions, {}, questionHistory.manualEntries, questionHistory.historicalStudy), [questionHistory.studyAnswers, questionHistory.sessions, questionHistory.manualEntries, questionHistory.historicalStudy]);
   const lectures = useLectures(blockId, userId);
+  const allLectures = useLectures(blockId, userId, { includeRemoved: true });
   const objectives = useObjectives(blockId, userId);
   const questionStats = useLectureQuestionStats(userId);
   const weakConcepts = useWeakConcepts(blockId, userId);
@@ -39,7 +41,8 @@ export function BlockReadinessDashboard({ blockId, userId, onStudyLecture, compa
   const ratings = useStoreResource(questionRatingsStore, userId);
   const learnerEvidence = useStoreResource(learnerEvidenceStore, userId);
   // Objective parts: readiness uses the same every-part rule as the lecture and exam pages.
-  const objectivesWithParts = useObjectivesWithParts(userId, objectives.data || NO_OBJECTIVES, learnerEvidence.data?.learningJournal);
+  const taughtObjectives = useMemo(() => withoutRemovedObjectives(objectives.data || NO_OBJECTIVES, allLectures.data), [objectives.data, allLectures.data]);
+  const objectivesWithParts = useObjectivesWithParts(userId, taughtObjectives, learnerEvidence.data?.learningJournal);
   const [sessionState, setSessionState] = useState({ key: null, sessions: [], error: false });
   const [refresh, setRefresh] = useState(0);
 

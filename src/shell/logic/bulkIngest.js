@@ -11,7 +11,8 @@ import { stripLectureBodyForLocalCache } from "./lectureMetaCache.js";
  *
  * Pure. The caller owns extraction, the store writes and the AI passes.
  */
-import { findFillTarget, findLectureInOtherBlocks, parseLectureFilename, upsertLecture } from "./lectureIngest.js";
+import { OFFICIAL } from "../../lectureProvenance.js";
+import { filenameDate, findFillTarget, findLectureInOtherBlocks, parseLectureFilename, upsertLecture, wouldDowngrade } from "./lectureIngest.js";
 import { cleanLectureTitle } from "../../lectureTitle.js";
 
 
@@ -64,7 +65,7 @@ export function selectBestFiles(files) {
  * Duplicate filenames inside one selection collapse to the first — picking a
  * folder twice should not queue every lecture twice.
  */
-export function planBulkImport(files, existingLectures, blockId, { otherLectures = [] } = {}) {
+export function planBulkImport(files, existingLectures, blockId, { otherLectures = [], source = null } = {}) {
   const seen = new Set();
   const plan = [];
 
@@ -75,7 +76,7 @@ export function planBulkImport(files, existingLectures, blockId, { otherLectures
     seen.add(key);
 
     const { type, number, title } = parseLectureFilename(name);
-    const candidate = { blockId, lectureType: type, lectureNumber: number, lectureTitle: title };
+    const candidate = { blockId, lectureType: type, lectureNumber: number, lectureTitle: title, ...(source ? { contentSource: source } : {}) };
     const existing = findFillTarget(existingLectures || [], candidate);
     // Already uploaded to another block: skipped unless the learner includes it.
     const duplicate = existing ? null : findLectureInOtherBlocks(otherLectures, candidate);
@@ -88,10 +89,15 @@ export function planBulkImport(files, existingLectures, blockId, { otherLectures
       lectureTitle: title,
       // "fill" is the normal case for a scheduled block: the row exists with
       // its date, and the upload is the content it has been waiting for.
-      action: existing ? "fill" : duplicate ? "duplicate" : "add",
+      // "keep" is a prior-term file for a lecture this term already supplied.
+      action: wouldDowngrade(existing, candidate) ? "keep" : existing ? "fill" : duplicate ? "duplicate" : "add",
       duplicateOf: duplicate ? { id: duplicate.id, blockId: duplicate.blockId } : null,
       fillsId: existing?.id ?? null,
       fillsDate: existing?.lectureDate ?? null,
+      // Set when this term gives a prior-term lecture under a new number.
+      movedFrom: existing?.lectureNumber != null && number != null && existing.lectureNumber !== number ? existing.lectureNumber : null,
+      // Only this term's own files date a lecture; an old deck's date is last term's.
+      lectureDate: source === OFFICIAL ? filenameDate(name) : null,
       status: "queued",
     });
   }
@@ -109,8 +115,9 @@ export function summarizePlan(plan) {
   const add = (plan || []).filter((p) => p.action === "add").length;
   const fill = (plan || []).filter((p) => p.action === "fill").length;
   const duplicate = (plan || []).filter((p) => p.action === "duplicate").length;
+  const keep = (plan || []).filter((p) => p.action === "keep").length;
   const dated = (plan || []).filter((p) => p.fillsDate).length;
-  return { total: (plan || []).length, add, fill, dated, duplicate };
+  return { total: (plan || []).length, add, fill, dated, duplicate, ...(keep ? { keep } : {}) };
 }
 
 /**
@@ -122,6 +129,15 @@ export function summarizePlan(plan) {
  */
 export function toLocalRow(lecture) {
   return { ...stripLectureBodyForLocalCache(lecture), chunks: [] };
+}
+
+/**
+ * Put one saved lecture into the list as it is now. Imports run several at a
+ * time, so the list each one started from is stale by the time it saves.
+ */
+export function withSavedLecture(lectures, row) {
+  const list = lectures || [];
+  return list.some((l) => l.id === row.id) ? list.map((l) => (l.id === row.id ? row : l)) : [...list, row];
 }
 
 /** Add or replace in the local list, reusing the one upsert rule. */

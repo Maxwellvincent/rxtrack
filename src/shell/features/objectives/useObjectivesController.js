@@ -31,7 +31,9 @@ export function useObjectivesController(blockId, userId) {
   // The whole map: the commands own the per-block slot (legacy `msk`,
   // imported/extracted buckets), so selecting per block here would fight them.
   const objectivesRes = useObjectives(null, userId);
-  const lecturesRes = useLectures(blockId, userId);
+  // Includes lectures dropped from this term: "delete unlinked" must not treat
+  // their objectives as orphans.
+  const lecturesRes = useLectures(blockId, userId, { includeRemoved: true });
   const performanceRes = usePerformance(userId);
   const learnerEvidenceRes = useStoreResource(learnerEvidenceStore, userId);
 

@@ -18,6 +18,18 @@ describe("question reserve planning", () => {
     expect(picked.map(item => item.id)).toEqual(["uploaded", "tomorrow", "lastweek"]);
   });
 
+  it("does not build for a freshly loaded earlier-term lecture until it is confirmed", () => {
+    const createdAt = now - 3600000;
+    const picked = reserveLectures([
+      lecture("unconfirmed", { createdAt, confirmation: "unconfirmed" }),
+      lecture("scheduled", { createdAt, confirmation: "unconfirmed", lectureDate: "2027-01-20" }),
+      lecture("soon", { createdAt, confirmation: "unconfirmed", lectureDate: "2026-12-06" }),
+      lecture("confirmed", { createdAt: now - 40 * 86400000, confirmation: "confirmed", confirmedAt: new Date(createdAt).toISOString() }),
+      lecture("removed", { createdAt, confirmation: "removed", lectureDate: "2026-12-06" }),
+    ], { blockId: "b", now });
+    expect(picked.map(item => item.id).sort()).toEqual(["confirmed", "soon"]);
+  });
+
   it("fills every lecture to the first target before growing any to the ceiling", () => {
     const ready = { a: 25, b: 10 };
     const lectures = [lecture("a"), lecture("b")];

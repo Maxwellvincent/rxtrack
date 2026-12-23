@@ -22,6 +22,7 @@ import { callAIJSON } from "../../../aiClient.js";
 import {
   buildLectureRecord,
   buildLectureFromExtraction,
+  filenameDate,
   parseLectureFilename,
 } from "../../logic/lectureIngest.js";
 import {
@@ -31,7 +32,9 @@ import {
   selectBestFiles,
   summarizePlan,
   toLocalRow,
+  withSavedLecture,
 } from "../../logic/bulkIngest.js";
+import { guessSource, OFFICIAL, PRIOR_TERM, provenanceFor } from "../../../lectureProvenance.js";
 import { startBackgroundJob } from "../../backgroundJobs.js";
 
 const STATUS_LABEL = {
@@ -45,6 +48,9 @@ const STATUS_LABEL = {
 
 export function BulkImportModal({ blockId, termId = null, userId = null, onClose, onImported, onCombineParts = null }) {
   const [plan, setPlan] = useState([]);
+  const [files, setFiles] = useState([]);
+  const [source, setSource] = useState(OFFICIAL);
+  const [sourceLabel, setSourceLabel] = useState("");
   const [rows, setRows] = useState({}); // filename -> { status, note }
   const [running, setRunning] = useState(false);
   const [skipped, setSkipped] = useState(0);
@@ -55,6 +61,16 @@ export function BulkImportModal({ blockId, termId = null, userId = null, onClose
   const cancelled = useRef(false);
 
   const counts = useMemo(() => summarizePlan(plan), [plan]);
+
+  const planFor = useCallback((chosen, from) => {
+    const existing = lecturesStore.read(userId) || [];
+    return planBulkImport(chosen, existing.filter((l) => l.blockId === blockId), blockId, { otherLectures: existing, source: from });
+  }, [blockId, userId]);
+
+  const chooseSource = useCallback((from) => {
+    setSource(from);
+    if (files.length) setPlan(planFor(files, from));
+  }, [files, planFor]);
 
   const onFiles = useCallback(
     (fileList) => {
@@ -69,22 +85,23 @@ export function BulkImportModal({ blockId, termId = null, userId = null, onClose
       }
       // Pick the folder and you get the PDFs, the markdown and marker's
       // per-document subfolders all at once; keep one file per lecture.
-      const files = selectBestFiles(raw);
-      if (!files.length) {
+      const picked = selectBestFiles(raw);
+      if (!picked.length) {
         setError(`Nothing importable in those ${raw.length} files — expected .md, .txt or .pdf.`);
         return;
       }
-      setSkipped(raw.length - files.length);
-      const existing = lecturesStore.read(userId) || [];
-      const next = planBulkImport(files, existing.filter((l) => l.blockId === blockId), blockId, { otherLectures: existing });
-      console.log("[bulk-import] kept", files.length, "of", raw.length, "→ planned", next.length);
+      setSkipped(raw.length - picked.length);
+      const guess = guessSource(picked.map((file) => filenameDate(file.name)));
+      const next = planFor(picked, guess.source);
+      console.log("[bulk-import] kept", picked.length, "of", raw.length, "→ planned", next.length);
       if (!next.length) {
-        setError(`Could not read a lecture number or title from any of those ${files.length} files.`);
+        setError(`Could not read a lecture number or title from any of those ${picked.length} files.`);
         return;
       }
+      setFiles(picked); setSource(guess.source); setSourceLabel(guess.label);
       setPlan(next);
     },
-    [blockId, userId]
+    [planFor]
   );
 
   const setRow = useCallback((filename, patch) => {
@@ -106,19 +123,20 @@ export function BulkImportModal({ blockId, termId = null, userId = null, onClose
           useLlm,
         });
         const quality = assessTextQuality(contentResult?.fullText || "");
-        built = buildLectureFromExtraction({ filename: entry.filename, contentResult, method, blockId, termId });
+        built = buildLectureFromExtraction({ filename: entry.filename, contentResult, method, blockId, termId, lectureDate: entry.lectureDate });
         if (quality?.quality === "poor") setRow(entry.filename, { note: quality.reason });
       } else {
-        built = buildLectureRecord({ filename: entry.filename, text: await entry.file.text(), blockId, termId });
+        built = buildLectureRecord({ filename: entry.filename, text: await entry.file.text(), blockId, termId, lectureDate: entry.lectureDate });
       }
       if (built.error) throw new Error(built.error);
+      Object.assign(built.lecture, provenanceFor(source, { label: sourceLabel }));
 
       const text = built.lecture.fullText || (built.lecture.chunks || []).map((c) => c.markdown || c.text || "").join("\n\n");
 
       // Fill the scheduled row rather than replacing it: it carries the date
       // Today plans from, and its id is what objectives and sessions point at.
       const current = lecturesStore.read(userId) || [];
-      const { lectures, lecture: merged, action } = applyToLectures(current, built.lecture);
+      const { lecture: merged, action } = applyToLectures(current, built.lecture);
       let lecture = merged || built.lecture;
       if (userId) {
         if (isPdf) lecture = { ...lecture, sourceStoragePath: await uploadLectureSource(userId, lecture.id, entry.file) };
@@ -126,7 +144,7 @@ export function BulkImportModal({ blockId, termId = null, userId = null, onClose
         if (!saved?.saved) throw new Error(`Lecture cloud save failed (${saved?.reason || "unknown reason"}).`);
       }
       // Cloud is authoritative; only a chunk-light lecture row is cached locally.
-      (userId ? lecturesStore.writeCloudSaved : lecturesStore.write)(userId, lectures.map((l) => (l.id === lecture.id ? toLocalRow({ ...l, sourceStoragePath: lecture.sourceStoragePath }) : l)));
+      (userId ? lecturesStore.writeCloudSaved : lecturesStore.write)(userId, withSavedLecture(lecturesStore.read(userId), toLocalRow(lecture)));
       setRow(entry.filename, { note: action === "filled" ? "filled the scheduled lecture" : "" });
 
       const commands = createObjectiveCommands({
@@ -165,11 +183,11 @@ export function BulkImportModal({ blockId, termId = null, userId = null, onClose
       });
       return { objectiveCount, atomCount };
     },
-    [blockId, termId, userId, useLlm, setRow]
+    [blockId, termId, userId, useLlm, setRow, source, sourceLabel]
   );
 
   // Lectures already uploaded to another block are left out unless included.
-  const runnable = useMemo(() => plan.filter((p) => p.action !== "duplicate" || includeDuplicates), [plan, includeDuplicates]);
+  const runnable = useMemo(() => plan.filter((p) => p.action !== "keep" && (p.action !== "duplicate" || includeDuplicates)), [plan, includeDuplicates]);
 
   const run = useCallback(() => {
     if (!runnable.length) return;
@@ -243,6 +261,24 @@ export function BulkImportModal({ blockId, termId = null, userId = null, onClose
         </div>
 
         {plan.length > 0 && (
+          <fieldset className="mb-3 rounded-lg border border-border p-3 text-[13px] text-text-2" disabled={running}>
+            <legend className="px-1 text-xs text-text-3">Where are these from?</legend>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input type="radio" name="lecture-source" checked={source === OFFICIAL} onChange={() => chooseSource(OFFICIAL)} className="accent-accent" />
+              This term&apos;s course
+            </label>
+            <label className="mt-1 flex cursor-pointer items-center gap-2">
+              <input type="radio" name="lecture-source" checked={source === PRIOR_TERM} onChange={() => chooseSource(PRIOR_TERM)} className="accent-accent" />
+              An earlier term (marked unconfirmed until your course gives them)
+            </label>
+            {source === PRIOR_TERM && (
+              <input aria-label="Name for this source" value={sourceLabel} onChange={(e) => setSourceLabel(e.target.value)} placeholder="Name it, e.g. Jun 2026 term" maxLength={40}
+                className="mt-2 w-full rounded border border-border bg-panel px-2 py-1 text-sm text-text-1" />
+            )}
+          </fieldset>
+        )}
+
+        {plan.length > 0 && (
           <div className="mb-3 font-mono text-[13px] text-text-3">
             {counts.total} lectures{skipped > 0 && ` · ignored ${skipped} other files (source PDFs, images, marker subfolders)`}
           </div>
@@ -253,6 +289,7 @@ export function BulkImportModal({ blockId, termId = null, userId = null, onClose
             <div className="mb-2 font-mono text-[13px] text-text-3">
               {counts.fill} filling an existing lecture ({counts.dated} of them scheduled) · {counts.add} new
               {counts.duplicate > 0 && ` · ${counts.duplicate} already in another block`}
+              {counts.keep > 0 && ` · ${counts.keep} skipped, this term's version is already in`}
             </div>
             {counts.duplicate > 0 && (
               <div role="alert" className="mb-2 rounded border border-border p-2 text-[13px] text-warn">
@@ -274,7 +311,7 @@ export function BulkImportModal({ blockId, termId = null, userId = null, onClose
                         <td className="px-2 py-1 font-mono text-text-3">{p.lectureType} {p.lectureNumber ?? "—"}</td>
                         <td className="px-2 py-1 text-text-1">{p.lectureTitle}</td>
                         <td className="px-2 py-1 font-mono text-text-3">
-                          {p.action === "fill" ? (p.fillsDate ? `fill · ${p.fillsDate}` : "fill") : p.action === "duplicate" ? (includeDuplicates ? "new · duplicate" : "skip · in another block") : "new"}
+                          {p.action === "keep" ? "skip · have this term's" : p.action === "fill" ? (p.movedFrom != null ? `fill · was ${p.movedFrom}` : p.fillsDate ? `fill · ${p.fillsDate}` : "fill") : p.action === "duplicate" ? (includeDuplicates ? "new · duplicate" : "skip · in another block") : "new"}
                         </td>
                         <td className={`px-2 py-1 font-mono ${status === "error" ? "text-bad" : status === "done" ? "text-good" : "text-text-2"}`}>
                           {STATUS_LABEL[status]}
@@ -291,7 +328,7 @@ export function BulkImportModal({ blockId, termId = null, userId = null, onClose
 
         <div className="flex gap-2">
           <Button onClick={run} disabled={!runnable.length || running}>
-            {running ? "Importing…" : `Import ${counts.total || ""}`.trim()}
+            {running ? "Importing…" : `Import ${runnable.length || ""}`.trim()}
           </Button>
           {running && (
             <Button variant="outline" onClick={() => { cancelled.current = true; }}>

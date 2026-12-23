@@ -22,6 +22,8 @@ import { useLectureQuestionStats } from "../../hooks/useLectureQuestionStats.js"
 import { ACTIVITY_TYPES, buildLectureRows, lectureCounts, scoreLectures, FILTERS } from "./lectureRows.js";
 import { deleteLectureFully, deleteLecturesFully } from "../../logic/deleteLecture.js";
 import { updateLectureDate } from "../../logic/lectureDate.js";
+import { setLectureConfirmation, updateLectureNumber } from "../../logic/lectureStatus.js";
+import { CONFIRMED, isUnconfirmed, provenanceBadge, REMOVED, UNCONFIRMED, PRIOR_TERM } from "../../../lectureProvenance.js";
 import { multipartGroups } from "../../logic/multipartLectures.js";
 import { mergeMultipartLectures } from "../../logic/mergeMultipartLectures.js";
 import { localDateString } from "../../logic/completionLog.js";
@@ -127,7 +129,7 @@ function DateEdit({ row, onUpdateDate }) {
   );
 }
 
-function Row({ row, userId, stats, reviewDays = null, schoolQuestions = null, onStudy, onQuiz, onLog, onUpdateDate, onPreRead, onDelete, busy, deleting, focused, rowRef, selectable = false, selected = false, onToggleSelected }) {
+function Row({ row, userId, stats, reviewDays = null, schoolQuestions = null, onStudy, onQuiz, onLog, onUpdateDate, onUpdateNumber, onSetConfirmation, onPreRead, onDelete, busy, deleting, focused, rowRef, selectable = false, selected = false, onToggleSelected }) {
   const practiced = Math.min(row.total || 0, Math.max(0, row.practiced || 0));
   const answered = stats?.answered || 0;
   const accuracy = answered > 0 ? Math.round(((stats?.correct || 0) / answered) * 100) : null;
@@ -135,6 +137,7 @@ function Row({ row, userId, stats, reviewDays = null, schoolQuestions = null, on
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  const badge = provenanceBadge(row.lec);
   const pct = row.total ? Math.round((100 * practiced) / row.total) : 0;
 
   return (
@@ -153,6 +156,7 @@ function Row({ row, userId, stats, reviewDays = null, schoolQuestions = null, on
             <button type="button" onClick={() => onStudy(row.lectureId)} title={`Next: ${nextStudyStep(row)}`} className="min-w-0 truncate text-left font-semibold text-text-1 hover:text-accent">
               {row.studyMode?.icon} {row.title}
             </button>
+            {badge && <span title="From an earlier term. Confirm it once your course gives it." className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[12px] text-warn">{badge}</span>}
             {row.scheduledToday && <span className="shrink-0 text-xs font-semibold text-accent-text">● today</span>}
             {row.completedToday && <span className="shrink-0 text-xs font-semibold">✓ studied today</span>}
           </div>
@@ -188,7 +192,9 @@ function Row({ row, userId, stats, reviewDays = null, schoolQuestions = null, on
             {menuOpen && (
               <div className="absolute right-0 top-8 z-20 flex min-w-48 flex-col gap-0.5 rounded border border-border bg-bg p-2 shadow-lg">
                 <button type="button" onClick={() => { setLogging("review"); setMenuOpen(false); }} className="rounded px-2 py-1.5 text-left text-[13px] hover:bg-panel">Log study…</button>
-                <button type="button" onClick={() => { setShowDetails((value) => !value); setMenuOpen(false); }} className="rounded px-2 py-1.5 text-left text-[13px] hover:bg-panel">{showDetails ? "Hide details" : "Date & details"}</button>
+                <button type="button" onClick={() => { setShowDetails((value) => !value); setMenuOpen(false); }} className="rounded px-2 py-1.5 text-left text-[13px] hover:bg-panel">{showDetails ? "Hide details" : "Date, number & details"}</button>
+                {isUnconfirmed(row.lec) && <button type="button" onClick={() => { onSetConfirmation([row.lectureId], CONFIRMED); setMenuOpen(false); }} className="rounded px-2 py-1.5 text-left text-[13px] hover:bg-panel">Confirm for this term</button>}
+                <button type="button" onClick={() => { onSetConfirmation([row.lectureId], REMOVED); setMenuOpen(false); }} className="rounded px-2 py-1.5 text-left text-[13px] hover:bg-panel">Not taught this term</button>
                 <RenameLecture userId={userId} lectureId={row.lectureId} title={row.title} onRenamed={() => setMenuOpen(false)} />
                 {!confirmDelete ? (
                   <button onClick={() => setConfirmDelete(true)} className="w-full rounded px-2 py-1.5 text-left text-[13px] text-bad hover:bg-bad/10">Delete lecture…</button>
@@ -211,6 +217,12 @@ function Row({ row, userId, stats, reviewDays = null, schoolQuestions = null, on
 
       {showDetails && <div className="desk-lecture-details text-xs">
         <DateEdit row={row} onUpdateDate={onUpdateDate} />
+        <label className="flex items-center gap-1">Lecture no.
+          <input type="number" min="1" max="999" defaultValue={row.number ?? ""} key={row.number} aria-label={`Lecture number for ${row.title}`}
+            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+            onBlur={(e) => { if (e.target.value && Number(e.target.value) !== row.number) onUpdateNumber(row.lectureId, e.target.value); }}
+            className="w-16 rounded border border-border bg-bg px-1 font-mono text-[12px]" />
+        </label>
         {row.lastActivityDate && <span>Last studied {row.lastActivityDate}</span>}
         {row.sessions > 0 && <span>{row.sessions} study sessions</span>}
         {stats?.slideReviews > 0 && <span>{stats.slideReviews} slide {stats.slideReviews === 1 ? "review" : "reviews"}</span>}
@@ -313,6 +325,7 @@ export function LectureList({
   // Scored here rather than taken from the daily schedule: that one stops
   // producing rows once the exam has passed, and the list still has to work.
   const scores = useMemo(() => scoreLectures(context), [context]);
+  const removedLectures = context.removedLectures || [];
 
   const rows = useMemo(
     () => buildLectureRows(scores, { completion: context.completion, blockId, atomProgress: repairProgress.data, filter, activityType, search, sort }),
@@ -412,6 +425,20 @@ export function LectureList({
     },
     [userId]
   );
+
+  const onUpdateNumber = useCallback(async (lectureId, value) => {
+    try {
+      const saved = await updateLectureNumber(userId, lectureId, value);
+      setLogged(`Now lecture ${saved.lectureNumber}. Its objectives, questions and answers stayed with it.`);
+    } catch (error) { setLogged(error?.message || "Could not save the lecture number."); }
+  }, [userId]);
+
+  const onSetConfirmation = useCallback(async (lectureIds, confirmation) => {
+    const { saved, failed } = await setLectureConfirmation(userId, lectureIds, confirmation);
+    const done = { [CONFIRMED]: "confirmed for this term", [REMOVED]: "moved to Not taught this term", [UNCONFIRMED]: "back as unconfirmed" }[confirmation];
+    setLogged(`${saved.length} lecture${saved.length === 1 ? "" : "s"} ${done}.${failed.length ? ` ${failed.length} could not be saved; please retry.` : ""}`);
+    setSelectedLectureIds((current) => new Set([...current].filter((id) => !saved.includes(id))));
+  }, [userId]);
 
   const onDelete = useCallback(async (row) => {
     const lectureId = row?.lectureId;
@@ -527,6 +554,8 @@ export function LectureList({
                   onQuiz={onQuiz}
                   onLog={onLog}
                   onUpdateDate={onUpdateDate}
+                  onUpdateNumber={onUpdateNumber}
+                  onSetConfirmation={onSetConfirmation}
                   userId={userId}
                   onPreRead={setPreReadTarget}
                   onDelete={onDelete}
@@ -558,6 +587,8 @@ export function LectureList({
           </div>
           {selectedLectureIds.size > 0 && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-2">
             <span className="font-mono text-xs text-text-3">{selectedLectureIds.size} selected</span>
+            {allRows.some((row) => selectedLectureIds.has(row.lectureId) && isUnconfirmed(row.lec)) && <button type="button" onClick={() => void onSetConfirmation(allRows.filter((row) => selectedLectureIds.has(row.lectureId) && isUnconfirmed(row.lec)).map((row) => row.lectureId), CONFIRMED)} className="rounded-lg border border-border px-3 py-1 text-sm font-semibold text-text-1">Confirm for this term</button>}
+            <button type="button" onClick={() => void onSetConfirmation([...selectedLectureIds], REMOVED)} className="rounded-lg border border-border px-3 py-1 text-sm text-text-1">Not taught this term</button>
             <button type="button" onClick={() => setBulkDeleteTargets(allRows.filter((row) => selectedLectureIds.has(row.lectureId)))} className="rounded-lg border border-bad/40 px-3 py-1 text-sm font-semibold text-bad">Delete selected…</button>
             <button type="button" onClick={() => setSelectedLectureIds(new Set())} className="text-sm text-text-3 hover:text-text-1">Clear selection</button>
           </div>}
@@ -579,6 +610,8 @@ export function LectureList({
                   onQuiz={onQuiz}
                   onLog={onLog}
                   onUpdateDate={onUpdateDate}
+                  onUpdateNumber={onUpdateNumber}
+                  onSetConfirmation={onSetConfirmation}
                   userId={userId}
                   onPreRead={setPreReadTarget}
                   onDelete={onDelete}
@@ -597,6 +630,15 @@ export function LectureList({
               Show next 30 · {weekRows.length - visibleCount} remaining
             </button>
           )}
+          {removedLectures.length > 0 && <details className="rounded-lg border border-border px-3 py-2 text-sm">
+            <summary className="cursor-pointer text-text-2">Not taught this term ({removedLectures.length})</summary>
+            <ul className="mt-2 space-y-1">
+              {removedLectures.map((lecture) => <li key={lecture.id} className="flex items-center justify-between gap-3">
+                <span className="min-w-0 truncate text-text-2">{lecture.lectureType || "LEC"} {lecture.lectureNumber ?? ""} · {lecture.lectureTitle || lecture.filename}</span>
+                <button type="button" onClick={() => void onSetConfirmation([lecture.id], lecture.contentSource === PRIOR_TERM ? UNCONFIRMED : CONFIRMED)} className="shrink-0 underline">Restore</button>
+              </li>)}
+            </ul>
+          </details>}
         </>}
       </section>
 

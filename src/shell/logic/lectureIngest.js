@@ -10,10 +10,50 @@
  */
 
 import { cleanLectureTitle } from "../../lectureTitle.js";
+import { isRemoved, isUnconfirmed, numbersAfterRenumber, OFFICIAL, PRIOR_TERM } from "../../lectureProvenance.js";
 import { multipartIdentity } from "./multipartLectures.js";
+
+/** Handout wording the course site appends: "_students", "-Student Slides", "_Students_Post". */
+const HANDOUT_TAIL = /[\s_-]+(?:updated[\s_]+)?(?:students?(?:[\s_-]*(?:slides|version|post))?|slides(?:[\s_-]*students?)?|(?:spring|summer|fall|winter)[\s_]+\d{4})$/i;
+
+/**
+ * Names as the course site exports them:
+ *   2026-06-08_Lecture 01_PUBH_Foundations to Wellness - EOH_Slides.pdf
+ *   DLA 04 _Antibiotics_Students_Post.pdf
+ * The leading date is when that term gave it, never a lecture number, and the
+ * title is everything between the slot and the handout wording.
+ * Returns null for any other naming, which the caller parses as before.
+ */
+function parseCourseSiteName(filename) {
+  const raw = String(filename || "").replace(/\.(?:pdf|pptx|md|markdown|txt)$/i, "").trim();
+  const prefix = raw.match(/^(?:20\d{2}-\d{2}-\d{2}|20\d{2}(?=[-_ ]+DLA)|BPM\s*\d+)[\s_-]+/i);
+  const rest = prefix ? raw.slice(prefix[0].length) : raw;
+  const slot = rest.match(/^(DLA|LEC|Lecture)[\s_]*0*(\d{1,3})?([a-z])?(?=[\s_-]|$)/i);
+  const tightSlot = slot?.[2] && /^\s*(?:_|-\S)/.test(rest.slice(slot[0].length));
+  if (!prefix && !tightSlot && !(slot?.[2] && rest.includes("_"))) return null;
+
+  let title = slot ? rest.slice(slot[0].length) : rest;
+  title = title.replace(/^[\s_-]+/, "").replace(/^(?:PUBH|ETHC)[\s_]+/, "");
+  while (HANDOUT_TAIL.test(title)) title = title.replace(HANDOUT_TAIL, "");
+  title = title.replace(/_+/g, " ").replace(/\s+/g, " ").trim();
+  return {
+    type: slot?.[1].toUpperCase() === "DLA" ? "DLA" : "LEC",
+    number: slot?.[2] ? parseInt(slot[2], 10) : null,
+    suffix: slot?.[2] && slot[3] ? slot[3].toLowerCase() : null,
+    title: title || cleanLectureTitle(filename),
+  };
+}
+
+/** The teaching date a course-site filename starts with, or null. */
+export function filenameDate(filename) {
+  return String(filename || "").match(/^(20\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?=[\s_-])/)?.[1] || null;
+}
 
 /** "MSK Lecture 27 - Histology of the Skin.md" → type LEC, number 27, title. */
 export function parseLectureFilename(filename) {
+  const courseSite = parseCourseSiteName(filename);
+  if (courseSite) return courseSite;
+
   const base = cleanLectureTitle(filename);
 
   const typeMatch = base.match(/\b(DLA|CLIN|LEC|SG|LAB|US|IMCQ)\b/i);
@@ -288,6 +328,9 @@ export function fillLecture(existing, incoming) {
     if (value !== undefined) merged[key] = value;
   }
 
+  merged.previousLectureNumbers = numbersAfterRenumber(existing, incoming.lectureNumber);
+  if (!merged.previousLectureNumbers.length) delete merged.previousLectureNumbers;
+
   // A schedule row's title is the curriculum's; keep it unless it was empty.
   if (existing.lectureTitle) merged.lectureTitle = existing.lectureTitle;
   merged.id = existing.id;
@@ -331,10 +374,20 @@ function sameTitle(l, lecture) {
   return !!a && a === b;
 }
 
-/** A schedule row: the slot exists, with dates, but no content has landed yet. */
-function isEmptyStub(l) {
-  return !(l.chunks || []).length && !String(l.fullText || "").trim();
+/**
+ * Whether a deck has already been uploaded into this row.
+ *
+ * The locally cached row never carries the text (toLocalRow empties `chunks`),
+ * so an uploaded lecture is recognised by what the upload stamps on it. Judging
+ * by text alone made every uploaded lecture look like an empty schedule row,
+ * and a different lecture arriving with the same number overwrote it.
+ */
+export function hasLectureContent(l) {
+  return !!((l.chunks || []).length || String(l.fullText || "").trim() || l.uploadedAt || l.extractionMethod || l.sourceStoragePath);
 }
+
+/** A schedule row: the slot exists, with dates, but no content has landed yet. */
+const isEmptyStub = (l) => !hasLectureContent(l);
 
 /**
  * Which existing lecture this upload belongs to.
@@ -351,9 +404,19 @@ export function findFillTarget(lectures, lecture) {
   const list = lectures || [];
   return (
     list.find((l) => sameNumberSlot(l, lecture) && sameTitle(l, lecture)) ||
+    // The course's own deck for a prior-term lecture that has since moved to a
+    // different number: same lecture, so it keeps its id and everything on it.
+    (lecture.contentSource === OFFICIAL &&
+      list.find((l) => (isUnconfirmed(l) || isRemoved(l)) && l.blockId === lecture.blockId &&
+        (l.lectureType || "LEC") === lecture.lectureType && sameTitle(l, lecture))) ||
     list.find((l) => sameNumberSlot(l, lecture) && isEmptyStub(l)) ||
     null
   );
+}
+
+/** A prior-term deck must never overwrite content this term's course supplied. */
+export function wouldDowngrade(existing, lecture) {
+  return !!existing && lecture?.contentSource === PRIOR_TERM && hasLectureContent(existing) && !isUnconfirmed(existing);
 }
 
 /**

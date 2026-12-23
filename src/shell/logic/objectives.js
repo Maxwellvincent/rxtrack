@@ -1,4 +1,4 @@
-import { repairSourceObjectiveLinks } from "../../engine/sourceObjectiveScope.js";
+import { repairSourceObjectiveLinks, sourceObjectiveTextConflict } from "../../engine/sourceObjectiveScope.js";
 import { isObjectiveTableHeader } from "../../engine/objectiveTableHeader.js";
 import { repairCranialLectureLinks } from "../../engine/cranialLectureScope.js";
 import { objectiveLectureNumberConflict } from "../../engine/lectureIdentity.js";
@@ -360,10 +360,23 @@ export function replaceLectureObjectives(objectives, lecId, incoming) {
     if (k) notes.set(k, o.personalNotes);
   }
 
+  // Answers, question links and recall checks are keyed by objective id, and
+  // extraction mints new ids every time. The same objective coming back in a
+  // newer deck keeps the id it had, so none of that is orphaned.
+  const unclaimed = list.filter((o) => belongs(o) && o.id != null);
+  const claim = (o) => {
+    const code = objectiveCode(o);
+    let index = unclaimed.findIndex((old) => sameObjectiveWording(old, o) && (!code || !objectiveCode(old) || objectiveCode(old) === code));
+    if (index < 0 && code) index = unclaimed.findIndex((old) => objectiveCode(old) === code && !sourceObjectiveTextConflict(old, o));
+    return index < 0 ? null : unclaimed.splice(index, 1)[0];
+  };
+
   const added = (incoming || []).map((o) => {
     const carried = notes.get(noteKey(o?.objective || o?.text));
+    const same = claim(o);
     return {
       ...o,
+      ...(same ? { id: same.id, ...(same.status ? { status: same.status } : {}) } : {}),
       linkedLecId: lecId,
       sourceFile: lecId,
       ...(carried && !String(o?.personalNotes || "").trim() ? { personalNotes: carried } : {}),

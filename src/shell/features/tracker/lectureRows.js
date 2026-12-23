@@ -1,3 +1,4 @@
+import { isUnconfirmed } from "../../../lectureProvenance.js";
 import {contextBlockReviewPolicy} from '../../../engine/blockReviewPolicy.js';
 import {lectureCompletion} from '../../../engine/lectureCompletion.js';
 import { lectureProgressCounts, blockProgressProjection } from "../../logic/blockProgress.js";
@@ -22,7 +23,7 @@ import {
 } from "../../logic/schedule.js";
 import { isLandmine, rankConcepts } from "./weakConcepts.js";
 
-export const FILTERS = ["active", "repairs", "today", "struggling", "untested", "unstarted", "done", "all"];
+export const FILTERS = ["active", "repairs", "today", "struggling", "untested", "unstarted", "done", "unconfirmed", "all"];
 export const ACTIVITY_TYPES = ["all", "LEC", "DLA", "SG", "TBL", "LAB", "IMCQ"];
 
 export function inferActivityType(lecture = {}) {
@@ -191,6 +192,8 @@ export function matchesFilter(row, filter) {
       return row.sessions === 0;
     case "done":
       return row.done;
+    case "unconfirmed":
+      return isUnconfirmed(row.lec);
     default:
       return true;
   }
@@ -240,5 +243,6 @@ export function lectureCounts(scores, { completion, blockId, atomProgress = {} }
     untested: rows.filter((r) => matchesFilter(r, "untested")).length,
     unstarted: rows.filter((r) => matchesFilter(r, "unstarted")).length,
     done: rows.filter((r) => matchesFilter(r, "done")).length,
+    unconfirmed: rows.filter((r) => matchesFilter(r, "unconfirmed")).length,
   };
 }

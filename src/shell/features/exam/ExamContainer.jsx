@@ -40,6 +40,7 @@ import { useLectures } from "../../hooks/useLectures.js";
 import { useObjectives } from "../../hooks/useObjectives.js";
 import { useLectureQuestionStats } from "../../hooks/useLectureQuestionStats.js";
 import { dedupeByText, selectBlockObjectives } from "../../logic/objectives.js";
+import { withoutRemovedObjectives } from "../../../lectureProvenance.js";
 import { useObjectivesWithParts } from "../../hooks/useObjectiveParts.js";
 import { ensureObjectiveParts } from "../objectives/objectivePartsLoader.js";
 import { statsForLecture } from "../../../stores/lectureQuestionStats.js";
@@ -261,6 +262,7 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
   };
 
   const lecturesRes = useLectures(blockId, userId);
+  const allLecturesRes = useLectures(blockId, userId, { includeRemoved: true });
   const objectivesRes = useObjectives(null, userId);
   const blueprintEvidenceRes = useStoreResource(learnerEvidenceStore, userId);
   const sourceUseRes=useStoreResource(sourceUseStore,userId);
@@ -272,8 +274,8 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
   const completedQuestionTotal = useMemo(() => questionProgress(practiceHistory.studyAnswers,practiceHistory.sessions,{},practiceHistory.manualEntries,practiceHistory.historicalStudy).answered, [practiceHistory.studyAnswers,practiceHistory.sessions,practiceHistory.manualEntries,practiceHistory.historicalStudy]);
 
   const blockObjectives = useMemo(
-    () => dedupeByText(selectBlockObjectives(objectivesRes.data, blockId)),
-    [objectivesRes.data, blockId]
+    () => dedupeByText(withoutRemovedObjectives(selectBlockObjectives(objectivesRes.data, blockId), allLecturesRes.data)),
+    [objectivesRes.data, blockId, allLecturesRes.data]
   );
   // Objective parts (engine/objectiveParts.js): dashboards, readiness and the
   // exam writer all see which lecture elements of each objective are untested.

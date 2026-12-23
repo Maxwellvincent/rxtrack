@@ -16,5 +16,7 @@ export function objectiveLectureNumberConflict(objective, lecture) {
   if (objective?.manuallyAligned) return false;
   const objectiveNumber = lectureNumberOf(objective);
   const activeNumber = lectureNumberOf(lecture);
-  return objectiveNumber != null && activeNumber != null && objectiveNumber !== activeNumber;
+  if (objectiveNumber == null || activeNumber == null || objectiveNumber === activeNumber) return false;
+  // The course renumbered the lecture after this objective was linked to it.
+  return !(lecture?.previousLectureNumbers || []).includes(objectiveNumber);
 }

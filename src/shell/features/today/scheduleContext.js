@@ -10,6 +10,7 @@ import { multipartHistory } from "../../logic/multipartLectures.js";
 import { dedupeByText, selectBlockObjectives, selectLectureObjectives } from "../../logic/objectives.js";
 import { detectStudyMode } from "../../logic/studyMode.js";
 import { objectivesForLecture } from "../../logic/schedule.js";
+import { isRemoved, withoutRemovedObjectives } from "../../../lectureProvenance.js";
 import { withPartTargets } from "../../../engine/objectiveParts.js";
 
 /** Block record from the terms tree — the resolved `blockMeta`. */
@@ -54,12 +55,13 @@ export function buildScheduleContext({
   parts = null,
   now = new Date(),
 }) {
-  const blockLectures = (lectures || []).filter((l) => l?.blockId === blockId);
+  const allBlockLectures = (lectures || []).filter((l) => l?.blockId === blockId);
+  const blockLectures = allBlockLectures.filter((l) => !isRemoved(l));
   completion = multipartHistory(blockLectures, completion, blockId);
   performance = multipartHistory(blockLectures, performance, blockId);
   const blockMeta = resolveBlockMeta(terms, blockId);
   // Same de-dupe the objectives UI applies, so Today counts what the tracker shows.
-  const rawObjectives = selectBlockObjectives(objectives, blockId);
+  const rawObjectives = withoutRemovedObjectives(selectBlockObjectives(objectives, blockId), allBlockLectures);
   const lectureIds = new Set(blockLectures.flatMap(l => [l.id, ...(l.mergedFrom || []).map(m => m?.id)]));
   const selectedObjectives = [
     ...blockLectures.flatMap(lecture => selectLectureObjectives(rawObjectives, lecture, learnerEvidence)),
@@ -85,6 +87,7 @@ export function buildScheduleContext({
     terms,
     blockMeta,
     lectures: blockLectures,
+    removedLectures: allBlockLectures.filter(isRemoved),
     objectives: blockObjectives,
     examDates,
     examDate: examDates?.[blockId] ?? blockMeta?.examDate ?? null,

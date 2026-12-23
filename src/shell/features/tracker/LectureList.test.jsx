@@ -19,6 +19,7 @@ function makeLecture(id, title) {
 
 const useTodayMock = vi.fn();
 const deleteLecturesFullyMock = vi.fn();
+const setConfirmationMock = vi.fn();
 vi.mock("../today/useToday.js", () => ({
   useToday: (...args) => useTodayMock(...args),
 }));
@@ -34,6 +35,11 @@ vi.mock("../../hooks/useLectureQuestionStats.js", () => ({
 vi.mock("../../logic/deleteLecture.js", async (importOriginal) => ({
   ...(await importOriginal()),
   deleteLecturesFully: (...args) => deleteLecturesFullyMock(...args),
+}));
+
+vi.mock("../../logic/lectureStatus.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  setLectureConfirmation: (...args) => setConfirmationMock(...args),
 }));
 
 const { LectureList } = await import("./LectureList.jsx");
@@ -245,6 +251,28 @@ describe("LectureList focusLectureId (Task 12, Part B2)", () => {
     expect(reopened.host.querySelector('[aria-label="Lecture library grouped by week"]')).toBeTruthy();
     expect(Array.from(reopened.host.querySelectorAll('[role="tab"]')).find((tab) => tab.textContent.startsWith("Library")).getAttribute("aria-selected")).toBe("true");
     reopened.unmount();
+  });
+
+  it("marks earlier-term lectures and lets them be confirmed or restored", async () => {
+    setConfirmationMock.mockImplementation(async (_user, ids) => ({ saved: ids, failed: [] }));
+    const today = baseTodayReturn();
+    Object.assign(today.context.lectures[0], { contentSource: "prior-term", contentSourceLabel: "Jun 2026 term", confirmation: "unconfirmed" });
+    today.context.removedLectures = [{ ...makeLecture("lec-3", "Dropped Lecture"), contentSource: "prior-term", confirmation: "removed" }];
+    useTodayMock.mockReturnValue(today);
+    const { host, unmount } = render(<LectureList userId="u1" />);
+    const button = (text) => [...host.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(text));
+    act(() => button("Library").click());
+    expect(host.textContent).toContain("Jun 2026 term · unconfirmed");
+    expect(host.textContent).toContain("Not taught this term (1)");
+
+    await act(async () => button("Restore").click());
+    expect(setConfirmationMock).toHaveBeenLastCalledWith("u1", ["lec-3"], "unconfirmed");
+
+    act(() => button("⋯").click());
+    await act(async () => button("Confirm for this term").click());
+    expect(setConfirmationMock).toHaveBeenLastCalledWith("u1", ["lec-1"], "confirmed");
+    expect(host.textContent).toContain("1 lecture confirmed for this term");
+    unmount();
   });
 
   it("lets the learner select the current library view and review the exact delete set before confirmation", () => {

@@ -9,7 +9,7 @@ import { ObjectiveLinkReview } from "./features/lectures/ObjectiveLinkReview.jsx
 import { lectureTextFrom } from "./features/lectures/lectureStudy.js";
 
 export function ObjectiveIntegrityAdmin({ userId }) {
-  const lecturesResource = useLectures(null, userId);
+  const lecturesResource = useLectures(null, userId, { includeRemoved: true });
   const objectivesResource = useObjectives(null, userId);
   const [selectedLectureId, setSelectedLectureId] = useState("");
   const [source, setSource] = useState({ lectureId: "", chunks: [], text: "", loading: false, error: "" });

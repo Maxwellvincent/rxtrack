@@ -207,7 +207,7 @@ describe("replaceLectureObjectives", () => {
       { id: "new2", objective: "Outline calcium handling" },
     ]);
 
-    expect(after.find((o) => o.id === "new").personalNotes).toBe("ask about TSH");
+    expect(after.find((o) => o.id === "old").personalNotes).toBe("ask about TSH");
     expect(after.find((o) => o.id === "new2").personalNotes).toBeUndefined();
   });
 
@@ -217,6 +217,24 @@ describe("replaceLectureObjectives", () => {
       { id: "new", objective: "Describe X", personalNotes: "new note" },
     ]);
     expect(after[0].personalNotes).toBe("new note");
+  });
+
+  it("keeps the id and progress of an objective the newer deck repeats", () => {
+    const before = [
+      { id: "coded", linkedLecId: "lec1", code: "SOM.MK.I.BPM3.1.MICR.0101", objective: "Describe the structure of the bacterial cell wall", status: "mastered" },
+      { id: "dropped", linkedLecId: "lec1", objective: "List the uses of the Gram stain in the laboratory" },
+    ];
+    const after = replaceLectureObjectives(before, "lec1", [
+      { id: "n1", code: "SOM.MK.I.BPM3.1.MICR.0101", objective: "Describe the structure and function of the bacterial cell wall", status: "untested" },
+      { id: "n2", code: "SOM.MK.I.BPM3.1.MICR.0102", objective: "Explain how endospores survive harsh conditions", status: "untested" },
+    ]);
+    expect(after.map((o) => [o.id, o.status])).toEqual([["coded", "mastered"], ["n2", "untested"]]);
+  });
+
+  it("gives a reused code with unrelated wording its own identity", () => {
+    const before = [{ id: "old", linkedLecId: "lec1", code: "SOM.X.MICR.0101", objective: "Describe bacterial conjugation plasmid transfer" }];
+    const after = replaceLectureObjectives(before, "lec1", [{ id: "new", code: "SOM.X.MICR.0101", objective: "Compare helminth lifecycle stages across hosts" }]);
+    expect(after.map((o) => o.id)).toEqual(["new"]);
   });
 
   it("is a no-op without a lecture id", () => {

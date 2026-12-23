@@ -2,6 +2,7 @@
 // reviewed, unseen questions, and how far each is filled. Pure planning only;
 // useQuestionReserveBuilder runs the generation.
 import { hasReusableQuestionReview } from "../../engine/questionReuse.js";
+import { isRemoved, isUnconfirmed } from "../../lectureProvenance.js";
 import { isQuestionReviewDue, isQuestionUnseen } from "../../stores/generatedQuestions.js";
 
 /** A lecture counts as "ready" once it can open a full 10-question quiz. */
@@ -51,9 +52,13 @@ const time = value => {
  * 2. Anything uploaded in the last few days, then lectures dated within a
  *    week of today, nearest first.
  * 3. Later upcoming lectures in the block, soonest first.
+ *
+ * A prior-term lecture does not count as a recent upload until it is confirmed:
+ * loading a whole term of old decks would otherwise start a paid question bank
+ * for each. It is still picked up when Today plans it or its date is near.
  */
 export function reserveLectures(lectures = [], { blockId, now = Date.now(), priorityIds = [] } = {}) {
-  const inBlock = lectures.filter(lecture => lecture?.id && (!blockId || lecture.blockId === blockId));
+  const inBlock = lectures.filter(lecture => lecture?.id && !isRemoved(lecture) && (!blockId || lecture.blockId === blockId));
   const byId = new Map(inBlock.map(lecture => [lecture.id, lecture]));
   const picked = [];
   const seen = new Set();
@@ -62,12 +67,12 @@ export function reserveLectures(lectures = [], { blockId, now = Date.now(), prio
   const rows = [];
   const later = [];
   for (const lecture of inBlock) {
-    const uploaded = time(lecture.createdAt || lecture.uploadedAt || lecture.importedAt);
+    const uploaded = isUnconfirmed(lecture) ? NaN : time(lecture.confirmedAt || lecture.createdAt || lecture.uploadedAt || lecture.importedAt);
     const date = time(lecture.lectureDate || lecture.date);
     const recentUpload = Number.isFinite(uploaded) && now - uploaded <= RECENT_UPLOAD_DAYS * DAY;
     const inWindow = Number.isFinite(date) && Math.abs(date - now) <= WINDOW_DAYS * DAY;
     if (recentUpload || inWindow) rows.push({ lecture, recentUpload, distance: Number.isFinite(date) ? Math.abs(date - now) : Infinity, future: date >= now });
-    else if (Number.isFinite(date) && date > now) later.push({ lecture, date });
+    else if (Number.isFinite(date) && date > now && !isUnconfirmed(lecture)) later.push({ lecture, date });
   }
   rows
     .sort((a, b) => Number(b.recentUpload) - Number(a.recentUpload) || a.distance - b.distance || Number(b.future) - Number(a.future))
