@@ -3,6 +3,7 @@ import { blockCoverage } from "./data.js";
 import { useBlocks } from "./hooks/useBlocks.js";
 import { useObjectives } from "./hooks/useObjectives.js";
 import * as termsStore from "../stores/terms.js";
+import { AddBlockDialog } from "./AddBlockDialog.jsx";
 import { DeleteBlockDialog } from "./DeleteBlockDialog.jsx";
 import { RenameBlockDialog } from "./RenameBlockDialog.jsx";
 import { StatusGlyph } from "../ui/Badge.jsx";
@@ -37,6 +38,7 @@ export function Sidebar({ activeBlockId, onSelectBlock, onOpenPalette, userId = 
   const [childNames, setChildNames] = useState(["NB 1", "NB 2", "NB 3"]);
   const [savingGroup, setSavingGroup] = useState(false);
   const [groupError, setGroupError] = useState("");
+  const [addingBlock, setAddingBlock] = useState(false);
   const [deletingBlockId, setDeletingBlockId] = useState(null);
   const [renamingBlockId, setRenamingBlockId] = useState(null);
 
@@ -265,6 +267,9 @@ export function Sidebar({ activeBlockId, onSelectBlock, onOpenPalette, userId = 
           </button>
         )}
       </div>
+      {userId && <button type="button" onClick={() => setAddingBlock(true)}
+        className="border-t border-border px-5 py-2 text-left text-xs text-text-3 hover:bg-bg-elevated hover:text-text-1">＋ New term or block…</button>}
+      {addingBlock && <AddBlockDialog userId={userId} onClose={() => setAddingBlock(false)} onAdded={(id) => { setAddingBlock(false); onSelectBlock(id); }} />}
       {byTerm.length > 0 && <button type="button" onClick={() => {
         const active = blocks.find((b) => b.id === activeBlockId);
         const term = byTerm.find((t) => t.id === active?.termId) || byTerm[0];

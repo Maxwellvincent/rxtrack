@@ -439,7 +439,7 @@ function ShellMain({ theme, toggle, userId }) {
           <Suspense fallback={<div className="p-6 text-sm text-text-2" role="status">Loading study page…</div>}>
           {blocks.length === 0 ? (
             <div className="p-8 text-sm text-text-3">
-              No terms yet. Import a term schedule via ⋯ → Import schedule.
+              No terms yet. Use ＋ New term or block in the side menu, or import a term schedule via ⋯ → Import schedule.
             </div>
           ) : !activeBlockId ? (
             <div className="mx-auto max-w-xl p-8">

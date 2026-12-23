@@ -448,6 +448,9 @@ another block and skip it unless the learner explicitly includes it. The legacy 
 lectures from the local shadow copy; the cloud is authoritative for them, which is what let deleted
 blocks and objectives come back.
 
+**Add a term or block** (sidebar → "＋ New term or block…", `AddBlockDialog.jsx` +
+`logic/addBlock.js`): creates an empty block in an existing term or a new one and opens it.
+
 **Rename a block** (sidebar → "✎ Rename this block…", `RenameBlockDialog.jsx` +
 `logic/renameBlock.js`): changes only the block's name in `rxt-terms`; its id, lectures, banks,
 reports and practice history stay attached. The comprehensive-prep page (block id `cbse-prep`)
