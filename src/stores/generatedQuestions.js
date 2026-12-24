@@ -17,7 +17,7 @@
  * stayed in Firestore. read() restores those lectures from the surviving shards
  * (or the legacy pool) and the next save writes them back into the index.
  */
-import { readCloud, writeCloudAwait, subscribeToCloudStore, isHydrated as cloudIsHydrated, readError as cloudReadError } from "./cloudBase.js";
+import { readCloud, updateCloudGroupAwait, writeCloudAwait, subscribeToCloudStore, isHydrated as cloudIsHydrated, readError as cloudReadError } from "./cloudBase.js";
 import { readJson, writeJson } from "./base.js";
 import { areNearDuplicateQuestions } from "../engine/questionSimilarity.js";
 
@@ -122,29 +122,66 @@ async function persist(userId, value, previous) {
   activeUserId = userId;
   const legacy = readCloud(userId, key, fallback) || {};
   const priorIndex = readCloud(userId, indexKey, null) || {};
-  const nextIndex = {};
-  const writes = [];
   for (const [lectureId, stored] of Object.entries(value || {})) {
     // A lecture restored from surviving shards is rewritten under a live index entry.
     const { restored: _restored, ...entry } = stored || {};
     const oldEntry = previous?.[lectureId] ?? legacy[lectureId];
-    if (priorIndex[lectureId] && !priorIndex[lectureId].deleted && JSON.stringify(oldEntry) === JSON.stringify(stored)) {
-      nextIndex[lectureId] = priorIndex[lectureId];
-      continue;
-    }
-    const parts = splitQuestions(entry?.questions || []);
-    parts.forEach((part, i) => writes.push(writeCloudAwait(userId, shardKey(lectureId, i), part)));
-    nextIndex[lectureId] = { parts: parts.length, generatedAt: entry?.generatedAt || new Date().toISOString() };
+    if (priorIndex[lectureId] && !priorIndex[lectureId].deleted && JSON.stringify(oldEntry) === JSON.stringify(stored)) continue;
+    await saveLecture(userId, lectureId, entry, oldEntry);
   }
-  // A lecture missing from `value` is never marked deleted: it may simply not
-  // have loaded yet when the value was built. Keep its existing index entry.
-  for (const [lectureId, metadata] of Object.entries(priorIndex)) {
-    if (!Object.prototype.hasOwnProperty.call(nextIndex, lectureId)) nextIndex[lectureId] = metadata;
-  }
-  // Publish the index only after every replacement chunk is confirmed saved.
-  await Promise.all(writes);
-  await writeCloudAwait(userId, indexKey, nextIndex);
   return value;
+}
+
+/**
+ * Save one lecture's change on top of what Firestore holds right now. The app
+ * and a cloud bank run (which works for minutes from the copy it started with)
+ * write the same documents, so replacing them from a local copy would drop the
+ * other side's questions. Nothing here ever removes a question, and only this
+ * lecture's index entry changes.
+ */
+async function saveLecture(userId, lectureId, entry, oldEntry) {
+  const documentsFor = (index, children) => {
+    const saved = Object.values(children).filter(Array.isArray).flat();
+    const parts = splitQuestions(mergeQuestions(saved, entry.questions, oldEntry?.questions));
+    return {
+      value: { ...index, [lectureId]: { parts: parts.length, generatedAt: entry.generatedAt || new Date().toISOString() } },
+      writes: parts.map((part, i) => ({ logicalKey: shardKey(lectureId, i), value: part })),
+    };
+  };
+  // Without a live index entry, look for shards an older save left behind.
+  const partsOf = (index) => {
+    const metadata = index?.[lectureId];
+    const count = metadata && !metadata.deleted ? Number(metadata.parts) || 0 : MAX_RESTORE_PARTS;
+    return Array.from({ length: count }, (_, part) => shardKey(lectureId, part));
+  };
+  try {
+    await updateCloudGroupAwait(userId, indexKey, partsOf, documentsFor);
+  } catch (error) {
+    // Transactions need a connection; plain writes are queued until there is one.
+    if (error?.code !== "unavailable" && !/offline/i.test(String(error?.message || ""))) throw error;
+    const index = readCloud(userId, indexKey, null) || {};
+    const { value, writes } = documentsFor(index, Object.fromEntries(partsOf(index).map((name) => [name, readCloud(userId, name, null)])));
+    // Publish the index only after every replacement chunk is confirmed saved.
+    await Promise.all(writes.map((write) => writeCloudAwait(userId, write.logicalKey, write.value)));
+    await writeCloudAwait(userId, indexKey, value);
+  }
+}
+
+/** `saved` plus every question in `mine`; for shared questions, only the fields changed since `base` are applied. */
+function mergeQuestions(saved, mine = [], base = []) {
+  const idOf = (question) => normalizedStem(question?.stem) || question?.id;
+  const baseById = new Map((base || []).map((question) => [idOf(question), question]));
+  const merged = new Map(dedupeQuestions(saved).map((question) => [idOf(question), question]));
+  for (const question of mine || []) {
+    const id = idOf(question);
+    const existing = merged.get(id);
+    if (!existing) { merged.set(id, question); continue; }
+    const before = baseById.get(id);
+    if (!before) continue;
+    const changed = Object.entries(question).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(before[field]));
+    if (changed.length) merged.set(id, { ...existing, ...Object.fromEntries(changed) });
+  }
+  return [...merged.values()];
 }
 
 function queuePersist(userId, value, previous) {

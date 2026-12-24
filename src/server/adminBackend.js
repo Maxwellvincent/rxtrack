@@ -7,8 +7,10 @@
 /**
  * @param {Map<string, any>} docs  path ("users/<uid>/kv/<encoded key>") -> stored `data` value
  * @param {(path: string, value: object) => Promise<void>} write  persists one `{ data, updatedAt }` document
+ * @param {Function} [transact]  runs `fn({ get(path), set(path, value) })` as a real Firestore transaction.
+ *   A run lasts minutes, so transactions must read the documents as they are now, not as preloaded.
  */
-export function createServerBackend(docs, write) {
+export function createServerBackend(docs, write, transact) {
   const pending = new Set();
   const snapshot = (path) => {
     const has = docs.has(path);
@@ -29,7 +31,14 @@ export function createServerBackend(docs, write) {
       onSnapshot: (path, next) => { next(snapshot(path)); return () => {}; },
       setDoc: (path, value) => put(path, value),
       serverTimestamp: () => new Date().toISOString(),
-      runTransaction: async (_db, update) => update({
+      runTransaction: async (_db, update) => transact ? track(transact(async (tx) => {
+        const staged = [];
+        const result = await update({
+          get: async (path) => { const found = await tx.get(path); return { exists: () => found.exists, data: () => found.data }; },
+          set: (path, value) => { staged.push([path, value.data]); tx.set(path, value); },
+        });
+        return { result, staged };
+      }).then(({ result, staged }) => { for (const [path, data] of staged) docs.set(path, data); return result; })) : update({
         get: async (path) => snapshot(path),
         set: (path, value) => { put(path, value); },
       }),

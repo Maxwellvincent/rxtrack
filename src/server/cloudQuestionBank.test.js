@@ -103,6 +103,28 @@ describe("runQuestionBankJob", () => {
     expect(result.ready).toBe(24);
   });
 
+  it("keeps questions the app saved while the run was working", async () => {
+    const indexPath = "users/u1/kv/rxt-gen-questions-index-v2";
+    const shard = (id) => `users/u1/kv/rxt-gen-questions-v2%3A${id}%3A0`;
+    const live = new Map(); // Firestore; the run itself starts from an older, empty copy
+    const transact = (fn) => fn({
+      get: async (path) => ({ exists: live.has(path), data: { data: live.get(path) } }),
+      set: (path, value) => live.set(path, value.data),
+    });
+    const fromApp = question(), otherLecture = question();
+    prepareObjectiveQuiz.mockImplementation(async (args, deps) => {
+      if (!live.size) {
+        live.set(shard("lec1"), [fromApp]); live.set(shard("lec2"), [otherLecture]);
+        live.set(indexPath, { lec1: { parts: 1 }, lec2: { parts: 1 } });
+      }
+      deps.onAccepted(Array.from({ length: args.questionCount }, question));
+    });
+    const result = await runQuestionBankJob({ userId, input, docs: new Map(), writeDoc: async (path, value) => { live.set(path, value.data); }, transact, providers, deadline: Date.now() + 540_000 });
+    expect(live.get(shard("lec1")).map((q) => q.stem)).toContain(fromApp.stem);
+    expect(live.get(shard("lec1")).length).toBe(result.ready);
+    expect(live.get(indexPath).lec2).toEqual({ parts: 1 });
+  });
+
   it("returns the reviewer's rejection reasons from each round, tagged by difficulty", async () => {
     prepareObjectiveQuiz.mockImplementation(async (_args, _deps, onProgress) => {
       onProgress({ diagnostics: { rejections: { unsupported_fact: 1 }, rejectionNotes: [{ issues: ["unsupported_fact"], rationale: "Uses a fact the slides lack." }] } });

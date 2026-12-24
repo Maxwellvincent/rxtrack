@@ -91,17 +91,18 @@ export function readyCount(questions = []) {
  * @param {object} job.input   snapshot the app enqueued: { lectureId, lectureTitle, blockId, objectives, evidence, lectureText, atoms, exemplars, clinicalCorrelateLibrary, difficulty }
  * @param {Map<string, any>} job.docs  preloaded users/<uid>/kv/* and state/* data, by path
  * @param {(path: string, value: object) => Promise<void>} job.writeDoc
+ * @param {Function} [job.transact]  see createServerBackend
  * @param {{ writer: object[], reviewer: object[] }} job.providers  provider lists for createChainCall
  * @param {number} job.deadline   epoch ms by which the run must have returned
  * @param {number} [job.spendCapUsd]  what this run may still spend
  */
-export async function runQuestionBankJob({ userId, input, docs, writeDoc, providers, deadline, spendCapUsd = Infinity, now = () => Date.now(), log = () => {} }) {
+export async function runQuestionBankJob({ userId, input, docs, writeDoc, transact, providers, deadline, spendCapUsd = Infinity, now = () => Date.now(), log = () => {} }) {
   const lectureId = input?.lectureId;
   if (!userId || !lectureId) throw new Error("Question bank job needs a user and a lecture.");
   if (!input.lectureText) throw new Error("Lecture text was not included in the job.");
   if (!(input.objectives || []).length) throw new Error("No objectives are linked to this lecture.");
 
-  const backend = createServerBackend(docs, writeDoc);
+  const backend = createServerBackend(docs, writeDoc, transact);
   resetCloudStores();
   __setCloudBackendForTests(backend.api);
   const state = createRoutingState({ spendCapUsd, now });

@@ -128,8 +128,13 @@ async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) 
     const input = JSON.parse(raw.toString("utf8"));
     const docs = await preloadUserDocs(db, uid);
     const writeDoc = (path, value) => db.doc(path).set({ data: value.data, updatedAt: serverTimestamp() });
+    // Saves merge into the documents as they are now: the app may have saved questions since this run started.
+    const transact = (fn) => db.runTransaction((tx) => fn({
+      get: async (path) => { const found = await tx.get(db.doc(path)); return { exists: found.exists, data: found.data() }; },
+      set: (path, value) => { tx.set(db.doc(path), { data: value.data, updatedAt: serverTimestamp() }); },
+    }));
     result = await loadEngine().runQuestionBankJob({
-      userId: uid, input: { ...input, target: claimed.target }, docs, writeDoc, providers,
+      userId: uid, input: { ...input, target: claimed.target }, docs, writeDoc, transact, providers,
       deadline: startedAtMs + RUN_DEADLINE_MS, spendCapUsd: remainingUsd, now,
       log: (...args) => logger.warn(...args),
     });

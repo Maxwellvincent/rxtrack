@@ -8,15 +8,22 @@ import * as generatedQuestions from "./generatedQuestions.js";
 function fakeBackend() {
   const listeners = new Map();
   const writes = [];
+  const cloud = new Map(); // what Firestore holds, which listeners may not have delivered yet
+  const put = (path, value) => { writes.push({ path, value }); cloud.set(path, value.data); };
   return {
-    writes,
+    writes, cloud,
     emit(path, data) {
+      cloud.set(path, data);
       listeners.get(path)?.next({ exists: () => data !== undefined, data: () => ({ data }) });
     },
     api: {
       doc: (_db, ...segments) => segments.join("/"),
       onSnapshot: (path, next, error) => { listeners.set(path, { next, error }); return () => listeners.delete(path); },
-      setDoc: (path, value) => { writes.push({ path, value }); return Promise.resolve(); },
+      setDoc: (path, value) => { put(path, value); return Promise.resolve(); },
+      runTransaction: (_db, update) => update({
+        get: async (path) => ({ exists: () => cloud.get(path) !== undefined, data: () => ({ data: cloud.get(path) }) }),
+        set: put,
+      }),
       serverTimestamp: () => "SERVER_TS",
     },
   };
@@ -109,5 +116,48 @@ describe("generated question Firestore sharding", () => {
     await generatedQuestions.flushPendingWrites();
     const lastIndex = backend.writes.filter(({ path }) => path.endsWith("rxt-gen-questions-index-v2")).at(-1).value.data;
     expect(lastIndex.kept).toEqual({ parts: 1, generatedAt: "2026-01-01" });
+  });
+
+  describe("when the cloud bank saved questions this device has not received yet", () => {
+    const userId = "race-user";
+    const at = (name) => `users/${userId}/kv/${name}`;
+    const shard = (lectureId) => at(`rxt-gen-questions-v2%3A${lectureId}%3A0`);
+    const index = at("rxt-gen-questions-index-v2");
+    const mine = { id: "q_mine", stem: "Question this device already has", choices: { A: "x", B: "y" }, correct: "A" };
+    const cloudOnly = { id: "q_cloud", stem: "Question the cloud just wrote", choices: { A: "p", B: "q" }, correct: "B" };
+    const stems = (path) => backend.cloud.get(path).map((question) => question.stem);
+    beforeEach(() => {
+      generatedQuestions.read(userId);
+      backend.emit(at("rxt-gen-questions"), undefined);
+      backend.emit(index, { lec1: { parts: 1, generatedAt: "2026-12-23" } });
+      generatedQuestions.read(userId);
+      backend.emit(shard("lec1"), [mine]);
+      backend.cloud.set(shard("lec1"), [{ ...mine, conceptId: "c1" }, cloudOnly]);
+      backend.cloud.set(shard("lec2"), [cloudOnly]);
+      backend.cloud.set(index, { lec1: { parts: 1 }, lec2: { parts: 1 } });
+    });
+
+    it("keeps them when a question is opened, and records only what changed", async () => {
+      generatedQuestions.recordPresentation(userId, "lec1", mine.stem);
+      await generatedQuestions.flushPendingWrites();
+      expect(stems(shard("lec1"))).toEqual([mine.stem, cloudOnly.stem]);
+      expect(backend.cloud.get(shard("lec1"))[0]).toMatchObject({ conceptId: "c1", firstPresentedAt: expect.any(String) });
+      expect(backend.cloud.get(index).lec2).toEqual({ parts: 1 });
+      expect(generatedQuestions.questionsForLecture(userId, "lec1")).toHaveLength(2);
+    });
+
+    it("brings back questions whose index entry was lost", async () => {
+      backend.cloud.set(index, { lec1: { parts: 1 } });
+      generatedQuestions.addQuestions(userId, "lec2", [mine]);
+      await generatedQuestions.flushPendingWrites();
+      expect(stems(shard("lec2"))).toEqual([cloudOnly.stem, mine.stem]);
+    });
+
+    it("still saves while offline", async () => {
+      backend.api.runTransaction = () => Promise.reject(Object.assign(new Error("client is offline"), { code: "unavailable" }));
+      generatedQuestions.recordPresentation(userId, "lec1", mine.stem);
+      await generatedQuestions.flushPendingWrites();
+      expect(backend.cloud.get(shard("lec1"))[0].firstPresentedAt).toEqual(expect.any(String));
+    });
   });
 });
