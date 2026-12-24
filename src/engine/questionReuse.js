@@ -5,9 +5,19 @@ import { hasCurrentReasoningAudit, normalizeQuestionOrder, REASONING_REVIEW_POLI
 
 export const QUESTION_REUSE_REVIEW_POLICY = QUESTION_REVIEW_POLICY;
 
+/**
+ * A cloud-bank question written and reviewed against a lecture concept. Its
+ * review names the concept ("concept:<id>"), while the question is filed under
+ * every objective that concept serves, so the one-objective rules do not apply.
+ */
+const reviewedForConcept = (question) => !!question.conceptId
+  && question.qualityAudit?.semanticObjectiveAlignment === true
+  && question.qualityAudit.objectiveId === `concept:${question.conceptId}`;
+
 /** Eligibility for a NEW generated set, never a rewrite of historical evidence. */
 export function hasReusableQuestionReview(question = {}) {
-  if(questionAdmissionIssues(question).length)return false;
+  const forConcept = reviewedForConcept(question);
+  if(questionAdmissionIssues(question).some(issue=>!(forConcept && issue==="multiple_primary_objectives")))return false;
   const quality = question.qualityAudit;
   // Re-review older third-order candidates for hidden, dependent links before
   // offering them in new sets. Their historical answers remain untouched.
@@ -21,7 +31,7 @@ export function hasReusableQuestionReview(question = {}) {
   if (quality.blindSolve?.status !== "matched" || quality.blindSolve.answer !== question.correct || !quality.blindSolve.sourceQuotes?.some(q=>typeof q==="string" && q.trim().length>=16)) return false;
   if(answerRouteIssue(quality.blindSolve.answerRoute,question,{requireReasoningAudit:true}))return false;
   const ids = question.objectiveIds || [];
-  return ids.length === 0 || (ids.length === 1 && quality.semanticObjectiveAlignment === true && quality.objectiveId === ids[0]);
+  return ids.length === 0 || forConcept || (ids.length === 1 && quality.semanticObjectiveAlignment === true && quality.objectiveId === ids[0]);
 }
 
 export function isReusableForObjective(question, objective) {

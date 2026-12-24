@@ -66,3 +66,16 @@ it('requires hidden-link re-review only for new third-order reuse, preserving hi
  q.reasoningAudit.integrationPolicy=THIRD_ORDER_REVIEW_POLICY;
  expect(hasReusableQuestionReview(q)).toBe(true);expect(hasReusableQuestionReview(current())).toBe(true);
 });
+
+it('reuses a question reviewed against its lecture concept, whichever objectives the concept serves',()=>{
+ const q=current();q.conceptId='c-heme';q.objectiveIds=['o1','o2'];q.qualityAudit.objectiveId='concept:c-heme';
+ expect(hasReusableQuestionReview(q)).toBe(true);
+ expect(hasReusableQuestionReview({...q,objectiveIds:['o1']})).toBe(true);
+ expect(isReusableForObjective(q,{id:'o2'})).toBe(true);
+ expect(isReusableForObjective(q,{id:'o3'})).toBe(false);
+ // Another concept's review, a failed alignment, or no concept at all still counts for nothing.
+ expect(hasReusableQuestionReview({...q,conceptId:'c-other'})).toBe(false);
+ expect(hasReusableQuestionReview({...q,qualityAudit:{...q.qualityAudit,semanticObjectiveAlignment:false}})).toBe(false);
+ expect(hasReusableQuestionReview({...q,conceptId:undefined})).toBe(false);
+ expect(hasReusableQuestionReview({...q,choices:{A:'Same',B:'Same'}})).toBe(false);
+});
