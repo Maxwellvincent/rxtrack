@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildExplainPacks } from "./explainPacks.js";
 import { gradeExplanation } from "./explainGrade.js";
+import { EXPLAIN_VERSION } from "../engine/explain.js";
 import { conceptSourceVersion } from "../engine/lectureConcepts.js";
 
 const lectureText = Array.from({ length: 6 }, (_, i) => `Topic${i} starts when enzyme${i} fails completely here. Then product${i} builds up inside the cell.`).join("\f");
@@ -21,9 +22,14 @@ describe("buildExplainPacks", () => {
     const again = writer();
     expect(await buildExplainPacks({ concepts, lectureText, stored: saved, callAIJSON: again, reviewAIJSON: reviewer(), save })).toMatchObject({ status: "ready", ready: 6, built: 1 });
     expect(idsIn(again.mock.calls[0][1])).toEqual([2]);
+    expect(again.mock.calls[0][1]).toContain("An earlier version was rejected: ask gives it away");
+    // New writing rules: every concept is written again, and the old prompts stay until then.
+    const rewrite = writer();
+    await buildExplainPacks({ concepts, lectureText, stored: { ...saved, version: EXPLAIN_VERSION - 1 }, callAIJSON: rewrite, reviewAIJSON: reviewer(), save });
+    expect(rewrite.mock.calls.flatMap(([, prompt]) => idsIn(prompt))).toHaveLength(6);
   });
   it("gives up on a concept after four tries and does no work when all are ready", async () => {
-    const stored = { version: 1, sourceVersion: conceptSourceVersion(lectureText), packs: {}, tries: Object.fromEntries(concepts.map((c) => [c.id, 4])) };
+    const stored = { version: EXPLAIN_VERSION, sourceVersion: conceptSourceVersion(lectureText), packs: {}, tries: Object.fromEntries(concepts.map((c) => [c.id, 4])) };
     const call = writer(), save = vi.fn();
     expect(await buildExplainPacks({ concepts, lectureText, stored, callAIJSON: call, reviewAIJSON: reviewer(), save })).toMatchObject({ status: "ready", ready: 0, built: 0 });
     expect(call).not.toHaveBeenCalled(); expect(save).not.toHaveBeenCalled();

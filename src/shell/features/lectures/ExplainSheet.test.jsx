@@ -43,6 +43,15 @@ it("works as before when a lecture has no prompts", async () => {
   close();
 });
 
+it("offers at most three concepts after one Done", async () => {
+  const many = Array.from({ length: 6 }, (_, i) => ({ id: `c${i}`, name: `Concept ${i}`, pages: [3, 4], objectiveIds: [] }));
+  await explainStore.packs.update(null, "L1", () => ({ packs: Object.fromEntries(many.map(c => [c.id, pack])) }));
+  const { host, close } = await mount({ lectureConcepts: many });
+  await click(host, "Done ✓");
+  expect(host.textContent).toContain("concept 1 of 3");
+  close();
+});
+
 it("asks three short answers after Done, keeps the draft across a reload, and shows models only at the end", async () => {
   await savePacks();
   let view = await mount();
@@ -64,6 +73,7 @@ it("asks three short answers after Done, keeps the draft across a reload, and sh
   await click(view.host, "Finish");
   expect(view.host.textContent).toContain("Orexin neurons.");
   expect(view.host.textContent).toContain("You wrote: orexin cells");
+  expect(view.host.textContent).not.toContain("(slide 3)"); // this lecture has no real slide numbers
   expect(view.host.textContent).toContain("Saved. Grading runs in the background");
   expect(latestAttempt(record(), "c-narc")).toMatchObject({ status: "pending", kind: "answers", answers: { literal: "orexin cells", ideas: { i1: "orexin" } } });
   expect([...memory.keys()].some(key => key.startsWith("rxt-explain-draft"))).toBe(false);
@@ -124,4 +134,12 @@ it("finds a learned concept whose question was missed later", () => {
   expect(run([question("c-narc", 500), question("c-osa", 5000), question("c-narc", 5000, true)])).toEqual([]);
   expect(run([question("c-narc", 5000)])).toEqual([{ lectureId: "L1", conceptId: "c-narc", at: 5000 }]);
   expect(conceptsFor).not.toHaveBeenCalledWith("L2");
+});
+
+it("trusts slide numbers only when every stored chunk is one numbered slide", async () => {
+  const { chunksAreSlides } = await import("./lectureStudy.js");
+  expect(chunksAreSlides([{ pageNumber: 1 }, { pageNumber: 2 }])).toBe(true);
+  expect(chunksAreSlides([{ markdown: "a" }, { markdown: "b" }])).toBe(false);
+  expect(chunksAreSlides([{ markdown: "title" }, { pageNumber: 1 }])).toBe(false);
+  expect(chunksAreSlides([])).toBe(false);
 });

@@ -4,7 +4,8 @@
 // each big idea; the score is computed here, never by the model.
 import { EXPLAIN_PASS, recordExplanation } from "./explainSchedule.js";
 
-export const EXPLAIN_VERSION = 1;
+/** Raise it when the prompt-writing rules change: saved prompts are then written again. */
+export const EXPLAIN_VERSION = 2;
 /** Scores made under different scoring rules are never compared. Raise it when scoreItems changes. */
 export const EXPLAIN_RULE = 1;
 export const MAX_ANSWER = 1500;
@@ -36,26 +37,33 @@ export function conceptSlides(concept, lectureText) {
 }
 const slideBlock = (concept, lectureText, budget) => conceptSlides(concept, lectureText).map((page) => `[Slide ${page.n}]\n${page.text}`).join("\n\n").slice(0, budget);
 
-export function packPrompt({ title = "Lecture", concepts = [], lectureText = "" }) {
-  const blocks = concepts.map((concept) => `### CONCEPT ${concept.id}: ${concept.name}\n${concept.teaches || ""}\n${slideBlock(concept, lectureText, 9000)}`).join("\n\n");
+export function packPrompt({ title = "Lecture", concepts = [], lectureText = "", problems = {} }) {
+  const blocks = concepts.map((concept) => `### CONCEPT ${concept.id}: ${concept.name}\n${concept.teaches || ""}\n${problems[concept.id] ? `An earlier version was rejected: ${problems[concept.id]}\n` : ""}${slideBlock(concept, lectureText, 9000)}`).join("\n\n");
   return `Lecture: ${title}
 
 ${blocks}
 
 For every concept write:
 - "literal": a question asking what the concept says, and a 1-2 sentence model answer.
-- "mechanism": a question asking why or how it happens, and a 1-3 sentence model answer.
-- "ideas": 4-8 idea units. Mark 2-4 of them "big": true (the main point, the logic behind it, how pieces relate). Lists, names, numbers and examples are "big": false. Each has "text" (one sentence), "kind" ("main", "cause" or "fact"), "ask" (a short question that prompts the idea WITHOUT giving any of it away) and "quote" (8 or more consecutive words copied exactly from that concept's slides that support it).
+- "mechanism": a question asking why or how it happens, and a 1-3 sentence model answer. The slides must give the reason. When they give none, ask instead what the slides do say about how it works, what it leads to, or how it differs from a neighbour.
+- "ideas": 4-8 idea units. Mark 2-4 of them "big": true (the main point, the logic behind it, how pieces relate). Lists, names, numbers and examples are "big": false. Each has "text" (one sentence), "kind" ("main", "cause" or "fact"), "ask" (a short open question that prompts the idea WITHOUT giving any of it away; never yes/no) and "quote" (8 or more consecutive words copied exactly from that concept's slides that support it).
 - "connection": a model answer of 1-3 sentences saying how the big ideas fit together.
+Each big idea must be a different point: never split one sentence into two, and never repeat the "literal" or "mechanism" question.
+Write model answers as plain facts. Never mention "the slides" or "the lecture", or say that something is not explained.
 Do not ask about anything only a picture shows. Do not add facts the slides do not state.
 Return {"concepts":[{"id":"concept id","literal":{"q":"","a":""},"mechanism":{"q":"","a":""},"ideas":[{"text":"","kind":"main","big":true,"ask":"","quote":""}],"connection":""}]}.`;
 }
 
+/** An answer that talks about its source ("the slides do not explain why") means the question can't be answered from it. */
+const TALKS_ABOUT_SOURCE = /\b(?:the|these|this)\s+(?:slides?|lecture|text|passage|source)\b/i;
+const YES_NO = /^(?:is|are|was|were|do|does|did|can|could|has|have|will|would)\b/i;
+
 /**
  * Clean a model reply into prompt packs by concept id. An idea is kept only when
  * its quote is really on the concept's slides; a pack needs two big ideas.
+ * problems (optional) collects why a concept was turned down, for the next try.
  */
-export function normalizePacks(raw, { concepts = [], lectureText = "" } = {}) {
+export function normalizePacks(raw, { concepts = [], lectureText = "", problems = {} } = {}) {
   const packs = {};
   for (const item of Array.isArray(raw?.concepts) ? raw.concepts : []) {
     const concept = concepts.find((row) => row.id === item?.id);
@@ -63,17 +71,24 @@ export function normalizePacks(raw, { concepts = [], lectureText = "" } = {}) {
     const slides = conceptSlides(concept, lectureText).map((page) => ({ n: page.n, text: ` ${plain(page.text)} ` }));
     const pair = (value) => ({ q: clean(value?.q, 300), a: clean(value?.a, 900) });
     const literal = pair(item.literal), mechanism = pair(item.mechanism), connection = clean(item.connection, 900);
-    let big = 0;
+    let big = 0, unsupported = 0;
+    const bigQuotes = [];
     const ideas = [];
     for (const idea of Array.isArray(item.ideas) ? item.ideas : []) {
       const text = clean(idea?.text, 400), ask = clean(idea?.ask, 240), quote = clean(idea?.quote, 500), needle = plain(quote);
       const slide = needle.split(" ").length >= 4 ? slides.find((page) => page.text.includes(` ${needle} `)) : null;
+      if (text && !slide) unsupported += 1;
       if (!text || !slide || ideas.length >= MAX_IDEAS) continue;
-      const isBig = idea.big === true && Boolean(ask) && big < MAX_BIG;
-      if (isBig) big += 1;
+      // The same sentence behind two big ideas would count twice in the score.
+      if (idea.big === true && bigQuotes.some((quoted) => quoted.includes(needle) || needle.includes(quoted))) continue;
+      const isBig = idea.big === true && Boolean(ask) && !YES_NO.test(ask) && big < MAX_BIG;
+      if (isBig) { big += 1; bigQuotes.push(needle); }
       ideas.push({ id: `i${ideas.length + 1}`, text, kind: ["main", "cause", "fact"].includes(idea.kind) ? idea.kind : "fact", big: isBig, ask, quote, slide: slide.n });
     }
-    if (!literal.q || !literal.a || !mechanism.q || !mechanism.a || !connection || big < 2) continue;
+    const problem = !literal.q || !literal.a || !mechanism.q || !mechanism.a || !connection ? "a question or model answer is missing"
+      : [literal.a, mechanism.a, connection].some((answer) => TALKS_ABOUT_SOURCE.test(answer)) ? "a model answer talks about the slides; ask something they answer"
+        : big < 2 ? `fewer than two separate big ideas were usable${unsupported ? `; ${unsupported} quotes were not copied word for word from one slide` : ""}` : null;
+    if (problem) { problems[concept.id] = problem; continue; }
     packs[concept.id] = { name: concept.name, literal, mechanism, ideas, connection };
   }
   return packs;
@@ -93,7 +108,7 @@ ${slideBlock(concept, lectureText, 9000)}
 PROMPTS:
 ${JSON.stringify(packs[concept.id])}`).join("\n\n")}
 
-Approve a concept only when all of these hold: every model answer and idea is supported by the slides and medically correct; the questions can be answered from the slides; no "ask" gives away its idea; the ideas marked big are the main points, not lists or numbers.
+Approve a concept only when all of these hold: every model answer and idea is supported by the slides and medically correct; the questions can be answered from the slides; no "ask" gives away its idea or repeats another question; the mechanism answer really explains why or how, not just restates the fact; the ideas marked big are the main points, not lists or numbers.
 Return {"reviews":[{"id":"concept id","approved":true,"problem":"short reason when not approved"}]}.`;
 }
 

@@ -21,20 +21,21 @@ export async function buildExplainPacks({ concepts = [], lectureText = "", title
   const sourceVersion = conceptSourceVersion(lectureText);
   const sameText = stored?.version === EXPLAIN_VERSION && stored.sourceVersion === sourceVersion;
   // Packs of concepts that no longer exist are kept: a memory check may still need them.
-  const packs = { ...(stored?.packs || {}) }, tries = sameText ? { ...(stored.tries || {}) } : {};
-  const usable = (concept) => packs[concept.id] && (sameText || packStillValid(packs[concept.id], lectureText));
+  const packs = { ...(stored?.packs || {}) }, tries = sameText ? { ...(stored.tries || {}) } : {}, problems = sameText ? { ...(stored.problems || {}) } : {};
+  const usable = (concept) => packs[concept.id] && stored.version === EXPLAIN_VERSION && (sameText || packStillValid(packs[concept.id], lectureText));
   const todo = concepts.filter((concept) => !usable(concept) && (tries[concept.id] || 0) < MAX_TRIES);
   const done = new Set(concepts.filter(usable).map((concept) => concept.id));
   const rejected = [];
   let built = 0, changed = !sameText;
-  const record = () => ({ version: EXPLAIN_VERSION, sourceVersion, packs, tries, builtAt: now() });
+  const record = () => ({ version: EXPLAIN_VERSION, sourceVersion, packs, tries, problems, builtAt: now() });
 
   // One batch: write, check the quotes in code, then a second call reviews what is left.
   const runBatch = async (batch) => {
     const signal = (ms) => AbortSignal.timeout(Math.min(ms, Math.max(1, deadline - now())));
-    const drafts = normalizePacks(await callAIJSON(PACK_SYSTEM, packPrompt({ title, concepts: batch, lectureText }), null, 5000, undefined, 0.2, { signal: signal(WRITE_MS) }), { concepts: batch, lectureText });
+    const turnedDown = {};
+    const drafts = normalizePacks(await callAIJSON(PACK_SYSTEM, packPrompt({ title, concepts: batch, lectureText, problems }), null, 5000, undefined, 0.2, { signal: signal(WRITE_MS) }), { concepts: batch, lectureText, problems: turnedDown });
     const reply = Object.keys(drafts).length ? await reviewAIJSON(PACK_REVIEW_SYSTEM, packReviewPrompt({ concepts: batch, packs: drafts, lectureText }), null, 1500, undefined, 0, { signal: signal(REVIEW_MS) }) : null;
-    return { drafts, reviews: Array.isArray(reply?.reviews) ? reply.reviews : [] };
+    return { drafts, turnedDown, reviews: Array.isArray(reply?.reviews) ? reply.reviews : [] };
   };
 
   for (let start = 0; start < todo.length; start += BATCH * PARALLEL) {
@@ -43,12 +44,15 @@ export async function buildExplainPacks({ concepts = [], lectureText = "", title
     const results = await Promise.allSettled(batches.map(runBatch));
     results.forEach((result, index) => {
       if (result.status === "rejected") { log("explain prompts: batch failed", result.reason?.message || String(result.reason)); return; }
-      const { drafts, reviews } = result.value;
+      const { drafts, reviews, turnedDown } = result.value;
       for (const concept of batches[index]) {
         tries[concept.id] = (tries[concept.id] || 0) + 1;
         const review = reviews.find((row) => row?.id === concept.id);
-        if (drafts[concept.id] && review?.approved === true) { packs[concept.id] = drafts[concept.id]; done.add(concept.id); built += 1; }
-        else rejected.push({ id: concept.id, problem: drafts[concept.id] ? String(review?.problem || "not reviewed").slice(0, 200) : "quotes or big ideas missing" });
+        if (drafts[concept.id] && review?.approved === true) { packs[concept.id] = drafts[concept.id]; done.add(concept.id); built += 1; delete problems[concept.id]; }
+        else {
+          problems[concept.id] = drafts[concept.id] ? String(review?.problem || "not reviewed").slice(0, 200) : turnedDown[concept.id] || "no usable reply";
+          rejected.push({ id: concept.id, problem: problems[concept.id] });
+        }
       }
       changed = true;
     });

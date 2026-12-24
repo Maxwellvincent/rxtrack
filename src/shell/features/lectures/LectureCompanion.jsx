@@ -26,6 +26,7 @@ import {
 const MICRO_SIZES = [3, 4, 5];
 const RECALL_QUESTIONS = 4; // closed-book recall check
 const CLINICAL_QUESTIONS = 5;
+const EXPLAIN_AFTER_DONE = 3; // concepts offered after one Done; the rest stay in the "Explain in your own words" list
 const DEFAULT_RANGE = 6; // slides in a section when there are no suggested units and no earlier range
 const STUDY_CAP_MS = 2 * 60 * 60 * 1000; // time from selecting slides to Done counts at most 2 hours (left selected overnight)
 const minutes = ms => { const m = Math.round((ms || 0) / 60000); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
@@ -38,7 +39,7 @@ const objectiveLabel = o => `${o.code ? `${o.code} ` : ""}${o.objective || o.tex
  * short written answers when their prompts are ready. Coverage (studied) and mastery (shown on questions) stay separate.
  */
 export function LectureCompanion({ userId, lecture, title, text, objectives = [], planRows = [], busy = false,
-  onQuiz, onOpenPractice, sourceUrl = null, onOpenSource = null, ai = callAIJSON, openRecallUnitId = null, onRecallOpened = null, evidence = null, termName = "", blockName = "", blockObjectives = [], blockLectures = [], lectureConcepts = null, examDate = null, gradeExplanation }) {
+  onQuiz, onOpenPractice, sourceUrl = null, onOpenSource = null, ai = callAIJSON, openRecallUnitId = null, onRecallOpened = null, evidence = null, termName = "", blockName = "", blockObjectives = [], blockLectures = [], lectureConcepts = null, examDate = null, gradeExplanation, realSlides = false }) {
   const lectureId = lecture?.id;
   const adapter = useMemo(() => ({
     read: id => companionStore.read(id, lectureId),
@@ -251,7 +252,7 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
     if (recall) await indexRecall(target, recall);
     const next = stepFrom(target, 1);
     if (next) await select(next);
-    const toExplain = explainLoading ? [] : conceptsForRange(explainConcepts, target.start, target.end).filter(c => !latestAttempt(explainState, c.id));
+    const toExplain = explainLoading ? [] : conceptsForRange(explainConcepts, target.start, target.end).filter(c => !latestAttempt(explainState, c.id)).slice(0, EXPLAIN_AFTER_DONE);
     if (toExplain.length) openExplain(toExplain, "answers"); else setStage("home");
   };
   const toggleSkip = n => save(s => {
@@ -329,10 +330,10 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
     {stage !== "home" && sheetTitle && <CompanionSheet title={sheetTitle} onClose={close}>
       {error && <p role="alert" className="mb-3 text-sm text-text-2">{error}</p>}
       {stage === "explain" && explain && <ExplainSheet key={`${explain.kind}:${explain.concepts.map(c => c.id).join()}`} userId={userId} lectureId={lectureId} lectureTitle={title}
-        concepts={explain.concepts} kind={explain.kind} packs={packs || {}} state={explainState} examDate={examDate} now={now} grade={gradeExplanation} onDone={close} />}
-      {stage === "explainList" && <ExplainList concepts={explainConcepts} state={explainState}
+        concepts={explain.concepts} kind={explain.kind} packs={packs || {}} state={explainState} examDate={examDate} now={now} grade={gradeExplanation} realSlides={realSlides} onDone={close} />}
+      {stage === "explainList" && <ExplainList realSlides={realSlides} concepts={explainConcepts} state={explainState}
         onOpen={c => openExplain([c], latestGraded(explainState, c.id) ? "check" : "answers")} onReview={c => { setExplain({ concepts: [c] }); setStage("explainReview"); }} />}
-      {stage === "explainReview" && explain && <ExplainReview concept={explain.concepts[0]} packs={packs || {}} state={explainState} now={now} />}
+      {stage === "explainReview" && explain && <ExplainReview realSlides={realSlides} concept={explain.concepts[0]} packs={packs || {}} state={explainState} now={now} />}
       {stage === "dashboard" && <div className="flex flex-col gap-3">
         <div className="grid grid-cols-2 gap-3">
           <Tile label="Coverage" value={`${coverageCounts.pct}%`} sub={`${coverageCounts.covered}/${units.length} units covered`} />

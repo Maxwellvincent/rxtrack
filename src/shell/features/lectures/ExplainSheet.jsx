@@ -91,7 +91,7 @@ const ModelPart = ({ label, model, mine }) => <div className="text-sm">
   {mine != null && <p className="mt-0.5 text-text-3">You wrote: {mine || "nothing"}</p>}
 </div>;
 
-function Result({ pack, attempt, card, now, onSelfMark }) {
+function Result({ pack, attempt, card, now, onSelfMark, realSlides }) {
   const [selfMarking, setSelfMarking] = useState(false);
   const { answers = null } = attempt;
   const graded = attempt.status === "graded", waited = now - attempt.at > SELF_MARK_AFTER_MS;
@@ -117,7 +117,7 @@ function Result({ pack, attempt, card, now, onSelfMark }) {
       {answers?.recall != null && <p className="text-sm text-text-3">You wrote: {answers.recall || "nothing"}</p>}
       <ModelPart label={pack.literal.q} model={pack.literal.a} mine={answers?.literal} />
       <ModelPart label={pack.mechanism.q} model={pack.mechanism.a} mine={answers?.mechanism} />
-      {bigIdeas(pack).map((idea) => <ModelPart key={idea.id} label={idea.ask} model={`${idea.text} (slide ${idea.slide})`} mine={answers?.ideas ? answers.ideas[idea.id] || "" : null} />)}
+      {bigIdeas(pack).map((idea) => <ModelPart key={idea.id} label={idea.ask} model={realSlides ? `${idea.text} (slide ${idea.slide})` : idea.text} mine={answers?.ideas ? answers.ideas[idea.id] || "" : null} />)}
       <ModelPart label="How do these fit together?" model={pack.connection} mine={answers?.connection} />
       {pack.ideas.some((idea) => !idea.big) && <div className="text-xs text-text-3"><p>Small facts (not in your score)</p>
         <ul>{pack.ideas.filter((idea) => !idea.big).map((idea) => { const mark = small.find((item) => item.id === idea.id)?.mark; return <li key={idea.id}>{mark ? `${MARKS[mark].mark} ` : "• "}{idea.text}</li>; })}</ul></div>}
@@ -128,9 +128,10 @@ function Result({ pack, attempt, card, now, onSelfMark }) {
 /**
  * "Explain it in your own words" for one or more concepts in turn. Answers are
  * kept as they are typed and saved before the model answers show; grading
- * happens in the background and fills in when it arrives.
+ * happens in the background and fills in when it arrives. realSlides: the lecture's
+ * text is stored one slide at a time, so slide numbers can be shown.
  */
-export function ExplainSheet({ userId, lectureId, lectureTitle, concepts, packs, state, kind = "answers", examDate = null, now, onDone, grade = requestGrade }) {
+export function ExplainSheet({ userId, lectureId, lectureTitle, concepts, packs, state, kind = "answers", examDate = null, now, onDone, grade = requestGrade, realSlides = false }) {
   const [position, setPosition] = useState(0);
   // The answer just finished here; until then the writing view shows, even over an older graded one.
   const [submittedId, setSubmittedId] = useState(null);
@@ -149,7 +150,7 @@ export function ExplainSheet({ userId, lectureId, lectureTitle, concepts, packs,
   return <div className="flex flex-col gap-3">
     <h3 className="text-base font-semibold text-text-1">{pack.name}{concepts.length > 1 && <span className="ml-2 text-xs font-normal text-text-3">concept {position + 1} of {concepts.length}</span>}</h3>
     {attempt ? <>
-      <Result key={attempt.id} pack={pack} attempt={attempt} card={state.cards?.[concept.id]} now={now}
+      <Result key={attempt.id} pack={pack} attempt={attempt} card={state.cards?.[concept.id]} now={now} realSlides={realSlides}
         onSelfMark={(marks) => saveGrade({ userId, lectureId, conceptId: concept.id, attemptId: attempt.id, grade: marks })} />
       <button type="button" className={`${PRIMARY} self-start`} onClick={advance}>{more ? "Next concept" : "Done"}</button>
     </> : <Write key={`${concept.id}:${kind}`} userId={userId} lectureId={lectureId} concept={concept} pack={pack} kind={kind} onSubmit={submit} onSkip={advance} />}
@@ -157,12 +158,12 @@ export function ExplainSheet({ userId, lectureId, lectureTitle, concepts, packs,
 }
 
 /** Every concept of the lecture that has prompts, with its latest result. */
-export function ExplainList({ concepts, state, onOpen, onReview }) {
+export function ExplainList({ concepts, state, onOpen, onReview, realSlides = false }) {
   return <ol className="divide-y divide-border rounded border border-border">
     {concepts.map((concept) => {
       const latest = latestAttempt(state, concept.id);
       return <li key={concept.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-        <span className="min-w-0 flex-1 font-medium text-text-1">{concept.name}{concept.pages && <span className="ml-2 text-xs font-normal text-text-3">slides {concept.pages[0]}–{concept.pages[1]}</span>}</span>
+        <span className="min-w-0 flex-1 font-medium text-text-1">{concept.name}{realSlides && concept.pages && <span className="ml-2 text-xs font-normal text-text-3">slides {concept.pages[0]}–{concept.pages[1]}</span>}</span>
         <span className="text-xs text-text-2">{explainStatus(state, concept.id)}</span>
         {latest && !ungraded(latest) && <button type="button" className="rounded border border-border px-2 py-0.5 text-xs" onClick={() => onReview(concept)}>See result</button>}
         <button type="button" className="rounded border border-border px-2 py-0.5 text-xs" onClick={() => onOpen(concept)}>{ungraded(latest) ? "Open" : latest ? "Explain again" : "Explain"}</button>
@@ -172,8 +173,8 @@ export function ExplainList({ concepts, state, onOpen, onReview }) {
 }
 
 /** An earlier result, read only. */
-export function ExplainReview({ concept, packs, state, now }) {
+export function ExplainReview({ concept, packs, state, now, realSlides = false }) {
   const attempt = latestAttempt(state, concept.id);
   return <div className="flex flex-col gap-3"><h3 className="text-base font-semibold text-text-1">{packs[concept.id].name}</h3>
-    <Result pack={packs[concept.id]} attempt={attempt} card={state.cards?.[concept.id]} now={now} /></div>;
+    <Result pack={packs[concept.id]} attempt={attempt} card={state.cards?.[concept.id]} now={now} realSlides={realSlides} /></div>;
 }

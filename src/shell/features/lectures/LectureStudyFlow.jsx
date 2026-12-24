@@ -111,7 +111,7 @@ import { PREPARE_BATCH_SIZE, buildAdaptiveObjectivePlan, prepareObjectiveQuiz, r
 import { useQuestionBanks } from "../../hooks/useQuestionBanks.js";
 import { useQuestionBankMeta } from "../../hooks/useQuestionBankMeta.js";
 import * as mentalModelStore from "../../../stores/mentalModel.js";
-import { ROUND_SIZE, prioritizeAtomRounds, extractAtoms, isActiveQuizComplete, loadLecture, quizFromAtoms, roundDifficulty, roundLabel } from "./lectureStudy.js";
+import { ROUND_SIZE, chunksAreSlides, prioritizeAtomRounds, extractAtoms, isActiveQuizComplete, loadLecture, quizFromAtoms, roundDifficulty, roundLabel } from "./lectureStudy.js";
 import {
   clearRoundProgress,
   readRoundProgress,
@@ -1551,6 +1551,7 @@ export function LectureStudyFlow({
           sourceUrl={lecture?.sourceFiles?.length === 1 ? sourceUrls[lecture.sourceFiles[0].filename] || null : null}
           onOpenSource={lecture?.sourceFiles?.length === 1 && lecture.sourceFiles[0].storagePath ? () => openOriginalSource(lecture.sourceFiles[0]) : null}
           lectureConcepts={lectureConceptList} examDate={practiceExamDate}
+          realSlides={chunksAreSlides(lectureChunks)}
           openRecallUnitId={companionRecallUnitId} onRecallOpened={onCompanionRecallOpened} />
       </LecturePanel>
       <LecturePanel name="progress" workspace={workspace} visited={visitedWorkspaces} aria-label="Lecture review progress">

@@ -65,6 +65,13 @@ describe("prompts", () => {
     expect(normalizePacks({ concepts: [{ ...raw.concepts[0], id: "nope" }] }, { concepts, lectureText })).toEqual({});
     expect(normalizePacks(null, { concepts, lectureText })).toEqual({});
   });
+  it("turns down answers about the slides, yes/no asks, and one sentence counted as two big ideas", () => {
+    const attempt = (change) => { const copy = structuredClone(raw), problems = {}; change(copy.concepts[0]); return { packs: normalizePacks(copy, { concepts, lectureText, problems }), problem: problems["c-aip"] }; };
+    expect(attempt((c) => { c.mechanism.a = "The slide states it is asymmetric, but does not explain why."; }).problem).toMatch(/talks about the slides/);
+    expect(attempt((c) => { c.ideas[0].ask = "Is the step reversible?"; }).packs).toEqual({});
+    const doubled = attempt((c) => { c.ideas[1] = { ...c.ideas[1], quote: "a deficiency of PBG deaminase" }; });
+    expect(doubled.packs).toEqual({}); expect(doubled.problem).toMatch(/fewer than two/);
+  });
   it("stays valid after a re-upload only while its quotes are still there", () => {
     expect(packStillValid(pack(), `New slide\f${lectureText}`)).toBe(true);
     expect(packStillValid(pack(), "Different lecture")).toBe(false);

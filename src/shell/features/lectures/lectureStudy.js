@@ -33,6 +33,14 @@ export function lectureTextFrom(source) {
 }
 
 /**
+ * Whether counting chunks gives real slide numbers. Lectures uploaded as one
+ * markdown file are cut by length or heading, so their chunk 5 is not slide 5.
+ */
+export function chunksAreSlides(chunks = []) {
+  return chunks.length > 0 && chunks.every((chunk, index) => Number(chunk?.pageNumber) === index + 1);
+}
+
+/**
  * What the UI should offer for this lecture.
  *
  * - `quiz`    — atoms already extracted, go straight to questions
