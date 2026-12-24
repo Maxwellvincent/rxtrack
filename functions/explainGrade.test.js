@@ -41,6 +41,15 @@ describe("gradeExplanationHandler", () => {
     expect(results.map((r) => r.status).sort()).toEqual(["graded", "running"]);
     expect(await t.call()).toEqual({ status: "graded" });
   });
+  it("repairs a row on Today that missed the grade", async () => {
+    const t = setup();
+    await t.call();
+    const good = t.docs.get(INDEX).data.entries["lec.1:explain:c1"];
+    t.docs.set(INDEX, { data: { entries: { "lec.1:explain:c1": { ...good, dueAt: null, pendingAttemptId: "a1" } } } });
+    expect(await t.call()).toEqual({ status: "graded" });
+    expect(t.docs.get(INDEX).data.entries["lec.1:explain:c1"]).toEqual(good);
+    expect(t.complete).toHaveBeenCalledTimes(1);
+  });
   it("retries a bad reply, then hands it to the learner after three tries", async () => {
     const t = setup({ reply: '{"ideas":[]}' });
     expect(await t.call()).toEqual({ status: "pending" });

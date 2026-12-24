@@ -59,7 +59,7 @@ it("makes no AI call on open; units are suggested only on request; studying just
   vi.useRealTimers();
 });
 
-it("recall is a closed-book question set: scored automatically, Done starts the 5/15 min timer and moves on", async () => {
+it("recall is a closed-book question set: scored automatically, Done starts the 15 min timer and moves on", async () => {
   const recallStore = await import("../../../stores/recallSchedule.js");
   const { recordRecallQuiz } = await import("./companionRecall.js");
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -82,20 +82,20 @@ it("recall is a closed-book question set: scored automatically, Done starts the 
   expect(onQuiz).toHaveBeenLastCalledWith(4, [{ ...objectives[0], _pageRanges: [[3, 4]] }], expect.stringContaining("Closed-book recall check"), { recallUnitId: unitId, slides: 2 });
   // Not due yet: practice, which starts the schedule.
   await act(async () => recordRecallQuiz({ userId: null, lectureId: "L63", lectureTitle: "NB 62 Sleep-Wake", unitId, slides: 2, correct: 2, total: 4, at: T0 }));
-  expect(companionStore.read(null, "L63").progress[unitId].recall).toMatchObject({ step: 0, dueAt: T0 + 5 * 60000 });
-  expect(recallStore.read(null).entries[`L63:${unitId}`]).toMatchObject({ unitTitle: "Narcolepsy", dueAt: T0 + 5 * 60000, step: 0, slides: 2 });
+  expect(companionStore.read(null, "L63").progress[unitId].recall).toMatchObject({ step: 0, dueAt: T0 + 15 * 60000 });
+  expect(recallStore.read(null).entries[`L63:${unitId}`]).toMatchObject({ unitTitle: "Narcolepsy", dueAt: T0 + 15 * 60000, step: 0, slides: 2 });
   await act(async () => render());
   expect(host.textContent).toContain("⏰ Recall in");
   act(() => root.unmount());
 
-  vi.setSystemTime(T0 + 6 * 60000);
+  vi.setSystemTime(T0 + 16 * 60000);
   ({ host, root, render } = await mount());
   expect(host.textContent).toContain("⏰ Recall due · Narcolepsy");
   await click(host, "⏰ Recall due");
   expect(onQuiz.mock.calls.at(-1)[3]).toEqual({ recallUnitId: unitId, slides: 2 });
-  await act(async () => recordRecallQuiz({ userId: null, lectureId: "L63", unitId, slides: 2, correct: 3, total: 4, at: T0 + 6 * 60000 }));
+  await act(async () => recordRecallQuiz({ userId: null, lectureId: "L63", unitId, slides: 2, correct: 3, total: 4, at: T0 + 16 * 60000 }));
   const recall = companionStore.read(null, "L63").progress[unitId].recall;
-  expect(recall).toMatchObject({ step: 1, dueAt: T0 + 6 * 60000 + 15 * 60000 });
+  expect(recall).toMatchObject({ step: 1, done: true, dueAt: null });
   expect(recall.history.at(-1)).toMatchObject({ passed: true, mode: "questions", score: 0.75 });
 
   // Done ✓: covered, timer kept, next section selected.

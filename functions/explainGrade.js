@@ -19,6 +19,12 @@ async function gradeExplanationHandler(req, { db, assertAllowed, providers, dail
   const { encodeDocId, explain, gradeExplanation } = loadEngine();
   const kv = (key) => db.doc(`users/${uid}/kv/${encodeDocId(key)}`);
   const recordRef = kv(`rxt-explain-v1:${lectureId}`), indexRef = kv("rxt-recall-schedule-v1");
+  const writeIndex = async (tx, state, index) => {
+    const unitId = explain.explainUnitId(conceptId), id = `${lectureId}:${unitId}`;
+    const previous = index?.entries?.[id] || { unitTitle: conceptId, lectureTitle: "" };
+    const entry = explain.explainIndexEntry(state, conceptId, { ...previous, lectureId, unitId });
+    tx.set(indexRef, { data: { ...index, entries: { ...index?.entries, [id]: entry } }, updatedAt: serverTimestamp() });
+  };
   const find = (state) => state?.attempts?.[conceptId]?.find((row) => row.id === attemptId);
 
   // Checked before the claim, so a capped day never uses up a try.
@@ -37,7 +43,11 @@ async function gradeExplanationHandler(req, { db, assertAllowed, providers, dail
     tx.set(recordRef, { data: next, updatedAt: serverTimestamp() });
     return { attempt: find(next) };
   });
-  if (!claim.attempt) return claim;
+  if (!claim.attempt) {
+    // The answer is settled but the app still thinks it is waiting: its row on Today missed an update.
+    if (claim.status !== "running") await db.runTransaction(async (tx) => { await writeIndex(tx, (await tx.get(recordRef)).data()?.data, (await tx.get(indexRef)).data()?.data); });
+    return claim;
+  }
 
   const result = pack
     ? await gradeExplanation({ pack, attempt: claim.attempt, providers, spendCapUsd: remainingUsd })
@@ -48,16 +58,13 @@ async function gradeExplanationHandler(req, { db, assertAllowed, providers, dail
   const status = await db.runTransaction(async (tx) => {
     // Read both documents as they are now: the learner may have answered other concepts meanwhile.
     const state = (await tx.get(recordRef)).data()?.data;
-    const index = (await tx.get(indexRef)).data()?.data || { entries: {} };
+    const index = (await tx.get(indexRef)).data()?.data;
     const attempt = find(state);
     if (attempt?.status !== "pending") return attempt?.status || "missing";
     const next = result.grade ? explain.applyGrade(state, conceptId, attemptId, result.grade, now())
       : explain.patchAttempt(state, conceptId, attemptId, { gradingAt: null, status: attempt.tries >= MAX_TRIES ? "failed" : "pending" });
-    const unitId = explain.explainUnitId(conceptId), id = `${lectureId}:${unitId}`;
-    const previous = index.entries?.[id] || { unitTitle: pack?.name || conceptId, lectureTitle: "" };
-    const entry = explain.explainIndexEntry(next, conceptId, { ...previous, lectureId, unitId });
     tx.set(recordRef, { data: next, updatedAt: serverTimestamp() });
-    tx.set(indexRef, { data: { ...index, entries: { ...index.entries, [id]: entry } }, updatedAt: serverTimestamp() });
+    await writeIndex(tx, next, index);
     return find(next).status;
   });
   return { status };

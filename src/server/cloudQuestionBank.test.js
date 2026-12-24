@@ -46,6 +46,25 @@ describe("nextBankDifficulty", () => {
 });
 
 describe("runQuestionBankJob", () => {
+  it("writes only the explain prompts when asked, and none unless switched on", async () => {
+    const lectureText = `Heme synthesis starts in mitochondria with glycine and succinyl CoA. ${"More text here. ".repeat(40)}\fLead blocks ferrochelatase so protoporphyrin builds up in red cells. ${"More text here. ".repeat(40)}`;
+    const reply = (prompt) => prompt.includes("Approve a concept") ? { reviews: ["c-heme-synthesis", "c-lead-poisoning", "c-regulation", "c-porphyria"].map((id) => ({ id, approved: true })) }
+      : prompt.includes("### CONCEPT") ? { concepts: ["c-heme-synthesis", "c-lead-poisoning", "c-regulation", "c-porphyria"].map((id) => ({ id, literal: { q: "q", a: "a" }, mechanism: { q: "q", a: "a" }, connection: "c", ideas: [
+        { text: "a", big: true, ask: "?", quote: "starts in mitochondria with glycine and succinyl CoA" }, { text: "b", big: true, ask: "?", quote: "Lead blocks ferrochelatase so protoporphyrin builds up" }] })) }
+        : { concepts: ["Heme synthesis", "Lead poisoning", "Regulation", "Porphyria"].map((name) => ({ name, teaches: name, pages: [1, 2] })) };
+    const model = { name: "w", provider: "ollama-cloud", model: "deepseek-v4-pro", complete: vi.fn(async ({ prompt }) => ({ text: JSON.stringify(reply(prompt)), inputTokens: 1000, outputTokens: 100 })) };
+    const docs = new Map(), run = (explain) => runQuestionBankJob({ userId, input: { ...input, lectureText }, docs, writeDoc: async () => {}, providers: { writer: [model], reviewer: [model] }, deadline: Date.now() + 500_000, explain });
+    const key = `users/${userId}/kv/${encodeKey("rxt-explain-packs-v1:lec1")}`;
+    prepareObjectiveQuiz.mockImplementation(async () => {});
+    await run("off");
+    expect(docs.has(key)).toBe(false);
+    prepareObjectiveQuiz.mockClear();
+    const result = await run("only");
+    expect(prepareObjectiveQuiz).not.toHaveBeenCalled();
+    expect(result.explain).toMatchObject({ status: "ready", ready: 4, total: 4 });
+    expect(Object.keys(docs.get(key).packs)).toHaveLength(4);
+    expect(result.spentUsd).toBeGreaterThan(0);
+  });
   it("extracts the lecture's concepts once, saves them, and writes at least two questions per concept", async () => {
     const lectureText = `${"Heme synthesis teaching text. ".repeat(30)}\f${"Porphyria teaching text. ".repeat(30)}`;
     const conceptReply = { concepts: Array.from({ length: 15 }, (_, i) => ({ name: `Concept ${words[i % words.length]} ${i}`, teaches: `Teaches idea ${i}`, pages: [1, 2], objectiveIds: i === 0 ? ["o1"] : [] })) };

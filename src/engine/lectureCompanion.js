@@ -248,8 +248,9 @@ export function scopeObjectivesToUnit(objectives = [], unit) {
 // After a unit is first rebuilt or marked covered, closed-book recall checks
 // come due at growing intervals (minutes). Passing moves the unit one step out;
 // missing moves it one step back, so the next check comes sooner.
-// Short-term recall only by default (5 then 15 min); longer checks can be added in the interval editor.
-export const DEFAULT_RECALL_MINUTES = [5, 15];
+// One question check at 15 min by default: longer-term memory is covered by the explain checks
+// (engine/explainSchedule.js). More checks can be added in the interval editor.
+export const DEFAULT_RECALL_MINUTES = [15];
 export const RECALL_PASS = 0.7;
 const MIN = 60000;
 

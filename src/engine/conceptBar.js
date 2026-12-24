@@ -71,10 +71,11 @@ export function conceptBarLabel(bar) {
  * The bar a lecture shows: one entry per lecture concept when the lecture has an
  * extracted concept list (engine/lectureConcepts.js), else one per objective.
  * A concept with no answered questions borrows its linked objectives' status.
+ * explanations: { conceptId: { score } } from written explanations (engine/explain.js).
  */
-export function conceptBarFor(rows = [], { objectives = [], evidence = {}, now = Date.now(), examDate = null, lectureConcepts = null, questions = [] } = {}) {
+export function conceptBarFor(rows = [], { objectives = [], evidence = {}, now = Date.now(), examDate = null, lectureConcepts = null, questions = [], explanations = null } = {}) {
   const objectiveBar = lectureConceptBar(rows, { objectives, evidence, now, examDate });
   if (!lectureConcepts?.length) return objectiveBar;
   const objectiveStatus = new Map(objectiveBar.concepts.map((concept) => [String(concept.id), concept.status]));
-  return lectureConceptBarFromConcepts(lectureConcepts, questions, { objectiveStatus });
+  return lectureConceptBarFromConcepts(lectureConcepts, questions, { objectiveStatus, explanations: explanations || {} });
 }

@@ -16,7 +16,7 @@ export const NEXT_QUIZ_MAX = 10;
 export const FIRST_PASS_MAX = 20;
 export const WEAK_FOCUS_MAX = 5;
 
-const VERB = { first: "First pass", review: "Review", recall: "Recall check", weak: "Weak concepts" };
+const VERB = { first: "First pass", review: "Review", recall: "Recall check", explain: "Explain from memory", weak: "Weak concepts" };
 
 const shortTitle = (title = "") => String(title).replace(/^(NB\s+)?(DLA\s+)?\d+\s*[-–:]?\s*/i, "").trim() || String(title).trim();
 
@@ -25,7 +25,7 @@ export function nextTaskLabel(task) {
   if (!task) return "";
   const name = [task.label, shortTitle(task.title)].filter(Boolean).join(" ");
   const size = task.count ? ` (${task.count} q)` : "";
-  return `Next: ${VERB[task.kind] || "Study"} · ${name}${size}`;
+  return `Next: ${VERB[task.entry?.kind] || VERB[task.kind] || "Study"} · ${name}${size}`;
 }
 
 /**

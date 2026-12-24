@@ -22,9 +22,10 @@ export function RecallDueStrip({ due = [], upcoming = [], now, onOpen }) {
  * re-renders each second) and fires browser notifications when checks come due.
  */
 export function RecallDueBanner({ userId, onOpen, hidden = false }) {
-  const { due, upcoming, now } = useRecallDue(userId, { onOpen });
+  // Explain checks stay on Today: they can be done any time that day.
+  const { timedDue, upcoming, now } = useRecallDue(userId, { onOpen });
   if (hidden) return null;
-  return <RecallDueStrip due={due} upcoming={upcoming} now={now} onOpen={onOpen} />;
+  return <RecallDueStrip due={timedDue} upcoming={upcoming} now={now} onOpen={onOpen} />;
 }
 
 /** Today's plan: every due or upcoming recall check, soonest first. */
@@ -34,13 +35,13 @@ export function RecallTodayRows({ userId, onOpen }) {
   if (!due.length && !today.length) return null;
   return <ol aria-label="Recall checks" className="flex flex-col divide-y divide-border rounded-lg border border-border">
     {[...due, ...today].map(e => {
-      const isDue = e.dueAt <= now;
+      const explain = e.kind === "explain", isDue = explain || e.dueAt <= now;
       return <li key={keyOf(e)} className="flex items-center gap-2 px-3 py-2 text-sm">
-        <span aria-hidden="true" className="w-4 font-mono">{isDue ? "⏰" : "⏱"}</span>
-        <span className="shrink-0 font-semibold">Recall</span>
+        <span aria-hidden="true" className="w-4 font-mono">{explain ? "✍️" : isDue ? "⏰" : "⏱"}</span>
+        <span className="shrink-0 font-semibold">{explain ? "Explain" : "Recall"}</span>
         <span className="min-w-0 flex-1 truncate text-text-2" title={`${e.unitTitle} · ${e.lectureTitle}`}>{e.unitTitle} <span className="text-text-3">· {e.lectureTitle}</span></span>
-        <span className="shrink-0 text-xs text-text-3">{isDue ? "due now" : `in ${formatCountdown(e.dueAt - now)}`}{e.step != null ? ` · check ${e.step + 1}` : ""}</span>
-        <button type="button" onClick={() => onOpen(e)} className="shrink-0 rounded border border-border px-2 py-0.5 text-xs">{isDue ? "Recall now" : "Open"}</button>
+        <span className="shrink-0 text-xs text-text-3">{explain ? "today" : isDue ? "due now" : `in ${formatCountdown(e.dueAt - now)}`}{e.step != null ? ` · check ${e.step + 1}` : ""}</span>
+        <button type="button" onClick={() => onOpen(e)} className="shrink-0 rounded border border-border px-2 py-0.5 text-xs">{explain ? "Explain now" : isDue ? "Recall now" : "Open"}</button>
       </li>;
     })}
   </ol>;

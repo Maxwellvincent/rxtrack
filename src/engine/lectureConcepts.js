@@ -9,6 +9,8 @@
 // coverage ("Concepts covered: N/M") and a status per concept for the concept
 // bar come from saved questions only. No AI at view time.
 
+import { EXPLAIN_PASS } from "./explainSchedule.js";
+
 export const CONCEPT_VERSION = 1;
 export const QUESTIONS_PER_CONCEPT = 2;
 export const MAX_CONCEPTS = 16;
@@ -163,11 +165,22 @@ export function conceptStatusFromQuestions(questions = []) {
 }
 
 /**
+ * What a written explanation adds to a status from questions: under the pass line
+ * makes a concept weak (solid only drops to shaky), a pass moves an untested one to
+ * shaky. Solid is still earned on questions.
+ */
+export function statusWithExplanation(status, explanation) {
+  if (!explanation) return status;
+  if (explanation.score < EXPLAIN_PASS) return status === "solid" ? "shaky" : "weak";
+  return status === "unseen" ? "shaky" : status;
+}
+
+/**
  * Concept bar in the same shape as lectureConceptBar (engine/conceptBar.js), one
  * entry per lecture concept. A concept nobody has answered yet takes the status
  * of its linked objectives (the weakest one) when those have been practised.
  */
-export function lectureConceptBarFromConcepts(concepts = [], questions = [], { objectiveStatus = null } = {}) {
+export function lectureConceptBarFromConcepts(concepts = [], questions = [], { objectiveStatus = null, explanations = {} } = {}) {
   const coverage = conceptCoverage(concepts, questions);
   const counts = { solid: 0, shaky: 0, weak: 0, unseen: 0 };
   const ORDER = { weak: 0, unseen: 1, shaky: 2, solid: 3 };
@@ -177,8 +190,9 @@ export function lectureConceptBarFromConcepts(concepts = [], questions = [], { o
       const linked = concept.objectiveIds.map((id) => objectiveStatus.get(String(id))).filter((value) => value && value !== "unseen");
       if (linked.length) status = linked.sort((a, b) => ORDER[a] - ORDER[b])[0];
     }
+    status = statusWithExplanation(status, explanations?.[concept.id]);
     counts[status] += 1;
-    return { id: concept.id, code: "", text: concept.name, teaches: concept.teaches, pages: concept.pages, status, attempts, accuracy, emphasis: 0, questionCount: count, objectiveIds: concept.objectiveIds };
+    return { id: concept.id, code: "", text: concept.name, teaches: concept.teaches, pages: concept.pages, status, attempts, accuracy, emphasis: 0, questionCount: count, explained: explanations?.[concept.id]?.score ?? null, objectiveIds: concept.objectiveIds };
   });
   const total = rows.length;
   const toWork = rows.filter((row) => row.status !== "solid").sort((a, b) => ORDER[a.status] - ORDER[b.status]);

@@ -15,7 +15,7 @@ export function recallIndexEntry(unit, recall, progress = {}, lectureTitle = "",
 
 /**
  * A closed-book recall question set on a unit or slide range was submitted.
- * When a check is due it is scored (≥ 70% passes) and moves the 5/15 min
+ * When a check is due it is scored (≥ 70% passes) and moves the 15 min
  * schedule; otherwise it counts as practice and starts the schedule if needed.
  */
 export async function recordRecallQuiz({ userId, lectureId, lectureTitle = "", unitId, slides = null, correct = 0, total = 0, at = Date.now() }) {

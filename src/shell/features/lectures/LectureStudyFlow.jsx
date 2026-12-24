@@ -24,6 +24,8 @@ import * as relationshipsStore from '../../../stores/sourceRelationships.js';
 import * as objectivePartsStore from '../../../stores/objectiveParts.js';
 import * as lectureConceptsStore from '../../../stores/lectureConcepts.js';
 import { conceptsForLecture } from '../../../engine/lectureConcepts.js';
+import { forLecture as explainForLecture, answers as explainAnswersStore } from '../../../stores/explain.js';
+import { explanationScores } from '../../../engine/explain.js';
 import { withPartTargets, unattemptedParts, firstPassQuestionsRemaining, partIdsOf } from '../../../engine/objectiveParts.js';
 import { ensureObjectiveParts } from '../objectives/objectivePartsLoader.js';
 import {relationshipPages,relationshipCoverage} from '../../../engine/sourceRelationships.js';
@@ -1151,6 +1153,9 @@ export function LectureStudyFlow({
     const result = conceptsForLecture(conceptsResource.data, { objectives: [] });
     return result.source === "lecture" ? result.concepts : null;
   }, [conceptsResource.data]);
+  const explainAdapter = useMemo(() => explainForLecture(explainAnswersStore, lecture?.id || "none"), [lecture?.id]);
+  const explainResource = useStoreResource(explainAdapter, userId);
+  const explanations = useMemo(() => explanationScores(explainResource.data), [explainResource.data]);
   const lectureBankQuestions = useMemo(() => (lecture?.id ? generatedQuestionsStore.questionsForLecture(userId, lecture.id) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read when the question store changes
     [lecture?.id, userId, generatedResource.data]);
@@ -1386,7 +1391,7 @@ export function LectureStudyFlow({
             logActivity?.({ lectureId: lecture?.id, activityType: "deep_learn", confidenceRating: null });
           }}
           onDone={({ correct = 0, total = 0, avgConfidence = 0, hasLandmines = false, records = [], allRecords = records } = {}) => {
-            // A Companion recall question set scores that unit's 5/15 min recall check.
+            // A Companion recall question set scores that unit's 15 min recall check.
             const recallCheck = companionRecallRef.current;
             companionRecallRef.current = null;
             if (recallCheck && total > 0) void recordRecallQuiz({ userId, lectureId: lecture?.id, lectureTitle: renamedTitle || title, unitId: recallCheck.recallUnitId, slides: recallCheck.slides, correct, total });
@@ -1529,10 +1534,10 @@ export function LectureStudyFlow({
       </p>
       {schoolLaunch.error && <p role="alert" className="mt-1 text-xs text-bad">{schoolLaunch.error}</p>}
       <ConceptBar rows={objectivePractice.rows} objectives={lectureObjectives} evidence={learnerEvidence.data || {}} examDate={practiceExamDate}
-        lectureConcepts={lectureConceptList} questions={lectureBankQuestions}
+        lectureConcepts={lectureConceptList} questions={lectureBankQuestions} explanations={explanations}
         onPractice={busy || checkpointPreparing ? null : practiceConcepts} onOpenMap={() => setConceptMapOpen(true)} />
       {conceptMapOpen && <ConceptMap userId={userId} rows={objectivePractice.rows} objectives={lectureObjectives} evidence={learnerEvidence.data || {}} examDate={practiceExamDate}
-        lectureConcepts={lectureConceptList} questions={lectureBankQuestions}
+        lectureConcepts={lectureConceptList} questions={lectureBankQuestions} explanations={explanations}
         catalog={relationshipResource.data} scope={connectionScope} units={lecture?.id ? companionStore.read(userId, lecture.id)?.units || [] : []}
         onPractice={busy || checkpointPreparing ? null : practiceConcepts} onClose={() => setConceptMapOpen(false)} />}
       </header>
@@ -1545,6 +1550,7 @@ export function LectureStudyFlow({
           onOpenPractice={mode => { setWorkspace('practice'); setPracticeMode(mode); }}
           sourceUrl={lecture?.sourceFiles?.length === 1 ? sourceUrls[lecture.sourceFiles[0].filename] || null : null}
           onOpenSource={lecture?.sourceFiles?.length === 1 && lecture.sourceFiles[0].storagePath ? () => openOriginalSource(lecture.sourceFiles[0]) : null}
+          lectureConcepts={lectureConceptList} examDate={practiceExamDate}
           openRecallUnitId={companionRecallUnitId} onRecallOpened={onCompanionRecallOpened} />
       </LecturePanel>
       <LecturePanel name="progress" workspace={workspace} visited={visitedWorkspaces} aria-label="Lecture review progress">

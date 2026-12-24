@@ -61,6 +61,16 @@ describe("enqueueQuestionBankHandler", () => {
     await expect(qb.enqueueQuestionBankHandler({ auth: { uid: "u1" }, data: { input } }, { db, bucket: fakeBucket(), assertAllowed: allow, now })).resolves.toMatchObject({ status: "running" });
   });
 
+  it("queues explain prompts for a full bank only when they are switched on, or for a forced test", async () => {
+    const run = (data, explainPrompts) => {
+      const db = fakeDb({ "users/u1/questionBankJobs/lec%2E1": { status: "ready", ready: 30, target: 30 } });
+      return qb.enqueueQuestionBankHandler({ auth: { uid: "u1" }, data: { input, explainOnly: true, ...data } }, { db, bucket: fakeBucket(), assertAllowed: allow, explainPrompts, now: Date.parse("2026-12-17T10:00:00Z") });
+    };
+    await expect(run({}, false)).resolves.toEqual({ status: "off" });
+    await expect(run({}, true)).resolves.toMatchObject({ status: "queued" });
+    await expect(run({ force: true }, false)).resolves.toMatchObject({ status: "queued" });
+  });
+
   it("rejects a lecture without text or objectives", async () => {
     const deps = { db: fakeDb(), bucket: fakeBucket(), assertAllowed: allow };
     await expect(qb.enqueueQuestionBankHandler({ auth: { uid: "u1" }, data: { input: { ...input, lectureText: "" } } }, deps)).rejects.toThrow(/no text/);

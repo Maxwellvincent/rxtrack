@@ -88,6 +88,12 @@ export function needsCloudEnqueue(job, now = Date.now()) {
   return now - (Number(job.inputUpdatedAtMs) || 0) > REFRESH_INPUT_MS;
 }
 
+/** Whether a lecture with a full bank still needs its explain-in-your-own-words prompts. */
+export function needsExplainPrompts(job, now = Date.now()) {
+  if (!job || cloudBankActive(job) || job.status !== "ready" || job.explain?.status === "ready") return false;
+  return now - (Number(job.explain?.atMs) || 0) > DAY_MS;
+}
+
 /**
  * The next earlier-term lecture to build while nothing more urgent is waiting,
  * or null. A whole term of decks arrives at once, so these go one at a time, in
@@ -138,9 +144,9 @@ export async function buildCloudBankInput({ userId, blockId, lecture, objectives
 }
 
 let callable = null;
-export async function enqueueQuestionBank(input) {
+export async function enqueueQuestionBank(input, options = {}) {
   callable ||= httpsCallable(getFunctions(app), "enqueueQuestionBank");
-  const result = await callable({ input });
+  const result = await callable({ input, ...options });
   return result?.data;
 }
 
@@ -158,7 +164,7 @@ export function useCloudQuestionBank({ userId, blockId, lectures, objectives, en
     watch(userId);
     const enqueue = deps.enqueue || enqueueQuestionBank;
     const build = deps.buildInput || buildCloudBankInput;
-    let alive = true, running = false, pausedUntil = 0;
+    let alive = true, running = false, pausedUntil = 0, explainPausedUntil = 0;
     const tick = async () => {
       const { userId: uid, blockId: bid, lectures: all, objectives: objs } = inputs.current;
       if (!alive || running || !uid || !objs || Date.now() < pausedUntil) return;
@@ -173,9 +179,18 @@ export function useCloudQuestionBank({ userId, blockId, lectures, objectives, en
         const slow = nextUnconfirmedLecture(all || [], { blockId: bid, jobs, now, skip: recentlySent });
         if (slow) due.push(slow);
       }
-      if (!due.length) return;
+      // Lectures whose bank was full before explain prompts existed, one at a time.
+      const explainNext = due.length || now < explainPausedUntil ? null
+        : reserveLectures(all || [], { blockId: bid, now }).find((lecture) => needsExplainPrompts(readQuestionBankJob(uid, lecture.id), now));
+      if (!due.length && !explainNext) return;
       running = true;
       try {
+        if (explainNext) {
+          // Switched off on the server, already asked, or no text yet: look again tomorrow.
+          explainPausedUntil = now + DAY_MS;
+          const input = await build({ userId: uid, blockId: bid, lecture: explainNext, objectives: objs, evidence: learnerEvidenceStore.read(uid) });
+          if (input && (await enqueue(input, { explainOnly: true }))?.status === "queued") explainPausedUntil = 0;
+        }
         for (const lecture of due) {
           sent.current.set(lecture.id, now);
           const input = await build({ userId: uid, blockId: bid, lecture, objectives: objs, evidence: learnerEvidenceStore.read(uid) });

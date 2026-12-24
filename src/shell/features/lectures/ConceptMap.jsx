@@ -29,11 +29,11 @@ function ConceptDetail({ node, onPractice }) {
  * stored connection map it lists the concepts grouped by unit and queues the
  * map build in the background.
  */
-export function ConceptMap({ userId, rows = [], objectives = [], evidence = {}, examDate = null, catalog = {}, scope = null, units = [], onPractice = null, onClose, lectureConcepts = null, questions = [] }) {
+export function ConceptMap({ userId, rows = [], objectives = [], evidence = {}, examDate = null, catalog = {}, scope = null, units = [], onPractice = null, onClose, lectureConcepts = null, questions = [], explanations = null }) {
   const [now] = useState(() => Date.now());
   const [selectedId, setSelectedId] = useState(null);
   const queue = useConnectionMapQueue();
-  const bar = useMemo(() => conceptBarFor(rows, { objectives, evidence, now, examDate, lectureConcepts, questions }), [rows, objectives, evidence, now, examDate, lectureConcepts, questions]);
+  const bar = useMemo(() => conceptBarFor(rows, { objectives, evidence, now, examDate, lectureConcepts, questions, explanations }), [rows, objectives, evidence, now, examDate, lectureConcepts, questions, explanations]);
   const map = useMemo(() => (scope?.objectives?.length ? objectiveConnectionMap(catalog || {}, evidence, scope, now) : []), [catalog, evidence, scope, now]);
   const model = useMemo(() => conceptMapModel({ concepts: bar.concepts, map, width: SIZE, height: SIZE }), [bar.concepts, map]);
   const groups = useMemo(() => conceptGroups(bar.concepts, units), [bar.concepts, units]);

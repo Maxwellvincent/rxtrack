@@ -13,6 +13,9 @@ import { AnkiSearchButton } from "../anki/AnkiSearchButton.jsx";
 import { CompanionSheet } from "./CompanionSheet.jsx";
 import { skippedSlides, skippedSummary, fillerCandidates, FILLER_LABEL, contentSlides, contentRanges, parseSlideRange, rangeUnit, nextRange, prevRange, trimToContent, isRangeUnit } from "../../../engine/slideRange.js";
 import { recallIndexEntry } from "./companionRecall.js";
+import { ExplainList, ExplainReview, ExplainSheet } from "./ExplainSheet.jsx";
+import * as explainStore from "../../../stores/explain.js";
+import { conceptIdFromUnit, conceptsForRange, latestAttempt, latestGraded, weakExplanations } from "../../../engine/explain.js";
 import {
   COVERAGE, COVERAGE_MARK, SEGMENT_SYSTEM, currentUnitIndex, fallbackUnits, lecturePages, mergeWithNext,
   nextCoverage, normalizeUnits, scopeObjectivesToUnit, renameUnit, segmentPrompt, setUnitRange, splitUnit, unitCoverage,
@@ -31,10 +34,11 @@ const objectiveLabel = o => `${o.code ? `${o.code} ` : ""}${o.objective || o.tex
 /**
  * Lecture Companion: the lecture as conceptual units, studied one at a time
  * (read → close and rebuild from memory → check against the slides → quiz the
- * unit). Coverage (studied) and mastery (shown on questions) stay separate.
+ * unit). After Done, concepts finished on those slides are explained in three
+ * short written answers when their prompts are ready. Coverage (studied) and mastery (shown on questions) stay separate.
  */
 export function LectureCompanion({ userId, lecture, title, text, objectives = [], planRows = [], busy = false,
-  onQuiz, onOpenPractice, sourceUrl = null, onOpenSource = null, ai = callAIJSON, openRecallUnitId = null, onRecallOpened = null, evidence = null, termName = "", blockName = "", blockObjectives = [], blockLectures = [] }) {
+  onQuiz, onOpenPractice, sourceUrl = null, onOpenSource = null, ai = callAIJSON, openRecallUnitId = null, onRecallOpened = null, evidence = null, termName = "", blockName = "", blockObjectives = [], blockLectures = [], lectureConcepts = null, examDate = null, gradeExplanation }) {
   const lectureId = lecture?.id;
   const adapter = useMemo(() => ({
     read: id => companionStore.read(id, lectureId),
@@ -68,7 +72,8 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
   const index = savedIndex;
   const unit = (state.currentUnitId && savedIndex >= 0 && units[savedIndex]?.id === state.currentUnitId ? units[savedIndex] : null) || defaultUnit;
   const unitProgress = (unit && state.progress?.[unit.id]) || {};
-  const [stage, setStage] = useState("home"); // home (the card) | a sheet: dashboard | anki | export | units | edit | settings
+  const [explain, setExplain] = useState(null); // { concepts, kind } while the explain sheet is open
+  const [stage, setStage] = useState("home"); // home (the card) | a sheet: explain | explainList | explainReview | dashboard | anki | export | units | edit | settings
   const [working, setWorking] = useState("");
   const [error, setError] = useState("");
   const [microSize, setMicroSize] = useState(5);
@@ -111,6 +116,26 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
   }, [nextDue]);
   const dueUnits = units.filter(u => recallDue(state.progress?.[u.id]?.recall, now));
   const nextUnit = units.find(u => state.progress?.[u.id]?.recall?.dueAt === nextDue);
+  // Written explanations: prompts come from the cloud question bank, so a lecture without them works as before.
+  const packAdapter = useMemo(() => explainStore.forLecture(explainStore.packs, lectureId || "none"), [lectureId]);
+  const answerAdapter = useMemo(() => explainStore.forLecture(explainStore.answers, lectureId || "none"), [lectureId]);
+  const packResource = useStoreResource(packAdapter, userId), explainResource = useStoreResource(answerAdapter, userId);
+  const packs = packResource.data?.packs, explainState = explainResource.data;
+  const explainConcepts = useMemo(() => (lectureConcepts || []).filter(c => packs?.[c.id]), [lectureConcepts, packs]);
+  const explainLoading = packResource.loading || explainResource.loading;
+  const openExplain = useCallback((concepts, kind) => { setExplain({ concepts, kind }); setStage("explain"); }, []);
+  const openedExplain = useRef(null);
+  useEffect(() => {
+    const conceptId = conceptIdFromUnit(openRecallUnitId);
+    if (!conceptId) { openedExplain.current = null; return undefined; }
+    if (openedExplain.current === conceptId || explainLoading) return undefined;
+    const timer = setTimeout(() => {
+      openedExplain.current = conceptId;
+      openExplain([{ id: conceptId }], "check");
+      onRecallOpened?.();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [openRecallUnitId, explainLoading, openExplain, onRecallOpened]);
   // Opened from a due banner, notification or Today: go straight to that unit's recall.
   const openedRecall = useRef(null);
   useEffect(() => {
@@ -163,7 +188,7 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
     void saveUnit(target.id, p => ({ quizzes: (p.quizzes || 0) + 1, coverage: nextCoverage(p.coverage, "studied") }));
     onQuiz?.(microSize, scopeFor(target), `Micro quiz on "${target.title}" (lecture ${slidesLabel(target)}) only: independent retrieval, conceptual relationships, mechanism accuracy and basic clinical application. Do not test other parts of the lecture.`);
   };
-  // Independent recall = a short closed-book question set, scored automatically (a due 5/15 min check passes at 70%).
+  // Independent recall = a short closed-book question set, scored automatically (a due 15 min check passes at 70%).
   const recallQuiz = async (target = unit) => {
     if (!target?.id) return;
     await select(target);
@@ -182,7 +207,8 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
   const [withRelated, setWithRelated] = useState(false);
   const blockLectureIds = useMemo(() => [...new Set([lectureId, ...blockLectures.map(l => l.id), ...blockObjectives.map(o => o.linkedLecId)].filter(Boolean))], [lectureId, blockLectures, blockObjectives]);
   const relatedNote = withRelated ? relatedFocusNote(relatedWeak) : "";
-  const retest = weaknessRetest(objectives, planRows, misconceptions, units);
+  const weakExplained = useMemo(() => weakExplanations(explainState, lectureConcepts || []), [explainState, lectureConcepts]);
+  const retest = weaknessRetest(objectives, planRows, misconceptions, units, weakExplained);
   const exam = masteryExamPlan(objectives.filter(o => units.some(u => u.objectiveIds.includes(o.id))), planRows, misconceptions);
   const runRetest = () => retest ? onQuiz?.(retest.count, retest.objectives, [retest.note, relatedNote].filter(Boolean).join("\n")) : onOpenPractice?.("weak");
   const runExam = () => exam && onQuiz?.(exam.count, exam.objectives, [exam.note, relatedNote].filter(Boolean).join("\n"));
@@ -210,7 +236,8 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
     const t = trimToContent(start, end, skipped) || { start, end };
     return select(rangeUnit(t.start, t.end, aiUnits, objectives));
   };
-  // Done: these slides are covered, the 5/15 min recall timer starts, and the next section is selected.
+  // Done: these slides are covered, the 15 min recall timer starts, and the next section is selected.
+  // Concepts finished on them that were never explained open the three short answers.
   const markDone = async (target = unit) => {
     if (!target?.id) return;
     await select(target);
@@ -224,7 +251,8 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
     if (recall) await indexRecall(target, recall);
     const next = stepFrom(target, 1);
     if (next) await select(next);
-    setStage("home");
+    const toExplain = explainLoading ? [] : conceptsForRange(explainConcepts, target.start, target.end).filter(c => !latestAttempt(explainState, c.id));
+    if (toExplain.length) openExplain(toExplain, "answers"); else setStage("home");
   };
   const toggleSkip = n => save(s => {
     const back = new Set(s.unskipped || []);
@@ -252,6 +280,7 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
   const close = () => setStage("home");
   const saveIntervals = list => recallStore.settings.save(userId, list).catch(e => setError(e?.message || "Could not save the recall spacing."));
   const sheetTitle = {
+    explain: explain?.kind === "check" ? "Explain it from memory" : "Explain it in your own words", explainList: "Explain it in your own words", explainReview: "Your last explanation",
     dashboard: "Objective coverage & mastery", anki: "Targeted Anki cards", export: "Export to Obsidian",
     units: `Units · ${units.length}`, edit: "Edit units", settings: "Recall settings",
   }[stage] || "";
@@ -281,6 +310,8 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
         <Row icon="📖" label="Study next section" hint={sectionHint(studyTarget)} onClick={studyNext} />
         <Row icon={recallNow ? "⏰" : "🧠"} label={recallNow ? "Recall check due · test independent recall" : "Test independent recall"} disabled={busy}
           hint={`${RECALL_QUESTIONS} closed-book questions · ${slidesLabel(shown(unit))}`} onClick={() => recallQuiz()} />
+        {explainConcepts.length > 0 && <Row icon="✍️" label="Explain in your own words" onClick={() => setStage("explainList")}
+          hint={`${explainConcepts.filter(c => latestGraded(explainState, c.id)).length}/${explainConcepts.length} concepts explained`} />}
         <Row icon="🩺" label="Generate clinical quiz" disabled={busy} hint={`${CLINICAL_QUESTIONS} vignettes · ${slidesLabel(shown(unit))}`} onClick={() => clinicalQuiz()} />
         <Row icon="📊" label="Audit objective coverage" hint={`${coverageCounts.pct}% covered${masteryCounts.total ? ` · ${masteryCounts.ready}/${masteryCounts.total} shown` : ""}`} onClick={() => setStage("dashboard")} />
         <Row icon="🎯" label={retest ? `Retest weaknesses · ${retest.count} fresh questions` : "Retest weaknesses"} disabled={busy}
@@ -297,6 +328,11 @@ export function LectureCompanion({ userId, lecture, title, text, objectives = []
 
     {stage !== "home" && sheetTitle && <CompanionSheet title={sheetTitle} onClose={close}>
       {error && <p role="alert" className="mb-3 text-sm text-text-2">{error}</p>}
+      {stage === "explain" && explain && <ExplainSheet key={`${explain.kind}:${explain.concepts.map(c => c.id).join()}`} userId={userId} lectureId={lectureId} lectureTitle={title}
+        concepts={explain.concepts} kind={explain.kind} packs={packs || {}} state={explainState} examDate={examDate} now={now} grade={gradeExplanation} onDone={close} />}
+      {stage === "explainList" && <ExplainList concepts={explainConcepts} state={explainState}
+        onOpen={c => openExplain([c], latestGraded(explainState, c.id) ? "check" : "answers")} onReview={c => { setExplain({ concepts: [c] }); setStage("explainReview"); }} />}
+      {stage === "explainReview" && explain && <ExplainReview concept={explain.concepts[0]} packs={packs || {}} state={explainState} now={now} />}
       {stage === "dashboard" && <div className="flex flex-col gap-3">
         <div className="grid grid-cols-2 gap-3">
           <Tile label="Coverage" value={`${coverageCounts.pct}%`} sub={`${coverageCounts.covered}/${units.length} units covered`} />
@@ -461,7 +497,7 @@ function RecallBar({ dueUnits, nextUnit, nextDue, now, intervals, onRecall, onSa
       {!editing && <button type="button" className="underline" onClick={() => { setDraft(intervals.map(formatInterval).join(", ")); setEditing(true); }}>Change</button>}
       {editing && <><input aria-label="Recall spacing" value={draft} onChange={e => { setDraft(e.target.value); setBad(false); }} className="w-56 rounded border border-border bg-bg px-2 py-0.5 text-text-1" />
         <button type="button" className="underline" onClick={() => { const parsed = parseRecallIntervals(draft); if (!parsed) { setBad(true); return; } onSaveIntervals(parsed); setEditing(false); }}>Save</button>
-        {bad && <span role="alert">✕ Use numbers with min, h, d or w, e.g. 5, 15, 1d, 3d</span>}</>}
+        {bad && <span role="alert">✕ Use numbers with min, h, d or w, e.g. 15, 1d, 3d</span>}</>}
       {canNotify && permission === "default" && <button type="button" className="underline" onClick={() => Notification.requestPermission().then(setPermission)}>🔔 Turn on recall notifications</button>}
       {permission === "granted" && <span>🔔 notifications on</span>}
       {permission === "denied" && <span>🔕 notifications blocked in browser settings</span>}

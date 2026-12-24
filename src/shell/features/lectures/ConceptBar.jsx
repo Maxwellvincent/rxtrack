@@ -14,10 +14,10 @@ const TEXT = { solid: "text-good", shaky: "text-warn", weak: "text-bad", unseen:
 // cannot be targeted from here yet, so it is left out of the quiz button.
 const practicable = (concept) => !Array.isArray(concept.objectiveIds) || concept.objectiveIds.length > 0;
 
-export function ConceptBar({ rows = [], objectives = [], evidence = {}, examDate = null, now: nowProp = null, onPractice = null, onOpenMap = null, lectureConcepts = null, questions = [] }) {
+export function ConceptBar({ rows = [], objectives = [], evidence = {}, examDate = null, now: nowProp = null, onPractice = null, onOpenMap = null, lectureConcepts = null, questions = [], explanations = null }) {
   const [mountedAt] = useState(() => Date.now());
   const now = nowProp ?? mountedAt;
-  const bar = useMemo(() => conceptBarFor(rows, { objectives, evidence, now, examDate, lectureConcepts, questions }), [rows, objectives, evidence, now, examDate, lectureConcepts, questions]);
+  const bar = useMemo(() => conceptBarFor(rows, { objectives, evidence, now, examDate, lectureConcepts, questions, explanations }), [rows, objectives, evidence, now, examDate, lectureConcepts, questions, explanations]);
   const quizTargets = bar.toWork.filter(practicable).slice(0, 5);
   if (!bar.total) return null;
   const label = conceptBarLabel(bar);
@@ -45,6 +45,7 @@ export function ConceptBar({ rows = [], objectives = [], evidence = {}, examDate
             <li key={concept.id} className="flex items-baseline gap-2">
               <span className={`shrink-0 font-semibold ${TEXT[concept.status]}`}>{CONCEPT_MARK[concept.status]} {CONCEPT_WORD[concept.status]}</span>
               <span className="min-w-0 flex-1 truncate text-text-2" title={concept.text}>{concept.text}</span>
+              {concept.explained != null && <span className="shrink-0 text-text-3">explained {concept.explained}%</span>}
               {concept.attempts > 0 && concept.accuracy != null && <span className="shrink-0 text-text-3">{Math.round(concept.accuracy * 100)}% of {concept.attempts}</span>}
               {concept.emphasis > 0 && <span className="shrink-0 text-text-3">school ×{concept.emphasis}</span>}
             </li>
@@ -59,7 +60,7 @@ export function ConceptBar({ rows = [], objectives = [], evidence = {}, examDate
         )}
         {onOpenMap && <button type="button" className="rounded border border-border px-2 py-0.5 font-semibold" onClick={onOpenMap}>Concept map</button>}
       </div>
-      <p className="mt-2 text-text-3">✓ solid: ready, or two verified applications · ✕ weak: missed last time or under 60% · ◐ shaky: answered, not solid yet · ○ not tested yet</p>
+      <p className="mt-2 text-text-3">✓ solid: ready, or two verified applications · ✕ weak: missed last time, under 60%, or explained under 70% · ◐ shaky: answered, not solid yet · ○ not tested yet</p>
     </details>
   );
 }

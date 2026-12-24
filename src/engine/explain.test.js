@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { addAttempt, applyGrade, conceptsForRange, emptyExplain, explainIndexEntry, explanationScores, latestAttempt, normalizeGrade, normalizePacks, packStillValid, selfGrade, weakExplanations, conceptIdFromUnit, explainUnitId, blankGrade } from "./explain.js";
 import { dueBeforeExam, explainChecksToday, recordExplanation, reopenCard } from "./explainSchedule.js";
+import { lectureConceptBarFromConcepts } from "./lectureConcepts.js";
+import { weaknessRetest } from "./lectureMastery.js";
 
 const DAY = 86400000, T0 = new Date(2026, 11, 24, 12).getTime();
 const day = (n) => T0 + n * DAY;
@@ -109,5 +111,22 @@ describe("grading", () => {
     expect(explainIndexEntry(state, "c-aip")).toMatchObject({ dueAt: state.cards["c-aip"].dueAt, pendingAttemptId: null, step: 0 });
     expect(explanationScores(state)).toEqual({ "c-aip": { score: 100, at: T0 } });
     expect(weakExplanations(state, concepts)).toEqual([]);
+  });
+});
+
+describe("where a grade shows up", () => {
+  const list = [{ id: "a", name: "A", teaches: "", objectiveIds: ["o1"], keyTerms: [], pages: [2, 3] }];
+  const answered = [{ stem: "q", conceptId: "a", timesAnswered: 2, timesCorrect: 2, lastCorrect: true }, { stem: "r", conceptId: "a", timesAnswered: 2, timesCorrect: 2, lastCorrect: true }];
+  const status = (questions, score) => lectureConceptBarFromConcepts(list, questions, { explanations: score == null ? {} : { a: { score } } }).concepts[0].status;
+  it("moves the concept bar, but solid is only earned on questions", () => {
+    expect([status([], null), status([], 90), status([], 40)]).toEqual(["unseen", "shaky", "weak"]);
+    expect([status(answered, null), status(answered, 95), status(answered, 40)]).toEqual(["solid", "solid", "shaky"]);
+  });
+  it("adds a weak explanation to Retest weaknesses with what was wrong", () => {
+    const explained = [{ concept: list[0], missed: ["heme demand"], mixups: [{ said: "ALA falls", fix: "it rises" }] }];
+    const retest = weaknessRetest([{ id: "o1" }, { id: "o2" }], [], [], [], explained);
+    expect(retest.objectives).toEqual([{ id: "o1", _pageRanges: [[2, 3]] }]);
+    expect(retest.note).toContain('could not explain "heme demand"; wrote "ALA falls" (correct: it rises)');
+    expect(weaknessRetest([{ id: "o1" }], [], [])).toBeNull();
   });
 });

@@ -17,7 +17,7 @@ describe("buildExplainPacks", () => {
     let saved = null; const save = vi.fn(async (record) => { saved = structuredClone(record); });
     const first = await buildExplainPacks({ concepts, lectureText, stored: null, callAIJSON: writer(), reviewAIJSON: reviewer([2]), save });
     expect(first).toMatchObject({ status: "short", ready: 5, total: 6, built: 5, rejected: [{ id: "c2", problem: "ask gives it away" }] });
-    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledTimes(1);
     const again = writer();
     expect(await buildExplainPacks({ concepts, lectureText, stored: saved, callAIJSON: again, reviewAIJSON: reviewer(), save })).toMatchObject({ status: "ready", ready: 6, built: 1 });
     expect(idsIn(again.mock.calls[0][1])).toEqual([2]);
@@ -35,6 +35,12 @@ describe("buildExplainPacks", () => {
     await buildExplainPacks({ concepts: concepts.slice(0, 5), lectureText: `${lectureText}\fNew closing slide`, stored: saved, callAIJSON: call, reviewAIJSON: reviewer(), save });
     expect(call).not.toHaveBeenCalled();
     expect(Object.keys(saved.packs)).toHaveLength(6);
+  });
+  it("saves the batch that worked when the other one hits the spending cap", async () => {
+    let saved = null; const good = writer();
+    const capped = Object.assign(new Error("cap"), { questionRouteExhausted: true });
+    await expect(buildExplainPacks({ concepts, lectureText, stored: null, callAIJSON: async (system, prompt) => { if (idsIn(prompt).includes(5)) throw capped; return good(system, prompt); }, reviewAIJSON: reviewer(), save: async (record) => { saved = structuredClone(record); } })).rejects.toBe(capped);
+    expect(Object.keys(saved.packs)).toEqual(["c0", "c1", "c2"]);
   });
   it("stops starting batches when time is short, and passes the spending cap up", async () => {
     const call = writer();

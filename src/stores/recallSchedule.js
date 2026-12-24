@@ -6,7 +6,8 @@ import { DEFAULT_RECALL_MINUTES } from "../engine/lectureCompanion.js";
  * Index of every Lecture Companion unit with a recall schedule, so Today, the
  * shell's due banner and notifications can see checks across lectures without
  * loading each lecture's record. Entries: `${lectureId}:${unitId}` →
- * { lectureId, unitId, unitTitle, lectureTitle, dueAt, step, done }. The
+ * { lectureId, unitId, unitTitle, lectureTitle, dueAt, step, done }. Concepts explained
+ * in your own words are here too (kind "explain", engine/explain.js). The
  * lecture's own record (stores/lectureCompanion.js) stays the source of truth.
  */
 export const key = "rxt-recall-schedule-v1";
@@ -33,11 +34,11 @@ export function setEntry(userId, lectureId, unitId, entry) {
   });
 }
 
-/** Drop entries for a lecture's units that no longer exist. */
+/** Drop entries for a lecture's units that no longer exist. Explain checks belong to concepts, so they stay. */
 export function pruneLecture(userId, lectureId, unitIds) {
   const keep = new Set(unitIds.map((id) => entryKey(lectureId, id)));
   return update(userId, key, empty, (current) => ({ ...current, entries: Object.fromEntries(Object.entries(current.entries || {})
-    .filter(([id, e]) => e.lectureId !== lectureId || keep.has(id))) }));
+    .filter(([id, e]) => e.lectureId !== lectureId || e.kind === "explain" || keep.has(id))) }));
 }
 
 const emptySettings = () => ({ minutes: DEFAULT_RECALL_MINUTES });

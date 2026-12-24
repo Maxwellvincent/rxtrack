@@ -57,21 +57,33 @@ export function weakObjectives(objectives = [], planRows = [], misconceptions = 
 const misconceptionLines = misconceptions => misconceptions.filter(m => !m.resolved).slice(0, 4)
   .map(m => `- Picked "${m.selected}" on ${m.count} questions${m.keyed.length ? ` when the answer was "${m.keyed.join('" / "')}"` : ""}: write an item where "${m.selected}" is a tempting distractor and the discriminating feature decides.`);
 
-export function weaknessRetestNote(misconceptions = []) {
+const explanationLines = explained => explained.slice(0, 4).map(({ concept, missed, mixups }) => `- ${concept.name}: ${[
+  missed.length ? `could not explain "${missed.slice(0, 3).join('"; "')}"` : "", ...mixups.slice(0, 2).map(m => `wrote "${m.said}" (correct: ${m.fix})`)].filter(Boolean).join("; ")}`);
+
+export function weaknessRetestNote(misconceptions = [], explained = []) {
   const lines = misconceptionLines(misconceptions);
   return ["Weakness retest on unresolved gaps: fresh clinical scenarios that test the same relationship from a different angle (new patient, different presentation, or the reverse direction: finding to mechanism and mechanism to finding). Never repeat or lightly reword an earlier question.",
-    lines.length ? `Recurring wrong associations to target first:\n${lines.join("\n")}` : ""].filter(Boolean).join("\n");
+    lines.length ? `Recurring wrong associations to target first:\n${lines.join("\n")}` : "",
+    explained.length ? `Concepts the learner could not explain in writing; test these relationships:\n${explanationLines(explained).join("\n")}` : ""].filter(Boolean).join("\n");
 }
 
-/** Weakness retest launch: null when nothing is open. */
-export function weaknessRetest(objectives, planRows, misconceptions, units = []) {
-  const weak = weakObjectives(objectives, planRows, misconceptions);
+/**
+ * Weakness retest launch: null when nothing is open. explained: concepts whose
+ * latest written explanation was weak (weakExplanations in engine/explain.js).
+ */
+export function weaknessRetest(objectives, planRows, misconceptions, units = [], explained = []) {
+  const weakExplained = explained.filter(({ concept }) => objectives.some(o => concept.objectiveIds?.includes(String(o.id))));
+  const weak = [...new Set([...weakObjectives(objectives, planRows, misconceptions),
+    ...objectives.filter(o => weakExplained.some(({ concept }) => concept.objectiveIds.includes(String(o.id))))])];
   if (!weak.length) return null;
-  const ranges = id => units.filter(u => u.objectiveIds.includes(id)).map(u => [u.start, u.end]);
+  const ranges = id => {
+    const own = units.filter(u => u.objectiveIds.includes(id)).map(u => [u.start, u.end]);
+    return own.length ? own : weakExplained.filter(({ concept }) => concept.pages && concept.objectiveIds.includes(String(id))).map(({ concept }) => concept.pages);
+  };
   return {
     count: Math.min(10, Math.max(3, weak.length * 2)),
     objectives: weak.map(o => (ranges(o.id).length ? { ...o, _pageRanges: ranges(o.id) } : o)),
-    note: weaknessRetestNote(misconceptions),
+    note: weaknessRetestNote(misconceptions, weakExplained),
   };
 }
 
