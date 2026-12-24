@@ -51,8 +51,12 @@ function validateInput(data) {
  * Callable. Saves the lecture snapshot and queues a run unless the bank is
  * already full or a run is in progress. Returns the job's status.
  */
-async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), assertAllowed }) {
+async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), assertAllowed, explainPrompts = false }) {
   assertAllowed(req);
+  // explainOnly: write just the explain-in-your-own-words prompts. While those are
+  // switched off, only a forced test run may.
+  const explainOnly = req.data?.explainOnly === true;
+  if (explainOnly && !explainPrompts && !req.data?.force) return { status: "off" };
   const uid = req.auth.uid;
   const { encodeDocId, bankTarget } = loadEngine();
   const { input, json } = validateInput(req.data);
@@ -73,12 +77,12 @@ async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), a
       lectureId: input.lectureId, lectureTitle: String(input.lectureTitle || "").slice(0, 300), blockId: input.blockId || null,
       target, inputPath, inputUpdatedAtMs: now, runsDay: day, runsToday,
     };
-    if (running || full || runsToday >= MAX_RUNS_PER_DAY) {
+    if (running || (full && !explainOnly) || runsToday >= MAX_RUNS_PER_DAY) {
       tx.set(ref, base, { merge: true });
       return { status: running ? "running" : full ? "ready" : job.status || "short", ready: Number(job.ready) || 0, target };
     }
     // singleRun: a test run does exactly one pass and never re-queues itself.
-    tx.set(ref, { ...base, status: "queued", runToken: token(), queuedAtMs: now, lastError: null, singleRun: req.data?.singleRun === true }, { merge: true });
+    tx.set(ref, { ...base, status: "queued", runToken: token(), queuedAtMs: now, lastError: null, singleRun: req.data?.singleRun === true, explainOnly }, { merge: true });
     return { status: "queued", ready: Number(job.ready) || 0, target };
   });
 }
@@ -98,7 +102,7 @@ async function preloadUserDocs(db, uid) {
  * build questions, save the result, and re-queue if still short and moving.
  */
 async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) {
-  const { db, bucket, providers, dailyCapUsd, now = () => Date.now(), logger = console, serverTimestamp, increment } = deps;
+  const { db, bucket, providers, dailyCapUsd, explainPrompts = false, now = () => Date.now(), logger = console, serverTimestamp, increment } = deps;
   if (!after || after.status !== "queued") return { skipped: "not-queued" };
   if (before && before.status === "queued" && before.runToken === after.runToken) return { skipped: "same-token" };
 
@@ -135,7 +139,7 @@ async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) 
     }));
     result = await loadEngine().runQuestionBankJob({
       userId: uid, input: { ...input, target: claimed.target }, docs, writeDoc, transact, providers,
-      deadline: startedAtMs + RUN_DEADLINE_MS, spendCapUsd: remainingUsd, now,
+      explain: claimed.explainOnly ? "only" : explainPrompts ? "on" : "off", deadline: startedAtMs + RUN_DEADLINE_MS, spendCapUsd: remainingUsd, now,
       log: (...args) => logger.warn(...args),
     });
   } catch (error) {
@@ -145,14 +149,18 @@ async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) 
   }
 
   if (result.spentUsd > 0) await spendRef.set({ usd: increment(result.spentUsd), calls: increment(result.calls), updatedAt: serverTimestamp() }, { merge: true });
-  const moving = result.added > 0 || result.stopReason === "time";
-  const requeue = !claimed.singleRun && result.status !== "ready" && result.status !== "capped" && moving && claimed.runsToday < MAX_RUNS_PER_DAY;
+  const explainMoving = result.explain?.status === "short" && result.explain.built > 0;
+  const moving = result.added > 0 || result.stopReason === "time" || explainMoving;
+  const unfinished = claimed.explainOnly ? explainMoving : result.status !== "ready" || explainMoving;
+  const requeue = !claimed.singleRun && unfinished && result.status !== "capped" && moving && claimed.runsToday < MAX_RUNS_PER_DAY;
   await ref.set({
     status: requeue ? "queued" : result.status, ...(requeue ? { runToken: token(), queuedAtMs: now() } : {}),
     ready: result.ready, target: result.target, finishedAtMs: now(),
+    ...(result.explain ? { explain: { status: result.explain.status, ready: result.explain.ready, total: result.explain.total, atMs: now() } } : {}),
     lastError: result.error, lastRun: {
       added: result.added, stopReason: result.stopReason, spentUsd: result.spentUsd, calls: result.calls,
       providerFailures: result.providerFailures, rejections: result.rejections, startedAtMs,
+      ...(result.explain ? { explain: result.explain } : {}),
     },
   }, { merge: true });
   logger.info("question bank run", { uid, lectureId: claimed.lectureId, ...result, requeue });
@@ -168,7 +176,7 @@ async function dailyQuestionBankTopUpHandler({ db, now = Date.now(), logger = co
     const job = doc.data() || {};
     const stuck = job.status === "running" && now - (Number(job.startedAtMs) || 0) > STUCK_RUN_MS;
     if (!(REQUEUE_STATUSES.has(job.status) || stuck) || Number(job.ready) >= Number(job.target)) continue;
-    await doc.ref.set({ status: "queued", runToken: token(), queuedAtMs: now, runsDay: dayKey(now), runsToday: 0, singleRun: false }, { merge: true });
+    await doc.ref.set({ status: "queued", runToken: token(), queuedAtMs: now, runsDay: dayKey(now), runsToday: 0, singleRun: false, explainOnly: false }, { merge: true });
     queued += 1;
   }
   logger.info("question bank daily top-up", { queued, jobs: snap.size });

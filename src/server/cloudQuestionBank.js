@@ -25,6 +25,11 @@ import * as lectureConceptsStore from "../stores/lectureConcepts.js";
 import * as lectureCompanionStore from "../stores/lectureCompanion.js";
 import { CONCEPT_SYSTEM, CONCEPT_VERSION, QUESTIONS_PER_CONCEPT, conceptAsObjective, conceptCoverage, conceptFocusNote, conceptForQuestion, conceptPrompt, conceptSourceVersion, conceptsForLecture, normalizeConcepts } from "../engine/lectureConcepts.js";
 
+import * as explainStore from "../stores/explain.js";
+import { buildExplainPacks } from "./explainPacks.js";
+
+export { gradeExplanation } from "./explainGrade.js";
+export * as explain from "../engine/explain.js";
 export { createServerBackend } from "./adminBackend.js";
 export { encodeDocId, decodeDocId } from "../idCodec.js";
 export { createChainCall, createRoutingState, ollamaCloudProvider, anthropicProvider, callCostUsd, SpendCapReached } from "./providerChain.js";
@@ -95,8 +100,9 @@ export function readyCount(questions = []) {
  * @param {{ writer: object[], reviewer: object[] }} job.providers  provider lists for createChainCall
  * @param {number} job.deadline   epoch ms by which the run must have returned
  * @param {number} [job.spendCapUsd]  what this run may still spend
+ * @param {"off"|"on"|"only"} [job.explain]  also write the explain-in-your-own-words prompts, or write only those
  */
-export async function runQuestionBankJob({ userId, input, docs, writeDoc, transact, providers, deadline, spendCapUsd = Infinity, now = () => Date.now(), log = () => {} }) {
+export async function runQuestionBankJob({ userId, input, docs, writeDoc, transact, providers, deadline, spendCapUsd = Infinity, explain = "off", now = () => Date.now(), log = () => {} }) {
   const lectureId = input?.lectureId;
   if (!userId || !lectureId) throw new Error("Question bank job needs a user and a lecture.");
   if (!input.lectureText) throw new Error("Lecture text was not included in the job.");
@@ -119,7 +125,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
     analyses: readClinicalAnalysesForBlock(userId, input.blockId), lecture: { id: lectureId, lectureTitle: input.lectureTitle }, lectureTitle: input.lectureTitle || "Lecture",
   });
   let added = 0, emptyRounds = 0, stopReason = null, lastError = null, coldLevel = null;
-  let conceptInfo = { source: "objectives", concepts: [], built: false }, conceptSummary = null;
+  let conceptInfo = { source: "objectives", concepts: [], built: false }, conceptSummary = null, explainSummary = null;
   let target = Number(input.target) || bankTarget(input.objectives);
   const lectureQuestions = () => generatedQuestions.questionsForLecture(userId, lectureId);
   const uncoveredConcepts = () => (conceptInfo.source === "lecture" ? conceptCoverage(conceptInfo.concepts, lectureQuestions()).uncovered : []);
@@ -133,7 +139,21 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
     // Every concept needs at least QUESTIONS_PER_CONCEPT reviewed questions,
     // including concepts no objective names.
     if (conceptInfo.source === "lecture") target = Math.min(BANK_MAX, Math.max(target, conceptInfo.concepts.length * QUESTIONS_PER_CONCEPT));
-    while (!stopReason && (readyNow() < target || uncoveredConcepts().length)) {
+    // Before the question rounds, which use whatever time is left.
+    if (explain !== "off" && !stopReason && conceptInfo.source === "lecture") {
+      try {
+        explainSummary = await buildExplainPacks({
+          concepts: conceptInfo.concepts, lectureText: input.lectureText, title: input.lectureTitle, callAIJSON, reviewAIJSON, now, log,
+          stored: explainStore.packs.read(userId, lectureId), save: (record) => explainStore.packs.update(userId, lectureId, () => record),
+          deadline: explain === "only" ? deadline : Math.min(deadline, now() + 240_000),
+        });
+      } catch (error) {
+        lastError = error;
+        if (error?.questionRouteExhausted) stopReason = error.code === "SPEND_CAP" ? "spend-cap" : "providers";
+        else log("explain prompts failed", error?.message || String(error));
+      }
+    }
+    while (explain !== "only" && !stopReason && (readyNow() < target || uncoveredConcepts().length)) {
       const remaining = deadline - now() - ROUND_RESERVE_MS;
       if (remaining < 60_000) { stopReason = "time"; break; }
       const history = generatedQuestions.questionsForAllLectures(userId);
@@ -210,7 +230,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
   const ready = Math.max(startReady, readyCountFromDocs(docs, userId, lectureId));
   return {
     status: ready >= target && !(conceptSummary?.source === "lecture" && conceptSummary.covered < conceptSummary.total) ? "ready" : stopReason === "spend-cap" ? "capped" : stopReason === "time" ? "partial" : "short",
-    ready, target, added, stopReason, byDifficulty, roundsByDifficulty, concepts: conceptSummary,
+    ready, target, added, stopReason, byDifficulty, roundsByDifficulty, concepts: conceptSummary, explain: explainSummary,
     spentUsd: Number(state.spentUsd.toFixed(4)), calls: state.calls, providerFailures: state.failures,
     rejections, rejectionNotes, error: lastError ? String(lastError.message || lastError).slice(0, 400) : null,
   };

@@ -599,16 +599,25 @@ const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { FieldValue } = require("firebase-admin/firestore");
 const questionBank = require("./questionBank");
+const explainGrade = require("./explainGrade");
 const OLLAMA = defineSecret("OLLAMA_API_KEY");
 // Daily ceiling on estimated provider spend for the cloud question bank, all
 // lectures together. Override in functions/.env: QUESTION_BANK_DAILY_USD=20
 const QUESTION_BANK_DAILY_USD = defineString("QUESTION_BANK_DAILY_USD", { default: "10" });
 // Ollama Cloud model that drafts questions (deepseek-v4-pro reviews). See questionBank.js.
 const QUESTION_BANK_WRITER = defineString("QUESTION_BANK_WRITER", { default: "deepseek-v4-pro" });
+// "on" writes explain-in-your-own-words prompts during normal bank runs. Off until
+// their quality and cost are checked on one lecture (enqueue with explainOnly + force).
+const EXPLAIN_PROMPTS = defineString("EXPLAIN_PROMPTS", { default: "off" });
+
+const bankProviders = () => questionBank.questionBankProviders({
+  ollamaKey: () => OLLAMA.value(), anthropicKey: () => ANTHROPIC.value(),
+  anthropicModel: ANTHROPIC_MODEL, anthropicBaseUrl: ANTHROPIC_BASE_URL, writerModel: QUESTION_BANK_WRITER.value(),
+});
 
 exports.enqueueQuestionBank = onCall(
   { memory: "512MiB", timeoutSeconds: 60 },
-  (req) => questionBank.enqueueQuestionBankHandler(req, { db: db(), bucket: bucket(), assertAllowed }).catch((error) => {
+  (req) => questionBank.enqueueQuestionBankHandler(req, { db: db(), bucket: bucket(), assertAllowed, explainPrompts: EXPLAIN_PROMPTS.value() === "on" }).catch((error) => {
     if (error instanceof HttpsError) throw error;
     throw new HttpsError("invalid-argument", error?.message || String(error));
   })
@@ -622,12 +631,21 @@ exports.processQuestionBankJob = onDocumentWritten(
     ref: event.data?.after?.ref,
   }, {
     db: db(), bucket: bucket(), logger,
+    dailyCapUsd: Math.max(0, Number(QUESTION_BANK_DAILY_USD.value()) || 0), explainPrompts: EXPLAIN_PROMPTS.value() === "on",
+    serverTimestamp: () => FieldValue.serverTimestamp(), increment: (n) => FieldValue.increment(n),
+    providers: bankProviders(),
+  })
+);
+// Grades a written explanation (see explainGrade.js). The app never waits for it.
+exports.gradeExplanation = onCall(
+  { secrets: [OLLAMA, ANTHROPIC], memory: "512MiB", timeoutSeconds: 120 },
+  (req) => explainGrade.gradeExplanationHandler(req, {
+    db: db(), assertAllowed, logger, providers: bankProviders().reviewer,
     dailyCapUsd: Math.max(0, Number(QUESTION_BANK_DAILY_USD.value()) || 0),
     serverTimestamp: () => FieldValue.serverTimestamp(), increment: (n) => FieldValue.increment(n),
-    providers: questionBank.questionBankProviders({
-      ollamaKey: () => OLLAMA.value(), anthropicKey: () => ANTHROPIC.value(),
-      anthropicModel: ANTHROPIC_MODEL, anthropicBaseUrl: ANTHROPIC_BASE_URL, writerModel: QUESTION_BANK_WRITER.value(),
-    }),
+  }).catch((error) => {
+    if (error instanceof HttpsError) throw error;
+    throw new HttpsError("invalid-argument", error?.message || String(error));
   })
 );
 exports.dailyQuestionBankTopUp = onSchedule(
