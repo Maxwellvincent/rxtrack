@@ -98,3 +98,7 @@ describe("groupStruggleTasks", () => {
     expect(rows[0].task.state).toBe("persistent");
   });
 });
+it('removes stylesheet previews without changing a cloze prompt',async()=>{
+ const {cardPreview}=await import('./struggleTasks.js');
+ expect(cardPreview('/* card */ #ai-content img { width: 50%; } .a {display:none;} {{c1::Test}}')).toBe('{{c1::Test}}');
+});

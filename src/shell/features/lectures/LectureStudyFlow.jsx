@@ -3,7 +3,7 @@ import { lectureSourceGaps } from "../../../engine/objectiveSourceGaps.js";
 import { SourceGapNotice } from "./SourceGapNotice.jsx";
 import * as sourceGapsStore from "../../../stores/objectiveSourceGaps.js";
 import * as termsStore from "../../../stores/terms.js";
-import {lecturePracticeTargets} from './lecturePracticeTargets.js';
+import {lecturePracticeTargets,lectureProgressionPlan} from './lecturePracticeTargets.js';
 import {ObjectiveConnections,connectionMapKey} from './ObjectiveConnections.jsx';
 import {objectivesWithConnectionGaps} from '../../../engine/objectiveConnections.js';
 import {UnfinishedLectureQuizzes} from "./UnfinishedLectureQuizzes.jsx";
@@ -565,7 +565,7 @@ export function LectureStudyFlow({
       // the page interactive again.
       setBusy("");
     }
-  }, [lecture, lectureChunks, userId, blockId, recoverObjectives, lectureObjectives.length]);
+  }, [lecture, lectureChunks, userId, blockId, recoverObjectives, lectureObjectives]);
 
   const onFile = useCallback(async (file) => {
     if (!file) return;
@@ -735,7 +735,7 @@ export function LectureStudyFlow({
     setRound(index);
     setAdHocQuiz(false);
     startQuizSession(questions, { isAdHoc: false, roundIndex: index });
-  }, [lecture, text, images, rounds, userId, blockId, objectiveById, logActivity, startQuizSession, schoolExemplars, schoolExamplesLoading, clinicalCorrelateLibrary]);
+  }, [lecture, text, images, rounds, userId, blockId, objectiveById, startQuizSession, schoolExemplars, schoolExamplesLoading, clinicalCorrelateLibrary]);
 
   /**
    * "Quiz this lecture" — any count, any difficulty, drawn from real atoms same as a Study
@@ -763,6 +763,9 @@ export function LectureStudyFlow({
       .sort((a, b) => rank(a) - rank(b));
   }, [lectureObjectives, focusObjectiveIds, learnerEvidence.data]);
 
+  const progressPlan = useMemo(() => workspace === 'progress'
+    ? lectureProgressionPlan(lecturePracticeTargets(orderedObjectives, relationshipResource.data, learnerEvidence.data || {}, connectionScope), learnerEvidence.data)
+    : objectivePractice, [workspace, orderedObjectives, relationshipResource.data, learnerEvidence.data, connectionScope, objectivePractice]);
   const practiceExamDate=useMemo(()=>{ const raw = examDates?.[blockId]?.examDate ?? examDates?.[blockId]; const ms = raw ? Date.parse(raw) : NaN; return Number.isFinite(ms) ? ms : null; },[examDates,blockId]);
   const dismissedMisses=useStoreResource(dismissedMissesStore,userId);
   const slideQuestions=useMemo(()=>findLectureSlideQuestions(connectionScope.pages,{lectureId:lecture?.id,blockId,title}),[connectionScope.pages,lecture?.id,blockId,title]);
@@ -1147,7 +1150,7 @@ export function LectureStudyFlow({
     } catch (error) {
       if (preparationRunRef.current === runId) { setBusy(""); setQuizPreparation(null); setError(error?.message || "Quiz preparation failed. Please retry."); }
     }
-  }, [mixLectureQs, savedSlideQuestions, variantTargets, checkpointPreparing, orderedObjectives, title, text, blockId, atoms, userId, lecture?.id, logActivity, startQuizSession, schoolExemplars, schoolExamplesLoading, clinicalCorrelateLibrary, objectiveById, learnerEvidence.data, mismatchedLectureObjectives.length, questionBanksRes.data, questionBankMetaRes.data, lecture, connectionScope, relationshipResource.data, objectiveResource.data, lectureObjectives]);
+  }, [mixLectureQs, savedSlideQuestions, variantTargets, checkpointPreparing, orderedObjectives, title, text, blockId, atoms, userId, startQuizSession, schoolExemplars, schoolExamplesLoading, clinicalCorrelateLibrary, objectiveById, learnerEvidence.data, mismatchedLectureObjectives.length, questionBanksRes.data, questionBankMetaRes.data, lecture, connectionScope, relationshipResource.data, objectiveResource.data, lectureObjectives]);
   // Concept bar and concept map: quiz the chosen concepts (at least 3 questions).
   const [conceptMapOpen, setConceptMapOpen] = useState(false);
   const lectureConceptList = useMemo(() => {
@@ -1561,7 +1564,7 @@ export function LectureStudyFlow({
       <LecturePanel name="progress" workspace={workspace} visited={visitedWorkspaces} aria-label="Lecture review progress">
       <PartsProgressLine objectives={lectureObjectives} />
       <MasteryLadderPanel defaultOpen objectives={lectureObjectives} evidence={learnerEvidence.data || {}} examDate={practiceExamDate} />
-      <LectureProgressOverview historyLoading={learnerEvidence.loading} model={learnerEvidence.data || {}} ratings={questionRatingsStore.read(userId).ratings || {}} blockId={blockId} lectureId={lecture?.id} stats={qStats} objectivePractice={objectivePractice} relationshipRows={relationshipRows} />
+      <LectureProgressOverview historyLoading={learnerEvidence.loading} model={learnerEvidence.data || {}} ratings={questionRatingsStore.read(userId).ratings || {}} blockId={blockId} lectureId={lecture?.id} stats={qStats} objectivePractice={progressPlan} relationshipRows={relationshipRows} />
       <LectureRetrievalEnrollment key={`${userId}:${blockId}:${lecture?.id}`} userId={userId} blockId={blockId} lectureId={lecture?.id} title={renamedTitle || title} reference={savedModelReference} rows={objectivePractice.rows} evidenceModel={learnerEvidence.data} examDate={examDates?.[blockId]?.examDate ?? examDates?.[blockId] ?? null} />
 
 

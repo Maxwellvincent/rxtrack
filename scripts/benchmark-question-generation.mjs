@@ -14,14 +14,14 @@ const server = await createServer({
   server: { middlewareMode: true, hmr: false }, appType: "custom",
   optimizeDeps: { noDiscovery: true, include: [] },
 });
-let generateMcqs, auditGeneratedQuestions, parseBridgeJSON, prepareObjectiveQuiz, preparationPolicy, localPreparationPolicy, questionPreparationBudget, createRequestGate, localQuestionSystem, decodeLocalQuestionWire;
+let questionPreparationDeps, generateMcqs, auditGeneratedQuestions, parseBridgeJSON, prepareObjectiveQuiz, preparationPolicy, localPreparationPolicy, questionPreparationBudget, createRequestGate, localQuestionSystem, decodeLocalQuestionWire;
 try {
   ({ decodeLocalQuestionWire } = await server.ssrLoadModule("/src/engine/localQuestionWire.js"));
   ({ LOCAL_QUESTION_SYSTEM: localQuestionSystem } = await server.ssrLoadModule("/src/engine/lectureQuestionContext.js"));
   ({ generateMcqs, auditGeneratedQuestions } = await server.ssrLoadModule("/src/engine/mcq.js"));
   ({ parseBridgeJSON } = await server.ssrLoadModule("/src/llmBridge.js"));
   if (process.argv.includes("--prepare")) ({ prepareObjectiveQuiz } = await server.ssrLoadModule("/src/shell/features/objectives/quizLaunch.js"));
-  ({ QUESTION_PREPARATION_POLICY: preparationPolicy, LOCAL_QUESTION_PREPARATION_POLICY: localPreparationPolicy, questionPreparationBudget } = await server.ssrLoadModule("/src/questionPreparation.js"));
+  ({ questionPreparationDeps, QUESTION_PREPARATION_POLICY: preparationPolicy, LOCAL_QUESTION_PREPARATION_POLICY: localPreparationPolicy, questionPreparationBudget } = await server.ssrLoadModule("/src/questionPreparation.js"));
   ({ createRequestGate } = await server.ssrLoadModule("/src/requestConcurrency.js"));
 } finally {
   await server.close();
@@ -94,7 +94,8 @@ const requestGate = createRequestGate(3);
 const callAIJSON = (...params) => requestGate(() => providerRequest(...params), params[6]?.signal);
 const reviewFile = option("--review-only", "");
 const draft = reviewFile ? JSON.parse(await readFile(reviewFile, "utf8")) : null;
-const questions = decodeLocalQuestionWire(draft?.calls?.find(call => call.stage === "draft")?.result)?.questions;
+const questions = draft?.calls?.filter(call=>call.stage==="draft")
+  .flatMap(call=>decodeLocalQuestionWire(call.result)?.questions || []);
 const cachedReviewFile = option("--repair-from", "");
 const cachedReviews = cachedReviewFile ? JSON.parse(await readFile(cachedReviewFile, "utf8")).calls.filter(call => call.stage === "review") : [];
 let cachedIndex = 0;
@@ -108,6 +109,18 @@ const initialQuestions = resumed?.result?.questions || [];
 const prepare = process.argv.includes("--prepare");
 const requested = Number(option("--count", cfg.count));
 let result;
+const routed = process.argv.includes("--routed");
+if (routed && (direct || !prepare || process.argv.includes("--backend") || process.argv.includes("--bridge-url"))) {
+  throw new Error("--routed requires --bridge --prepare with the default local bridge and no pinned backend");
+}
+if (routed) {
+  // The CLI has no browser account. Keep provider cooldowns in memory for this run.
+  const cache = new Map();
+  Object.defineProperty(globalThis, "localStorage", {configurable:true,value:{
+    getItem:key=>cache.get(key)??null,setItem:(key,value)=>cache.set(key,String(value)),removeItem:key=>cache.delete(key),
+  }});
+}
+const route = routed ? await questionPreparationDeps(providerRequest,{excludeBackends:["gemini-api"]}) : null;
 if (prepare) {
   result = initialQuestions.length >= requested ? { questions: [], incomplete: false } : await prepareObjectiveQuiz({
     lectureTitle: cfg.subject, lectureIdHint: "benchmark-private", blockId: "benchmark-private",
@@ -119,7 +132,7 @@ if (prepare) {
     ...(process.argv.includes("--production-policy") ? preparationPolicy : {}),
     ...(option("--backend", "codex") === "ollama" ? localPreparationPolicy : {}),
     isLocalPreparation: () => option("--backend", "codex") === "ollama",
-    callAIJSON, reviewAIJSON: callAIJSON, repairAIJSON: callAIJSON, maxPreparationMs: budget,
+    callAIJSON, reviewAIJSON: callAIJSON, repairAIJSON: route?.callAIJSON || callAIJSON, ...route, maxPreparationMs: budget,
     ...(process.argv.includes("--max-attempts") || !process.argv.includes("--production-policy") ? { maxPrepareAttempts: Number(option("--max-attempts", "1")) } : {}),
     skipRepair: !process.argv.includes("--allow-repair"),
     ...(process.argv.includes("--concurrency") ? { prepareConcurrency: Number(option("--concurrency", "1")) } : {}),

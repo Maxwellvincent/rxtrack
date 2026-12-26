@@ -14,3 +14,14 @@ it('uses the learner timezone and omits performance-excluded questions',()=>{
  const e=event('a',true,'2026-11-02T02:00Z');expect(lectureTrend({evidenceJournal:[e]},scope)[0].day).toBe('2026-11-01');
  expect(lectureTrend({evidenceJournal:[e]}, {...scope,ratings:{a:{sourceIssue:'incorrect-key',evidenceKey:'a'}}})).toEqual([]);
 });
+it('splits coaching from first attempts and retries across a personal rollover',async()=>{
+ const {lectureTrends}=await import('./lectureTrend.js');
+ const a={...event('a',true,'2026-11-02T07:59Z'),assistance:{used:true}};
+ const b={...event('b',false,'2026-11-02T08:01Z'),questionKey:'a'};
+ const c=event('c',true,'2026-11-02T09:00Z');
+ const trends=lectureTrends({evidenceJournal:[c,a,b,b]},{...scope,rollover:4});
+ expect(trends.coached[0]).toMatchObject({day:'2026-11-01',answered:1});
+ expect(trends.independent[0]).toMatchObject({day:'2026-11-02',accuracy:50});
+ expect(trends.first[0].accuracy).toBe(100);
+ expect(trends.repeat[0].accuracy).toBe(0);
+});

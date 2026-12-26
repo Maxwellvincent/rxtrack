@@ -25,7 +25,7 @@ const REQUIREMENTS = {
   4: { step: "retention", needed: 1, qualifies: a => ["second-order", "third-order"].includes(a.orderLevel), targetOrder: "second-order", taskType: "fresh-retest", delayed: true },
 };
 
-const confidenceWeight = a => (Number.isFinite(Number(a.confidence)) && Number(a.confidence) < 3 ? 0.5 : 1);
+const confidenceWeight = a => (a.confidence != null && Number.isFinite(Number(a.confidence)) && Number(a.confidence) < 3 ? 0.5 : 1);
 const isConfident = a => Number(a.confidence) >= CONFIDENT;
 const dayOf = ms => Math.floor(Number(ms) / DAY);
 
@@ -36,13 +36,13 @@ export function retentionDelay(now, examDate) {
 
 export function ladderForObjective(entry, { now = Date.now(), examDate = null, parts: parts_ = null } = {}) {
   const answers = (entry?.recentFreshAnswers || [])
-    .filter(a => a && a.reasoningVerified === true && a.assisted !== true)
+    .filter(a => a && typeof a.correct === "boolean" && a.reasoningVerified === true && a.assisted !== true && !a.assistance?.used)
     .sort((a, b) => (a.at || 0) - (b.at || 0));
   let rung = 0, credit = 0, confident = false, repairDue = false, misconceptionDue = false, reachedIntegrationAt = null;
   for (const a of answers) {
     const need = REQUIREMENTS[rung];
-    if (!need) break;
-    if (!a.correct) {
+    if (a.correct === true && !need) continue;
+    if (a.correct === false) {
       // Being sure and wrong means a wrong belief, not a gap, so it costs more.
       misconceptionDue = isConfident(a);
       rung = Math.max(0, rung - (misconceptionDue ? 2 : 1)); credit = 0; confident = false; repairDue = true; reachedIntegrationAt = rung >= 4 ? reachedIntegrationAt : null;
@@ -51,7 +51,7 @@ export function ladderForObjective(entry, { now = Date.now(), examDate = null, p
     if (!need.qualifies(a)) continue;
     if (need.delayed && (!reachedIntegrationAt || dayOf(a.at) <= dayOf(reachedIntegrationAt) || a.at < reachedIntegrationAt + retentionDelay(reachedIntegrationAt, examDate) - DAY / 2)) continue;
     credit += confidenceWeight(a);
-    confident = confident || isConfident(a) || !Number.isFinite(Number(a.confidence));
+    confident = confident || isConfident(a) || a.confidence == null || !Number.isFinite(Number(a.confidence));
     repairDue = false; misconceptionDue = false;
     if (credit >= need.needed && (!need.needsConfident || confident)) {
       rung += 1; credit = 0; confident = false;

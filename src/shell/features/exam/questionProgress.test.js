@@ -59,3 +59,11 @@ it('retains assisted completion volume but separates its accuracy from the indep
  const result=questionProgress([{concept:'Helped',correct:true,assisted:true,ts:1,questionKey:'help'},{concept:'Solo',correct:false,ts:2,questionKey:'solo'}]);
  expect(result).toMatchObject({answered:2,correct:1,assistedAnswered:1,assistedCorrect:1,independentAccuracy:0});
 });
+it('keeps held and answer-level coached scores off the independent chart',()=>{
+ const a=session('a'),b=session('b'),events=[];
+ a.scoringExcludedQuestionIds=['a'];
+ b.answers[0].assistance={used:true};
+ const result=questionProgress([],[a,b],{onIndependentScore:at=>events.push(at)});
+ expect(result).toMatchObject({answered:1,assistedAnswered:1,independentAccuracy:null});
+ expect(events).toEqual([]);
+});

@@ -107,7 +107,7 @@ export function isSchoolKeyed(question, session) {
 function sessionLabel(session) {
   if(session.purpose==='lecture-checkpoint')return 'Lecture checkpoint';
   if(isIndependentAssessment(session))return 'Reserved assessment';
-  if (session.sourceType !== "question-bank") return "Exam";
+  if (session.sourceType !== "question-bank") return session.format === "practice" ? "Practice" : "Exam";
   return /examsoft|esoft|imcq/i.test(session.sourceFile || "") ? "School quiz" : "Homework";
 }
 
@@ -434,7 +434,9 @@ function ExamFormat({ controller, submitOpts, objectivesById, lectureLabelsByLec
   const display = splitQuestionStemSource(q?.stem);
   const examPicked = q ? pickedFor(session, q.questionId) : null;
   const { coverOn, setCoverOn, coverEntry, covered, recordCover, coverSaveError } = useCoverAnswers({ session, q, picked: examPicked, userId, controller });
-  const section = q ? (q.sourceSectionTitle || q.sourceSection || lectureLabelsByLectureId?.[q.lectureId] || q.topic || "Mixed block") : "";
+  // Topics and source labels can name the answer. Reveal them only in review.
+  const section = isIndependentAssessment(session) ? sessionLabel(session)
+    : q?.sourceSectionTitle || q?.sourceSection || lectureLabelsByLectureId?.[q?.lectureId] || sessionLabel(session);
 
   return (
     <div className="space-y-3" onKeyDown={(event) => advanceOnEnter(event, () => setCurrentIndex((i) => Math.min(questions.length - 1, i + 1)), !!q && pickedFor(session, q.questionId) != null && currentIndex < questions.length - 1 && !submitting)}>
@@ -447,7 +449,7 @@ function ExamFormat({ controller, submitOpts, objectivesById, lectureLabelsByLec
           }
         >
           {formatClock(remainingMs)}
-        </div><details className="relative" aria-label="Exam tools"><summary className="cursor-pointer rounded border border-border px-3 py-2 text-sm">⋯ Tools</summary><div className="absolute right-0 z-40 mt-2 w-[min(88vw,24rem)] space-y-2 rounded-lg border border-border bg-bg-elevated p-4 shadow-xl"><QuestionMeta question={q} objectivesById={objectivesById} lectureLabelsByLectureId={lectureLabelsByLectureId} /><div ref={setTextToolsTarget} /><p className="text-xs text-text-3">Click a highlighted phrase to remove only that highlight.</p></div></details></div>
+        </div><details className="relative" aria-label="Exam tools"><summary className="cursor-pointer rounded border border-border px-3 py-2 text-sm">⋯ Tools</summary><div className="absolute right-0 z-40 mt-2 w-[min(88vw,24rem)] space-y-2 rounded-lg border border-border bg-bg-elevated p-4 shadow-xl">{!isIndependentAssessment(session) && <QuestionMeta question={q} objectivesById={objectivesById} lectureLabelsByLectureId={lectureLabelsByLectureId} />}<div ref={setTextToolsTarget} /><p className="text-xs text-text-3">Click a highlighted phrase to remove only that highlight.</p></div></details></div>
       </div>
 
       {isIndependentAssessment(session) && <p className="text-xs text-text-2">{session.purpose==='lecture-checkpoint'?'Independent lecture checkpoint':'Reserved timed assessment'} · answers hidden until submission · unanswered questions count in the score. Saving and resuming retains the original deadline.</p>}
@@ -726,7 +728,6 @@ function SubmittedExamReview({ session, tutorModeEnabled, callAI, userId, object
   const percent = scoreDenominator ? Math.round(correctCount / scoreDenominator * 100) : 0;
   const targetQuestionCount = Math.max(questions.length, Number(session.targetQuestionCount) || questions.length);
   const incompleteDiagnostic = session.sourceType !== "question-bank" && targetQuestionCount > questions.length;
-  const missingQuestionCount = Math.max(0, targetQuestionCount - questions.length);
   const saveReviewDiagnostic = async (questionId, diagnostic) => {
     setReviewDiagnostics(current=>({...current,[questionId]:diagnostic}));
     await updateExamSessionTransaction(userId,session.sessionId,current=>current ? {...current,reviewDiagnostics:{...(current.reviewDiagnostics || {}),[questionId]:diagnostic}} : null);

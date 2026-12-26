@@ -107,3 +107,10 @@ describe("misconception repair prompt", () => {
     expect(prompt).toMatch(/most tempting distractor/);
   });
 });
+
+it("responds to mistakes after mastery and ignores coached attempts", () => {
+  const history = [answer(1,true,{confidence:null}),app(2,true),app(3,true),disc(4,true,{confidence:5}),disc(5,true),integ(6,true),app(7,true,{at:t0+3*DAY})];
+  const late = {at:t0+4*DAY,confidence:5};
+  expect(ladderForObjective({recentFreshAnswers:[...history,app(8,false,{...late,assistance:{used:true}})]}).rung).toBe(5);
+  expect(ladderForObjective({recentFreshAnswers:[...history,app(8,false,late)]})).toMatchObject({rung:3,misconceptionDue:true,repairDue:true});
+});

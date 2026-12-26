@@ -10,7 +10,7 @@
 import { useMemo, useState } from "react";
 import { useStruggleTasks } from "../../hooks/useStruggleTasks.js";
 import { releaseStruggleTask, setStruggleTaskDone } from "../../../firebaseData.js";
-import { STATE_RANK, filterTasksToBlock, groupStruggleTasks } from "./struggleTasks.js";
+import { cardPreview, STATE_RANK, filterTasksToBlock, groupStruggleTasks } from "./struggleTasks.js";
 
 const STATE_BADGE = {
   persistent: { icon: "🔴", label: "Persistent" },
@@ -25,6 +25,7 @@ const REMEDIATION_BADGE = {
 };
 
 function TaskRow({ task, onToggleDone, onRelease }) {
+  const preview = cardPreview(task.front);
   const state = STATE_BADGE[task.state];
   const remediation = REMEDIATION_BADGE[task.remediation];
   return (
@@ -50,9 +51,9 @@ function TaskRow({ task, onToggleDone, onRelease }) {
           )}
           <span className="text-sm text-text-1">{task.concept || "Unclassified concept"}</span>
         </div>
-        {task.front && (
-          <div className="mt-0.5 truncate text-[12px] text-text-3" title={task.front}>
-            {task.front}
+        {preview && (
+          <div className="mt-0.5 truncate text-[12px] text-text-3" title={preview}>
+            {preview}
           </div>
         )}
         {task.reason && <div className="mt-0.5 font-mono text-[12px] text-text-2">{task.reason}</div>}

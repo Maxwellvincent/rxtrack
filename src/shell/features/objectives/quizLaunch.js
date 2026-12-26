@@ -749,7 +749,7 @@ export function relaxUnreachableTargets(plan = [], counts = new Map(), threshold
   const relaxed = [];
   const next = plan.map(objective => {
     const id = String(objective.id || objective.code);
-    if ((counts.get(id) || 0) < threshold || objective._depthRelaxed) return objective;
+    if (objective._strictTransfer || (counts.get(id) || 0) < threshold || objective._depthRelaxed) return objective;
     if (objective._targetOrder !== "third-order" && !objective._connectionTargetIds?.length) return objective;
     relaxed.push(id);
     const { _connectionTargetIds: _ignored, ...rest } = objective;
@@ -1087,6 +1087,11 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
         const key = normalizeStem(question?.stem);
         if (enforceAllocation) {
           const target = remainingObjectiveAllocation(allocationPlan, [...(args.initialQuestions || []), ...accepted], requested).find(objective => question.objectiveIds?.[0] === (objective.id || objective.code));
+          if (target?._strictTransfer && !target._connectionTargetIds?.some(id =>
+            question.sourceRelationshipIds?.includes(id) && question.qualityAudit?.relationshipIds?.includes(id))) {
+            reject("unverified_transfer_connection");
+            continue;
+          }
           const levels = ["first-order", "second-order", "third-order"];
           if (!target || !hasCurrentReasoningAudit(question) || (target._targetOrder && levels.indexOf(question.orderLevel) < levels.indexOf(target._targetOrder))) {
             reject("allocation_or_reasoning_depth");

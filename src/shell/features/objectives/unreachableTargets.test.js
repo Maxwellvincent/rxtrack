@@ -33,3 +33,8 @@ describe("unreachable depth targets", () => {
     expect(relaxUnreachableTargets(once, new Map([["differentiate", 9]])).relaxed).toEqual([]);
   });
 });
+
+it('keeps targeted transfers bound to the missed connection even after repeated rejections',()=>{
+ const target={id:'repair',_strictTransfer:true,_connectionTargetIds:['r'],_targetOrder:'third-order'};
+ expect(relaxUnreachableTargets([target],new Map([['repair',5]]))).toEqual({plan:[target],relaxed:[]});
+});

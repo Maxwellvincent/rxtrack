@@ -18,3 +18,8 @@ it('carries assistance through checkpoints and finalization without removing the
  const q={...question,assistance:{used:true,turns:2}};
  expect(sessionEvidenceEvent({...session,questions:[q]},q,{value:'A'})).toMatchObject({correct:true,assisted:true,assistance:{used:true,kind:'help-me-reason',turns:2}});
 });
+it('keeps coaching saved on the answer out of independent evidence and preserves absent confidence',()=>{
+ const e=sessionEvidenceEvent({...session,questions:[question]},question,{value:'A',assisted:true,confidence:null});
+ expect(e.assisted).toBe(true);
+ expect(e.confidence).toBeUndefined();
+});

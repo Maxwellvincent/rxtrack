@@ -59,3 +59,12 @@ export function groupStruggleTasks(tasks, { showDone = false } = {}) {
   const grouped = [...bySubject.entries()].map(([subject, items]) => [subject, items.length, clusterTasks(items)]);
   return grouped.sort((a, b) => b[1] - a[1]);
 }
+
+// Display only. Older Anki exports can include stylesheet text stripped of its tags.
+export function cardPreview(front) {
+  return String(front || "")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/^(?:\s*[^{}]+\{[^{}]*:[^{}]*\}\s*)+/, "")
+    .replace(/\s+/g, " ").trim();
+}

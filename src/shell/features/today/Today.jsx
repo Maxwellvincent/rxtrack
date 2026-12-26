@@ -1193,7 +1193,7 @@ export function Today({ progressOnly=false, onProgress, blockId, userId, onStudy
         </div>}
       </section>
       </div>
-      <WeekCalendar lecScores={daily?.lecScores || []} completion={context?.completion || {}} blockId={blockId} examDate={examDate} objectivesFor={objectivesForTask} evidence={context?.learnerEvidence || {}} onStudy={onStudy} onReview={onReview} limit={dailyLimit} onLimitChange={changeDailyLimit} todayQueue={todayQueue} todaySwaps={todaySwaps} doneIds={checkedForToday} sourceGaps={sourceGaps} />
+      <WeekCalendar now={planNow} lecScores={daily?.lecScores || []} completion={context?.completion || {}} blockId={blockId} examDate={examDate} objectivesFor={objectivesForTask} evidence={context?.learnerEvidence || {}} onStudy={onStudy} onReview={onReview} limit={dailyLimit} onLimitChange={changeDailyLimit} todayQueue={todayQueue} todaySwaps={todaySwaps} doneIds={checkedForToday} sourceGaps={sourceGaps} />
 
       {preReadTarget && (
         <PreReadModal

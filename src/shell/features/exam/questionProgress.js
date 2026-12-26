@@ -35,19 +35,22 @@ export function questionProgress(studyAnswers = [], sessions = [], range = {}, m
     const id = session.sessionId || session.id;
     if (id && seen.has(id)) continue;
     if (id) seen.add(id);
+    const excluded = new Set(session.scoringExcludedQuestionIds || []);
     const questions = new Map((session.questions || []).map(q => [q.questionId, q]));
     const answers = new Map((session.answers || []).map(a => [a.questionId, a]));
     for (const [questionId, answer] of answers) {
+      if (excluded.has(questionId)) continue;
       const value = answer.value;
       const at = answer.answeredAt ?? session.submittedAt;
       if ((range.startAt != null || range.endAt != null || range.start || range.end) && (!Number.isFinite(at) || !inRange(at))) continue;
       const question = questions.get(questionId);
       if (!question || value == null || !Object.hasOwn(question.choices || {}, value)) continue;
-      if(!isIndependentAttempt(question)){assistedAnswered++;if(Object.hasOwn(question.choices || {},question.correct)){assistedGraded++;if(value===question.correct)assistedCorrect++;}}
+      const independent = isIndependentAttempt(question) && isIndependentAttempt(answer);
+      if(!independent){assistedAnswered++;if(Object.hasOwn(question.choices || {},question.correct)){assistedGraded++;if(value===question.correct)assistedCorrect++;}}
       const school = session.sourceType === 'question-bank' || question.sourceType === 'question-bank';
       if (school) schoolAnswered++; else examAnswered++;
       if (Object.hasOwn(question.choices || {}, question.correct)) {
-        if (range.onIndependentScore && isIndependentAttempt(question)) range.onIndependentScore(at, value === question.correct);
+        if (range.onIndependentScore && independent) range.onIndependentScore(at, value === question.correct);
         sessionGraded++;
         if (value === question.correct) correct++;
       }

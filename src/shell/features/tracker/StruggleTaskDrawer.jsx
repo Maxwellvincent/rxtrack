@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { releaseStruggleTask, setStruggleTaskDone } from "../../../firebaseData.js";
 import { useStruggleTasks } from "../../hooks/useStruggleTasks.js";
-import { clusterTasks, STATE_RANK } from "./struggleTasks.js";
+import { cardPreview, clusterTasks, STATE_RANK } from "./struggleTasks.js";
 
 const STATE_ICON = { persistent: "🔴", deep: "🟠", watch: "🟡" };
 const LAUNCHER_HIDDEN_KEY = "rxt-struggle-launcher-hidden";
@@ -92,7 +92,7 @@ export function StruggleTaskDrawer({ userId }) {
                       className="mt-1 h-4 w-4 shrink-0 accent-accent"
                     />
                     <span className={`min-w-0 flex-1 text-sm leading-5 text-text-1 ${allDone ? "line-through opacity-50" : ""}`}>
-                      {STATE_ICON[state] || ""} {task.concept || task.front || "Unclassified card"}
+                      {STATE_ICON[state] || ""} {task.concept || cardPreview(task.front) || "Unclassified card"}
                       {grouped.length > 1 && (
                         <span className="ml-2 whitespace-nowrap rounded-full border border-border px-1.5 py-0.5 font-mono text-[11px] text-text-3">
                           🖼 {grouped.length} occlusions · one task

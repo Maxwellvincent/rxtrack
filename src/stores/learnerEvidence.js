@@ -133,7 +133,7 @@ function bumpObjective(bucket, id, event) {
     questionKey, correct:event.correct, at:event.at, sessionKey:event.sessionKey || null, taskType:event.taskType || null,
     orderLevel:event.orderLevel || null, reasoningVerified:event.reasoningVerified === true,
     // Mastery ladder inputs: confidence (1-5), cross-lecture integration.
-    ...(Number.isFinite(Number(event.confidence)) ? { confidence:Number(event.confidence) } : {}),
+    ...(event.confidence != null && Number.isFinite(Number(event.confidence)) ? { confidence:Number(event.confidence) } : {}),
     ...(event.crossLecture ? { crossLecture:true } : {}),
     ...(event.recallAttempted ? { recallAttempted:true } : {}),
   }].slice(-12) : previous.recentFreshAnswers || [], lastFreshAnswer: {correct:event.correct,confidence:event.confidence ?? null,orderLevel:event.orderLevel ?? null,reasoningVerified:event.reasoningVerified === true} } };

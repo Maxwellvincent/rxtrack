@@ -39,3 +39,13 @@ it('does not cap a diagnostic repair queue at three and exposes the supported se
  const request=repairTransferRequest(rows);
  expect(request.objectives).toHaveLength(6);expect(request.count).toBe(10);expect(request.questionCounts).toEqual([5,10,20,30]);
 });
+it('carries actual connections into repair and prevents a repeated case from clearing transfer',()=>{
+ const anchor=event({sourceRelationshipIds:['r1']});
+ const repeat=event({at:2000,questionKey:'help',sourceRelationshipIds:['r1'],assisted:true});
+ const retry={...repeat,at:3000,assisted:false,reasoningVerified:true,orderLevel:'second-order'};
+ const rows=repairTransferPlan([o],{},[anchor,repeat,retry],4000);
+ expect(rows[0].state).toBe('transfer');
+ expect(repairTransferRequest(rows).objectives[0]).toMatchObject({_strictTransfer:true,_connectionTargetIds:['r1']});
+ const recognition={...retry,at:4000,questionKey:'recall',orderLevel:'first-order'};
+ expect(repairTransferPlan([o],{},[anchor,recognition,{...recognition,at:5000,orderLevel:'third-order'}],6000)[0].state).toBe('transfer');
+});

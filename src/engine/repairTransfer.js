@@ -16,13 +16,18 @@ export function repairTransferPlan(objectives=[],evidence={},records=[],now=Date
  for(const event of ordered)for(const id of new Set(event.objectiveIds||[])){if(!byObjective.has(id))byObjective.set(id,[]);byObjective.get(id).push(event);}
  return objectives.flatMap(objective=>{
   const scoped=(byObjective.get(objective.id)||[]).filter(e=>(!objective.blockId||e.blockId===objective.blockId)&&(!(objective.linkedLecId||objective.lectureId)||e.lectureId===(objective.linkedLecId||objective.lectureId)));
+  const seen=new Set();
+  const firstAttempts=scoped.filter(e=>{
+   if(seen.has(key(e)))return false;
+   seen.add(key(e));return true;
+  });
   const anchors=new Map();
   for(const e of scoped)if(!e.correct||!isIndependentAttempt(e))anchors.set(e.sourceRelationshipIds?.length?`relations:${[...e.sourceRelationshipIds].sort().join(',')}`:`concept:${conceptKey(e.learningContext?.topic,e.learningContext?.keyed)}`,e);
   return [...anchors.values()].flatMap(anchor=>{
   // An objective-wide success cannot clear a specific relationship or concept.
   const matches=e=>anchor.sourceRelationshipIds?.length?e.relationshipSourceVersion===anchor.relationshipSourceVersion&&anchor.sourceRelationshipIds.every(id=>e.sourceRelationshipIds?.includes(id)):Boolean(anchor.learningContext?.topic)&&conceptKey(e.learningContext?.topic,e.learningContext?.keyed)===conceptKey(anchor.learningContext.topic,anchor.learningContext.keyed);
-  const seen=new Set(scoped.filter(e=>time(e)<=time(anchor)).map(key));
-  const fresh=scoped.filter(e=>time(e)>time(anchor)&&isIndependentAttempt(e)&&e.correct&&application(e)&&!seen.has(key(e))&&matches(e));
+  // A correct replay after an earlier exposure cannot clear a repair.
+  const fresh=firstAttempts.filter(e=>time(e)>time(anchor)&&isIndependentAttempt(e)&&e.correct&&application(e)&&matches(e));
   const transfer=fresh[0];
   const delayed=transfer&&fresh.find(e=>key(e)!==key(transfer)&&(e.orderLevel==='third-order'||delayedOrder(objective)==='second-order')&&e.sessionKey&&e.sessionKey!==transfer.sessionKey&&time(e)>=time(transfer)+DAY);
   if(delayed)return [];
@@ -36,7 +41,9 @@ export function repairTransferRequest(rows=[]){
  const targets=new Map();
  for(const row of active){
   const prior=targets.get(row.objective.id),order=prior?._transferOrder==='third-order'?'third-order':row.state==='due'?delayedOrder(row.objective):'second-order';
-  targets.set(row.objective.id,{...row.objective,_transferOrder:order,_targetOrder:order});
+  const ids=[...new Set([...(prior?._connectionTargetIds||[]),...(row.anchor.sourceRelationshipIds||[])])];
+  targets.set(row.objective.id,{...row.objective,_transferOrder:order,_targetOrder:order,
+    ...(ids.length?{_connectionTargetIds:ids,_strictTransfer:true}:{})});
  }
  return {objectives:[...targets.values()],count:active.length?10:0,questionCounts:[5,10,20,30],
   focusNotes:repairTransferPrompt(active)};
