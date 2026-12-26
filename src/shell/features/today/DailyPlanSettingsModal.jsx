@@ -8,6 +8,7 @@ function StartupDetails() {
   const paint = window.performance?.getEntriesByName?.("first-contentful-paint")?.[0];
   return <p className="mt-2">Started {startup.initial} · {startup.transitions} visibility changes
     {document.wasDiscarded && " · restored after browser discard"}
+    {startup.visibleAt > 0 && ` · visible at ${Math.round(startup.visibleAt)} ms`}
     {paint && ` · first content at ${Math.round(paint.startTime)} ms`}</p>;
 }
 

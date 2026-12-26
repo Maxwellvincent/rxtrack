@@ -12,8 +12,12 @@
     </style>
     <script>
       // Document-local diagnostics only. No account data or network reporting.
-      window.rxStartup = {initial:document.visibilityState, transitions:0};
-      document.addEventListener('visibilitychange', () => { window.rxStartup.transitions++; });
+      window.rxStartup = {initial:document.visibilityState, transitions:0,
+        visibleAt:document.hidden ? null : 0};
+      document.addEventListener('visibilitychange', () => {
+        window.rxStartup.transitions++;
+        if (!document.hidden) window.rxStartup.visibleAt ??= performance.now();
+      });
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

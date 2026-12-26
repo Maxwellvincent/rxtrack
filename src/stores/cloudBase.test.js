@@ -317,3 +317,16 @@ it.each(["rxt-calibration", "rxt-learner-evidence-v1-shard-0001", "rxt-question-
     expect(readCloud("u1", key, {})).toEqual(data);
   }
 );
+it("consolidates identical confirmed weak concept mirrors and keeps subsequent updates in one slot", () => {
+  const key="rxt-weak-concepts", scoped="rxt:u1:"+key;
+  const data={b:[]};
+  for (const k of [key,scoped]) localStorage.setItem(k,JSON.stringify(data));
+  readCloud("u1",key,{});
+  const listener=backend.listeners.get(docPathFor("u1",key).join("/"));
+  listener.next({exists:()=>true,data:()=>({data}),metadata:{fromCache:false,hasPendingWrites:false}});
+  expect(localStorage.getItem(scoped)).toBeNull();
+  expect(JSON.parse(localStorage.getItem(key))).toEqual(data);
+  writeCloud("u1",key,{b:[],c:[]});
+  expect(localStorage.getItem(scoped)).toBeNull();
+  expect(JSON.parse(localStorage.getItem(key))).toEqual({b:[],c:[]});
+});

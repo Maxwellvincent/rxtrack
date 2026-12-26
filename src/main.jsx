@@ -1,3 +1,4 @@
+import { startWorkspace } from './shell/startWorkspace.js'
 import {AppErrorBoundary} from './shell/AppErrorBoundary.jsx'
 import { StrictMode, lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -26,7 +27,7 @@ function Opening() {
   </main>
 }
 
-createRoot(document.getElementById('root')).render(
+startWorkspace(() => createRoot(document.getElementById('root')).render(
   <StrictMode>
     <AppErrorBoundary>
     <Suspense fallback={<Opening />}>
@@ -34,4 +35,4 @@ createRoot(document.getElementById('root')).render(
     </Suspense>
     </AppErrorBoundary>
   </StrictMode>
-)
+))
