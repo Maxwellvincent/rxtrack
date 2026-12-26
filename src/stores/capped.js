@@ -100,7 +100,7 @@ export function applyLocalCap(key, value) {
 // These stores already hydrate directly from Firestore; restoring kv copies
 // into localStorage duplicates data without improving offline durability.
 export const SKIP_ON_PULL = new Set([
-  "rxt-calibration", "rxt-dl-sessions", "rxt-question-banks", "rxt-gen-questions",
+  "rxt-anki-objective-tags-v1", "rxt-calibration", "rxt-dl-sessions", "rxt-question-banks", "rxt-gen-questions",
   "rxt-lecture-quiz-sessions", "rxt-lecture-qstats", "rxt-learner-evidence-v1",
   "rxt-question-ratings-v1", "rxt-question-style-profile-v1",
 ]);
@@ -114,6 +114,9 @@ export const SKIP_ON_PULL = new Set([
  */
 const CLOUD_SERVED_PREFIXES = [
   "rxt-learner-evidence-v1-shard-",
+  "rxt-review-pages-v1:", "rxt-question-figures:", "rxt-study-guides-v1:",
+  "rxt-source-relationships-v1:", "rxt-lecture-companion-v1:",
+  "rxt-lecture-concepts-v1:", "rxt-objective-parts-v1:",
   "rxt-question-bank-v2:",
   "rxt-question-bank-index-v2",
   "rxt-question-bank-analysis-v1:",

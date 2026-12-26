@@ -23,3 +23,15 @@ it('reports largest RxTrack records without reading out their contents or accoun
   expect(JSON.stringify(report)).not.toContain('private-user');
   expect(JSON.stringify(report)).not.toContain('long value');
 });
+it('accepts reordered map keys but protects answer order, types and concurrent changes', () => {
+  const raw=JSON.stringify({log:[{a:1,b:false},2]});
+  const storage={getItem:()=>raw,removeItem:vi.fn()};
+  const release=log=>releaseConfirmedCloudCopy('archive',{log},storage);
+  expect(release([{b:false,a:1},2])).toBe(true);
+  expect(release([2,{b:false,a:1}])).toBe(false);
+  expect(release([{b:0,a:1},2])).toBe(false);
+  expect(release([{a:1},2])).toBe(false);
+  storage.getItem=vi.fn().mockReturnValueOnce(raw).mockReturnValue('changed');
+  expect(release([{b:false,a:1},2])).toBe(false);
+  expect(storage.removeItem).toHaveBeenCalledTimes(1);
+});

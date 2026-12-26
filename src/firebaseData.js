@@ -804,7 +804,7 @@ export async function pullUserKvFromCloud(userId) {
       if (val == null) return;
       const key = decodeDocId(d.id);
       if (skipLocalRestore(key)) {
-        // Only redundant, byte-identical cloud copies can be reclaimed.
+        // Only redundant, field-identical cloud copies can be reclaimed.
         if (d.metadata?.fromCache === false && d.metadata?.hasPendingWrites === false) {
           releaseConfirmedCloudCopy(key, val);
           releaseConfirmedCloudCopy(`rxt:${userId}:${key}`, val);

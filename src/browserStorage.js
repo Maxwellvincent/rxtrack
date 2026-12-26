@@ -21,11 +21,29 @@ export function storageReport(storage = globalThis.localStorage) {
   } catch { /* unavailable browser storage */ }
   return { bytes: entries.reduce((sum, entry) => sum + entry.bytes, 0), entries: entries.sort((a, b) => b.bytes - a.bytes) };
 }
+// Firestore may reorder map fields. Keep arrays ordered and never coerce
+// primitive values, truncate history or compare only IDs/counts.
+function equalRecord(a,b) {
+  if (Object.is(a,b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every(k => Object.hasOwn(b,k) && equalRecord(a[k],b[k]));
+}
+
 // Never remove a divergent local copy: it may contain work not yet synced.
 export function releaseConfirmedCloudCopy(key, value, storage = globalThis.localStorage) {
   try {
     const raw = storage.getItem(key);
-    if (raw == null || value == null || raw !== JSON.stringify(value)) return false;
+    if (raw == null || value == null) return false;
+    const confirmed = JSON.stringify(value);
+    if (raw !== confirmed) {
+      const local = JSON.parse(raw);
+      // Restrict the fallback to round-trippable JSON written by the app.
+      if (JSON.stringify(local) !== raw || !equalRecord(local,JSON.parse(confirmed))) return false;
+    }
+    if (storage.getItem(key) !== raw) return false;
     storage.removeItem(key);
     return true;
   } catch { return false; }
