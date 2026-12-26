@@ -133,3 +133,22 @@ it("shares reconstructed pools between renders and refreshes on notification and
   expect(seen.at(-1)).toBe(3);
   await act(async()=>second.unmount());
 });
+
+it("groups cloud arrivals while keeping edits immediate", async () => {
+  let notify, value = 0;
+  const seen = [];
+  const store = makeStore(null, {
+    snapshotMarker: () => null,
+    read: () => value,
+    subscribe: cb => { notify = cb; return () => {}; },
+  });
+  const root = await mount(store, r => seen.push(r.data));
+  await act(async () => {
+    for (value = 1; value < 10; value++) notify.onCloudSnapshot();
+    await new Promise(resolve => setTimeout(resolve, 120));
+  });
+  expect(seen).toEqual([0, 10]);
+  await act(async () => { value = 11; notify.onCloudSnapshot(); value = 12; notify(); });
+  expect(seen.at(-1)).toBe(12);
+  await act(async () => root.unmount());
+});

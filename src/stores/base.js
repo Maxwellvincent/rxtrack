@@ -107,7 +107,9 @@ export function subscribeToStore(logicalKey, cb) {
   if (!hasWindow()) return () => {};
   ensureStorageBridge();
   const handler = (event) => {
-    if (event.detail?.key === logicalKey) cb();
+    if (event.detail?.key !== logicalKey) return;
+    if (event.detail.source === "firestore" && cb.onCloudSnapshot) cb.onCloudSnapshot();
+    else cb();
   };
   window.addEventListener(STORE_EVENT, handler);
   return () => window.removeEventListener(STORE_EVENT, handler);

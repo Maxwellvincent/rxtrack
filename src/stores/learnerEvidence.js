@@ -16,13 +16,15 @@ const projectionCache=new WeakMap();
 const combinedStorageCache=new WeakMap();
 const optimisticEvidence=new Map();
 const emptyRatings={};
+const emptyShard = {version:1,evidenceJournal:[]};
+export function snapshotMarker(userId) { return optimisticEvidence.get(userId)?.value; }
 
 const shardKeys = stored => (stored?.evidenceShards || []).map(shard => shard.key).filter(Boolean);
 const byteSize = value => new TextEncoder().encode(JSON.stringify(value)).length;
 function readStoredEvidence(userId) {
   const main = userId ? readCloud(userId, key, fallback) || fallback : readJson(userId, key, fallback) || fallback;
   if (!userId || !main.evidenceShards?.length) return main;
-  const shards = shardKeys(main).map(shardKey => readCloud(userId, shardKey, {version:1,evidenceJournal:[]}));
+  const shards = shardKeys(main).map(shardKey => readCloud(userId, shardKey, emptyShard));
   const cached = combinedStorageCache.get(main);
   if (cached && cached.shards.length === shards.length && cached.shards.every((value, index) => value === shards[index])) return cached.value;
   const value = {...main,evidenceJournal:[...shards.flatMap(shard => shard?.evidenceJournal || []),...(main.evidenceJournal || [])]};

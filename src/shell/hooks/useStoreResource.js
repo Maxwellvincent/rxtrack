@@ -45,10 +45,22 @@ function subscribeResource(store,userId,cb){
  if(!entry){entry={listeners:new Set(),off:null};map.set(userId,entry);
   const prior=accountMap(snapshots,store).get(userId);
   if(prior)prior.dirty=true;
-  entry.off=store.subscribe(()=>{
-  const snapshot=accountMap(snapshots,store).get(userId);if(snapshot)snapshot.dirty=true;
-  for(const listener of entry.listeners)listener();
- });}
+  // Firestore delivers one callback per shard on sign-in. Bound the wait
+  // from the first arrival and always publish local edits immediately.
+  let timer;
+  const refresh = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    const snapshot = accountMap(snapshots, store).get(userId);
+    if (snapshot) snapshot.dirty = true;
+    for (const listener of entry.listeners) listener();
+  };
+  if (userId && "snapshotMarker" in store) {
+    refresh.onCloudSnapshot = () => { timer ??= setTimeout(refresh, 100); };
+  }
+  const off = store.subscribe(refresh);
+  entry.off = () => { clearTimeout(timer); off?.(); };
+ }
  entry.listeners.add(cb);
  return()=>{entry.listeners.delete(cb);if(!entry.listeners.size){entry.off?.();map.delete(userId);if ("snapshotMarker" in store) accountMap(snapshots,store).delete(userId);}};
 }

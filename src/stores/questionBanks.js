@@ -93,6 +93,9 @@ export function merge(userId, incoming) {
   return next;
 }
 
+// All bank and saved figure replacements publish store notifications.
+export function snapshotMarker() { return null; }
+
 export function subscribe(cb) {
   let shardUnsubs = [];
   const subscribeShards = () => {
@@ -103,6 +106,7 @@ export function subscribe(cb) {
     cb();
   };
   const unsubs = [subscribeToCloudStore(key, cb), subscribeToCloudStore(indexKey, subscribeShards)];
+  subscribeShards();
   return () => { unsubs.forEach((unsub) => unsub()); shardUnsubs.forEach((unsub) => unsub()); };
 }
 export function isHydrated(userId) {
