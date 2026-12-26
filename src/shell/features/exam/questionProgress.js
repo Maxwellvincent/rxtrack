@@ -16,6 +16,7 @@ export function questionProgress(studyAnswers = [], sessions = [], range = {}, m
     if (studySeen.has(key)) continue;
     studySeen.add(key);
     if(!isIndependentAttempt(answer)){assistedAnswered++;assistedGraded++;if(answer.correct)assistedCorrect++;}
+    if (range.onIndependentScore && isIndependentAttempt(answer)) range.onIndependentScore(answer.ts, answer.correct);
     lectureAnswered++;
     if (answer.correct) correct++;
   }
@@ -46,6 +47,7 @@ export function questionProgress(studyAnswers = [], sessions = [], range = {}, m
       const school = session.sourceType === 'question-bank' || question.sourceType === 'question-bank';
       if (school) schoolAnswered++; else examAnswered++;
       if (Object.hasOwn(question.choices || {}, question.correct)) {
+        if (range.onIndependentScore && isIndependentAttempt(question)) range.onIndependentScore(at, value === question.correct);
         sessionGraded++;
         if (value === question.correct) correct++;
       }

@@ -68,7 +68,7 @@ export function DoThisNext({ userId, queue = [], doneIds, rows = [], priorityIds
         className="w-full rounded-xl bg-accent px-5 py-3 text-left text-base font-semibold text-white disabled:opacity-50">
         {task.text.replace(/^Next: /, '')} →
       </button>
-      : <p className="text-sm text-text-2">{queue.some((item) => !queueItemDone(item, doneIds)) ? "Your next quiz is still being prepared in the background. Use the plan below meanwhile; nothing here will make you wait." : "Nothing left that's ready right now. Today's plan below shows what's done."}</p>}
+      : <p className="text-sm text-text-2">{queue.some((item) => !queueItemDone(item, doneIds)) ? "Your next quiz is still being prepared in the background. Use the plan below meanwhile; nothing here will make you wait." : "No ready tasks. Choose a lecture to study ahead."}</p>}
     <p className="text-xs text-text-3">
       {upcoming.length ? `⚡ ${readyCount} of ${upcoming.length} upcoming lectures ready` : "⚡ No upcoming lectures planned"}
       {building ? ` · preparing ${building.title || "a lecture"} in the background` : ""}

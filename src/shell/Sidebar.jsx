@@ -189,7 +189,7 @@ export function Sidebar({ activeBlockId, onSelectBlock, onOpenPalette, userId = 
           >
             Rx<span style={{ color: "var(--accent)" }}>Track</span>
           </div>
-          <div className="mt-0.5 font-mono text-[13px] uppercase tracking-widest text-text-3">
+          <div className="mt-0.5 whitespace-nowrap text-[11px] uppercase tracking-wide text-text-3">
             Your study desk
           </div>
         </div>

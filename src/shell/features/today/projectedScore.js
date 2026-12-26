@@ -19,6 +19,8 @@ export function projectedScore(objectives = [], evidence = {}, { target = 0.8 } 
     if (row.attempts > 0) answered += 1;
     return { id: row.id, text: row.text, lectureId: objective.linkedLecId || null, weight, p, attempts: row.attempts, gain: weight * Math.max(0, target - p) };
   });
+  // The neutral prior alone is not an observed result.
+  if (!answered) return null;
   const score = weighted / total;
   return {
     score,

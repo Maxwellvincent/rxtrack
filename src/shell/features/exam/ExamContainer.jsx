@@ -958,7 +958,7 @@ export function ExamContainer({ blockId, blockName, userId, onNavigateToLecture,
     <div className="desk-page desk-exam mx-auto w-full max-w-6xl p-4 sm:p-5">
       <div className="desk-page-heading mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold text-text-1">Exam</h2>
+          <h2 className="text-2xl font-bold text-text-1">Exams</h2>
           <p className="mt-1 text-sm text-text-3" aria-label="Exam study overview">{practiceHistory.loading ? "—" : completedQuestionTotal.toLocaleString()} questions done · {questionReserve.loading ? "—" : questionReserve.ready.toLocaleString()} prepared and unused · {resumableSessions.length} in progress</p>
         </div>
         <div className="flex items-center gap-3">

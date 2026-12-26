@@ -5,14 +5,23 @@ import { questionProgress } from "../exam/questionProgress.js";
 
 export function performanceWeek(history, userId, day) {
   const date = new Date(day + "T12:00:00");
-  return Array.from({length:7}, (_,i) => {
+  const week = Array.from({length:7}, (_,i) => {
     const d = new Date(date);
     d.setDate(date.getDate() + i - 6);
-    const p = questionProgress(history.studyAnswers, history.sessions, studyDayRange(d,userId), []);
-    const total = p.gradedAnswered - (p.assistedGraded || 0);
-    const right = p.correct - (p.assistedCorrect || 0);
-    return {date:d, total, right, score:total ? 100*right/total : null};
+    return {date:d, ...studyDayRange(d,userId), total:0, right:0, score:null};
   });
+  // Build the session maps once for the entire window, using the same grading rules.
+  questionProgress(history.studyAnswers, history.sessions, {
+    startAt:week[0].startAt, endAt:week[6].endAt,
+    onIndependentScore(at, correct) {
+      const bucket = week.find(d => at >= d.startAt && at <= d.endAt);
+      if (!bucket) return;
+      bucket.total++;
+      if (correct) bucket.right++;
+      bucket.score = 100 * bucket.right / bucket.total;
+    }
+  });
+  return week;
 }
 
 export function PerformanceRail({userId,blockId,onProgress}) {

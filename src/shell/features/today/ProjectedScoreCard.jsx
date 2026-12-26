@@ -23,7 +23,7 @@ export function ProjectedScoreCard({ userId, blockId, lectures = [], objectives 
     if (!snapshot || withProjectionSnapshot(scoreProjections.read(userId), blockId, snapshot) === scoreProjections.read(userId)) return;
     scoreProjections.update(userId, (current) => withProjectionSnapshot(current, blockId, snapshot)).catch((error) => console.warn("projected score snapshot not saved:", error?.message || error));
   }, [userId, blockId, result]);
-  if (!result) return null;
+  if (!result) return <p className="rounded-xl border border-border bg-bg-elevated p-4 text-sm text-text-2">A score estimate needs answers linked to this block’s objectives.</p>;
   const pct = Math.round(result.score * 100);
   const lectureName = (id) => { const lecture = lectures.find((row) => row.id === id); return lecture ? `${lecture.lectureType || "Lec"} ${lecture.lectureNumber ?? ""}`.trim() : ""; };
   return <section aria-label="Projected score" className="rounded-xl border border-border p-4">

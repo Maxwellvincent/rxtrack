@@ -11,8 +11,8 @@ describe("projectedScore", () => {
     expect(result.topGains[0].id).toBe("a");
     expect(result.topGains.map((row) => row.id)).not.toContain("b");
   });
-  it("counts unanswered objectives as 50% and returns null with no objectives", () => {
-    expect(projectedScore([{ id: "x" }], {}).score).toBe(0.5);
+  it("withholds the projection until at least one objective has evidence", () => {
+    expect(projectedScore([{ id: "x" }], {})).toBeNull();
     expect(projectedScore([], {})).toBeNull();
   });
 });

@@ -1077,7 +1077,7 @@ export default function ObjectiveTracker({
       <style>{`@keyframes rxtObjSpin { to { transform: rotate(360deg); } }`}</style>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold text-text-1">Objectives</h2>
+          <h2 className="text-2xl font-bold text-text-1">Practice by objective</h2>
           <p aria-label="Study coverage" className="mt-1 text-sm text-text-3">{totalAll} objectives · {byLecture.length} lectures · {testedCount} of {totalAll} with question evidence ({coveragePercent}%){reviewedOnlyCount ? ` · ${reviewedOnlyCount} reviewed only` : ""} · {practiceAnswered.toLocaleString()} answered{practiceAccuracy == null ? "" : ` · ${Math.round(practiceAccuracy * 100)}% correct`}</p>
         </div>
         {(headerActions || tools) && <details className="relative text-sm">
