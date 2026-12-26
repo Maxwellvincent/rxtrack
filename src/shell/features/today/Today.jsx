@@ -1,3 +1,4 @@
+import { PerformanceRail } from "./PerformanceRail.jsx";
 import { studyDayDate, studyDayKey, studyDayMinutes } from "../../../studyDay.js";
 import { readPreference, writePreference } from "../../../browserStorage.js";
 import * as todayQueueStore from "../../../stores/todayQueue.js";
@@ -915,7 +916,7 @@ function ExamDatePicker({ blockId, userId }) {
 
 // ─── Main Today component ─────────────────────────────────────────────────────
 
-export function Today({ blockId, userId, onStudyLecture, onOpenRecall = null, onStartObjectiveQuiz, onOpenExam, onOpenBsce = null, quizBusyLectureId = null }) {
+export function Today({ progressOnly=false, onProgress, blockId, userId, onStudyLecture, onOpenRecall = null, onStartObjectiveQuiz, onOpenExam, onOpenBsce = null, quizBusyLectureId = null }) {
   const { context, daily, examDate, daysLeft, logPreRead, preReadFor, workAhead, objectivesForTask, todayKey } =
     useToday(blockId, userId);
   // BSCE daily set beside this block's plan (engine/bsceDaily.js).
@@ -1129,16 +1130,24 @@ export function Today({ blockId, userId, onStudyLecture, onOpenRecall = null, on
     ? "exam today"
     : `${daysLeft} day${daysLeft === 1 ? "" : "s"} to exam`;
 
-  if (!examDate) {
+  if (!progressOnly && !examDate) {
     return <ExamDatePicker blockId={blockId} userId={userId} />;
   }
+
+  if (progressOnly) return <div className="ac-progress space-y-4">
+    <h2 className="text-2xl font-bold">Block progress</h2>
+          <ProjectedScoreCard userId={userId} blockId={blockId} lectures={context?.lectures || []} objectives={context?.objectives || []} evidence={context?.learnerEvidence || {}} onPractice={onPracticeObjective} />
+          <DailyQuestionScore userId={userId} blockId={blockId} />
+          <CompactQuestionProgress userId={userId} blockId={blockId} />
+          <BlockReadinessDashboard blockId={blockId} userId={userId} compact onStudyLecture={onStudy} />
+  </div>;
 
   return (
     <div className="desk-today today-page flex flex-col gap-5">
       {storageNotice && <p role="status" className="text-sm text-text-2">{storageNotice}</p>}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold text-text-1">Today</h2>
+          <h2 className="text-2xl font-bold text-text-1">Today’s focus</h2>
           <p className="mt-1 text-sm text-text-3">{dateStr} · {examCountdown} · {effectiveMode ? DAY_MODES.find((m) => m.id === effectiveMode)?.label : "No day type"}{!dayMode ? " (automatic)" : ""}</p>
         </div>
         <button onClick={() => setModePickerOpen((open) => !open)} className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-2 hover:text-text-1">{modePickerOpen ? "Hide day types" : "Change day type"}</button>
@@ -1147,13 +1156,15 @@ export function Today({ blockId, userId, onStudyLecture, onOpenRecall = null, on
 
       <DoThisNext userId={userId} queue={todayQueue} doneIds={checkedForToday} rows={todayCal?.rows || []} priorityIds={reservePriorityIds} objectivesFor={objectivesForTask} evidence={evidenceForPlan || {}} examDate={examDate} busy={quizBusyLectureId} onRun={runNextTask} />
 
-      <WeekCalendar lecScores={daily?.lecScores || []} completion={context?.completion || {}} blockId={blockId} examDate={examDate} objectivesFor={objectivesForTask} evidence={context?.learnerEvidence || {}} onStudy={onStudy} onReview={onReview} limit={dailyLimit} onLimitChange={changeDailyLimit} todayQueue={todayQueue} todaySwaps={todaySwaps} doneIds={checkedForToday} sourceGaps={sourceGaps} />
+      <div className="ac-grid">
+      <PerformanceRail userId={userId} blockId={blockId} onProgress={onProgress} />
+
 
       <section aria-label="Today" className="flex flex-col gap-3 rounded-2xl border border-border bg-bg-elevated p-4 shadow-sm sm:p-5">
         <PracticeModeTabs ariaLabel="Today views" value={todayView} onChange={setTodayView} modes={[
           { id: "plan", label: "Today's plan" },
           { id: "sprint", label: "Exam sprint" },
-          { id: "progress", label: "Progress" },
+
         ]} />
         <div hidden={todayView !== "plan"} className="flex flex-col gap-3">
           {daily?.reviewsSuspended && <div className="today-note" role="status">Routine reviews paused: this block has ended. History and manual review remain available, along with comprehensive/CBSE practice.</div>}
@@ -1171,7 +1182,7 @@ export function Today({ blockId, userId, onStudyLecture, onOpenRecall = null, on
           />
           {effectiveMode && <details className="text-sm"><summary className="cursor-pointer text-text-2">Day schedule</summary><RoutineSchedulePanel mode={effectiveMode} wakeTime={wakeTime} lecConfig={lecConfig} /></details>}
         </div>
-        <div hidden={todayView !== "sprint"} className="flex flex-col gap-3">
+        {todayView === "sprint" && <div className="flex flex-col gap-3">
           <section className="rounded-xl border border-border p-4">
             <h3 className="font-semibold">Mixed timed exam</h3>
             <p className="mt-1 text-sm text-text-2">School questions from every lecture in this block, shuffled, at exam timing (72 s each). Do one in the last two days: single-lecture quizzes overstate readiness.</p>
@@ -1179,14 +1190,10 @@ export function Today({ blockId, userId, onStudyLecture, onOpenRecall = null, on
           </section>
           <SchoolReviewCard blockId={blockId} userId={userId} examDate={examDate} onOpenExam={onOpenExam} />
           <ExamSprintCard key={blockId} context={context} userId={userId} daysLeft={daysLeft} onStudy={onStudy} onQuiz={onQuiz} busy={quizBusyLectureId} />
-        </div>
-        <div hidden={todayView !== "progress"} className="flex flex-col gap-3">
-          <ProjectedScoreCard userId={userId} blockId={blockId} lectures={context?.lectures || []} objectives={context?.objectives || []} evidence={context?.learnerEvidence || {}} onPractice={onPracticeObjective} />
-          <DailyQuestionScore userId={userId} blockId={blockId} />
-          <CompactQuestionProgress userId={userId} blockId={blockId} />
-          <BlockReadinessDashboard blockId={blockId} userId={userId} compact onStudyLecture={onStudy} />
-        </div>
+        </div>}
       </section>
+      </div>
+      <WeekCalendar lecScores={daily?.lecScores || []} completion={context?.completion || {}} blockId={blockId} examDate={examDate} objectivesFor={objectivesForTask} evidence={context?.learnerEvidence || {}} onStudy={onStudy} onReview={onReview} limit={dailyLimit} onLimitChange={changeDailyLimit} todayQueue={todayQueue} todaySwaps={todaySwaps} doneIds={checkedForToday} sourceGaps={sourceGaps} />
 
       {preReadTarget && (
         <PreReadModal

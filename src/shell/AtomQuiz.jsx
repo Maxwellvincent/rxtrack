@@ -1,3 +1,4 @@
+import { FocusToggle } from "./FocusToggle.jsx";
 import { variantIdOf } from "../engine/schoolMissVariants.js";
 import {ConnectionFeedback} from '../ui/ConnectionFeedback.jsx';
 import {HelpMeReason} from '../ui/HelpMeReason.jsx';
@@ -258,6 +259,7 @@ export function AtomQuiz({ questions, blockId = "lecture-extract", blockName = "
   if (reviewIndex != null && questions[reviewIndex]) {
     return (
       <div className="quiz-surface mb-5 space-y-3">
+        <FocusToggle />
         <div className="quiz-header">
           <div className="quiz-context"><span className="quiz-kicker">Active quiz · review</span><span className="quiz-context-title">{lectureTitle}</span></div>
           <div className="quiz-header-actions"><span className="quiz-count">{reviewIndex + 1}<span>/{displayedTotal}</span></span></div>
@@ -273,6 +275,7 @@ export function AtomQuiz({ questions, blockId = "lecture-extract", blockName = "
 
   return (
     <div className="quiz-surface mb-5 space-y-3" onKeyDown={(event) => advanceOnEnter(event, next, revealed)}>
+      <FocusToggle />
       <div className="quiz-header">
         <div className="quiz-context" title={[blockName, lectureTitle].filter(Boolean).join(" · ")}>
           <span className="quiz-kicker">Active quiz</span>

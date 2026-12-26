@@ -11,10 +11,11 @@ import {MissedQuestions} from '../../../ui/MissedQuestions.jsx';
 import {missedQuestionGroups} from '../../../engine/missedQuestions.js';
 import * as dismissedMissesStore from '../../../stores/dismissedMisses.js';
 import {PracticeModeTabs} from './PracticeModeTabs.jsx';
-import { lectureReadyCount, useReserveStatus } from "../../reserve/useQuestionReserveBuilder.js";
+import { readyReserve } from "../../reserve/questionReserve.js";
+import { useReserveStatus } from "../../reserve/useQuestionReserveBuilder.js";
 import { instantFallbackQuestions } from "../../reserve/questionReserve.js";
 import { bankStatusLabel, useQuestionBankJob } from "../../reserve/cloudQuestionBank.js";
-import {repairTransferPlan,repairTransferPrompt} from "../../../engine/repairTransfer.js";
+import {repairTransferPlan,repairTransferPrompt,repairTransferRequest} from "../../../engine/repairTransfer.js";
 import {isIndependentAttempt} from '../../../engine/practiceAssistance.js';
 import {ReviewSourceStatus} from './ReviewSourceStatus.jsx';
 import {LectureProgressOverview} from './LectureProgressOverview.jsx';
@@ -166,9 +167,9 @@ function writeLastWorkspace(value){ try{ globalThis.localStorage?.setItem(LAST_W
 function ReserveLine({ userId, lectureId }) {
   const reserveStatus = useReserveStatus();
   const bankJob = useQuestionBankJob(userId, lectureId);
-  useStoreResource(generatedQuestionsStore, userId);
+  const pool = useStoreResource(generatedQuestionsStore, userId);
   if (!userId || !lectureId) return null;
-  const ready = lectureReadyCount(userId, lectureId);
+  const ready = readyReserve(pool.data?.[lectureId]?.questions || []).length;
   const bankLabel = bankStatusLabel(bankJob, ready);
   if (bankLabel) return <p className="text-xs text-text-2">⚡ {bankLabel}</p>;
   const building = reserveStatus.running?.lectureId === lectureId;
@@ -798,8 +799,10 @@ export function LectureStudyFlow({
 
   const runQuiz = useCallback(async (count, difficulty, startingQuestions = [], continueSession = false, retestObjectives = null, transferFocus = "") => {
     if(checkpointPreparing)return;
-    const connectionRows=repairTransferPlan(retestObjectives?.length?retestObjectives:orderedObjectives,learnerEvidence.data||{}).filter(row=>row.state!=="waiting");
-    transferFocus=transferFocus||repairTransferPrompt(connectionRows.slice(0,3));
+    if (!transferFocus) {
+      const connectionRows=repairTransferPlan(retestObjectives?.length?retestObjectives:orderedObjectives,learnerEvidence.data||{}).filter(row=>row.state!=="waiting");
+      transferFocus=repairTransferPrompt(connectionRows.slice(0,3));
+    }
     const quizObjectives = lecturePracticeTargets(retestObjectives?.length ? objectivesWithPracticeEvidence(retestObjectives,learnerEvidence.data) : orderedObjectives,relationshipResource.data,learnerEvidence.data||{},connectionScope);
     if (!quizObjectives.length && mismatchedLectureObjectives.length) {
       setError("This lecture needs its objective links reviewed before questions can be prepared. Open More → Admin → Objective source and lecture links.");
@@ -1206,6 +1209,14 @@ export function LectureStudyFlow({
     ? lecturePasses(lectureObjectives, learnerEvidence.data?.evidenceJournal || learnerEvidence.data?.learningJournal || [], {
       firstPassComplete: lectureCompletion(lectureObjectives, learnerEvidence.data || {}).complete, todayKey: studyDayKey() })
     : null, [lectureObjectives, learnerEvidence.data]);
+  const priorityConnections = useMemo(() => {
+    if (questions || workspace !== "practice" || practiceMode !== "quiz") return [];
+    return repairTransferPlan(lectureObjectives, learnerEvidence.data || {})
+      .filter(row => row.state !== "waiting")
+      .sort((a,b) => Number(b.state === "due") - Number(a.state === "due"))
+      .slice(0,3);
+  }, [lectureObjectives, learnerEvidence.data, workspace, practiceMode, questions]);
+
   const nextQuiz = useMemo(() => nextLectureQuiz({
     firstPassLeft,
     passes: lecturePassState,
@@ -1707,6 +1718,16 @@ export function LectureStudyFlow({
           <div className="flex flex-col gap-2">
             <NextQuizButton plan={nextQuiz} disabled={!!busy||checkpointPreparing} busyLabel={busyLabel}
               onRun={runNextQuiz} />
+            {priorityConnections.length > 0 && <section className="ac-connections">
+              <h3>Connections to revisit</h3>
+              <ul>{priorityConnections.map(row => <li key={row.id}>
+                {row.concept || row.objective.text} · {row.state === "due" ? "Delayed retest" : "Apply in a new case"}
+              </li>)}</ul>
+              <button type="button" disabled={!!busy || checkpointPreparing} onClick={() => {
+                const request = repairTransferRequest(priorityConnections);
+                runQuiz(5, resolveDefaultDifficulty(qStats.accuracy), [], false, request.objectives, request.focusNotes);
+              }}>Practice 5 fresh cases →</button>
+            </section>}
             <ReserveLine userId={userId} lectureId={lecture?.id} />
             <LectureQuestionMixToggle userId={userId} blockId={blockId} title={title} detected={slideQuestions} saved={savedSlideQuestions}
               objectives={lectureObjectives} lectureText={text} on={mixLectureQs} onChange={setMixLectureQs} disabled={!!busy||checkpointPreparing} />

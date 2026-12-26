@@ -12,13 +12,13 @@ function mount(ui) {
   const root = createRoot(host); act(() => root.render(ui));
   return { host, close() { act(() => root.unmount()); host.remove(); } };
 }
-it("keeps all five workspace destinations with a labeled active state", () => {
+it("keeps all six workspace destinations with a labeled active state", () => {
   const onChange = vi.fn(); const view = mount(<TabBar active="lectures" onChange={onChange} />);
   expect(view.host.querySelector('[aria-current="page"]').textContent).toBe("Lectures");
   const buttons = [...view.host.querySelectorAll("button")];
-  expect(buttons).toHaveLength(5);
+  expect(buttons).toHaveLength(6);
   buttons.forEach((b) => act(() => b.click()));
-  expect(onChange.mock.calls.flat()).toEqual(["today", "lectures", "objectives", "exam", "more"]);
+  expect(onChange.mock.calls.flat()).toEqual(["today", "lectures", "objectives", "exam", "progress", "more"]);
   view.close();
 });
 it("keeps integrations available and closes the tools menu with Escape", () => {
@@ -44,4 +44,24 @@ it("starts light without discarding a saved dark preference", () => {
   let view = mount(<ThemeProbe />); expect(view.host.textContent).toBe("light");
   act(() => view.host.querySelector("button").click()); expect(view.host.textContent).toBe("dark");
   view.close(); view = mount(<ThemeProbe />); expect(view.host.textContent).toBe("dark"); view.close();
+});
+
+import { FocusToggle } from "./FocusToggle.jsx";
+import { performanceWeek } from "./features/today/PerformanceRail.jsx";
+it("toggles a session-only focus state",()=>{
+  const view=mount(<FocusToggle />);
+  const b=view.host.querySelector("button");
+  for (const state of ["true","false"]) {
+    act(()=>b.click());
+    expect(b.getAttribute("aria-pressed")).toBe(state);
+  }
+  view.close();
+});
+it("keeps missing days empty and counts duplicate events once",()=>{
+  const ts=new Date(2026,10,7,12).getTime();
+  const answer={ts,concept:"test",correct:true,eventId:"a"};
+  const week=performanceWeek({studyAnswers:[answer,answer,{...answer,assisted:true,eventId:"coach"},{...answer,eventId:"b",correct:false}]},"demo","2026-11-07");
+  expect(week).toHaveLength(7);
+  expect(week[5].score).toBeNull();
+  expect(week[6]).toMatchObject({total:2,score:50});
 });

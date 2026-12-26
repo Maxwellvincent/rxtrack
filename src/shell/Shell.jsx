@@ -16,7 +16,7 @@ import { useExamDates } from "./hooks/useExamDates.js";
 import { touchBlock } from "../stores/blockObjectives.js";
 import { defaultBlockId, readCollapsedTerms, readLastView, writeLastView } from "./navPrefs.js";
 
-const VALID_TABS = ["today", "lectures", "objectives", "exam", "more"];
+const VALID_TABS = ["today", "lectures", "objectives", "exam", "progress", "more"];
 const VALID_MORE_VIEWS = ["struggle", "diagnostics"];
 import { Sidebar } from "./Sidebar.jsx";
 import { Header } from "./Header.jsx";
@@ -524,6 +524,8 @@ function ShellMain({ theme, toggle, userId }) {
             <div className="mx-auto flex w-full max-w-6xl flex-col gap-0">
               <div className="p-4 pb-3 sm:p-5 sm:pb-3">
                 <Today
+                  progressOnly={tab === "progress"}
+                  onProgress={() => switchTab("progress")}
                   blockId={activeBlockId}
                   userId={userId}
                   onStudyLecture={onStudyLecture}

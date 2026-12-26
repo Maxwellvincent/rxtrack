@@ -1,10 +1,11 @@
-import { CalendarDays, Library, Target, ClipboardCheck, LayoutGrid } from "lucide-react";
-const ICONS = { today: CalendarDays, lectures: Library, objectives: Target, exam: ClipboardCheck, more: LayoutGrid };
+import { ChartLine, CalendarDays, Library, Target, ClipboardCheck, LayoutGrid } from "lucide-react";
+const ICONS = { progress: ChartLine, today: CalendarDays, lectures: Library, objectives: Target, exam: ClipboardCheck, more: LayoutGrid };
 const TABS = [
   { id: "today", label: "Today" },
   { id: "lectures", label: "Lectures" },
-  { id: "objectives", label: "Objectives" },
-  { id: "exam", label: "Exam" },
+  { id: "objectives", label: "Practice" },
+  { id: "exam", label: "Exams" },
+  { id: "progress", label: "Progress" },
   { id: "more", label: "More" },
 ];
 

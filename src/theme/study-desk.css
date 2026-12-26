@@ -206,3 +206,62 @@
 @media (prefers-reduced-motion: reduce) {
   .study-desk *, .study-desk *::before, .study-desk *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Clinical + Performance */
+.theme-light, .theme-light .shell-chrome {
+  --bg:#f1f5fa; --panel:#edf3fb; --border:#dbe3ee; --border-strong:#94a8c3;
+  --text-1:#12294a; --text-2:#39506e; --text-3:#526985;
+  --accent:#1352bc; --accent-soft:#e7f0ff; --accent-text:#104aa8;
+}
+.theme-dark, .theme-dark .shell-chrome {
+  --bg:#0e192c; --bg-elevated:#15243b; --panel:#1d304b;
+  --border:#344866; --accent:#225dc3; --accent-soft:#213d63; --accent-text:#aacdff;
+}
+.study-desk { font-variant-numeric:tabular-nums }
+.study-desk .desk-sidebar,.study-desk .desk-sidebar-rail { background:var(--bg-elevated) }
+.study-desk .desk-header { min-height:60px; padding-block:10px }
+.desk-tabs .desk-tab[aria-current=page],.ac-lecture-nav button[aria-pressed=true] {
+  background:var(--accent); color:white; border-color:var(--accent);
+}
+.ac-lecture-nav button:last-child { margin-inline-start:auto }
+.ac-hero {
+  padding:clamp(20px,3vw,36px); border-radius:20px; color:white;
+  background:linear-gradient(105deg,#142d54 12%,#1b4485);
+  position:relative; overflow:hidden; isolation:isolate;
+}
+.ac-hero::after {
+  content:""; position:absolute; inset:0; pointer-events:none; z-index:-1;
+  background:repeating-radial-gradient(ellipse 70% 175% at 97% 154%,transparent 0 9px,#91c9ff55 10px,transparent 11px);
+  mask-image:linear-gradient(90deg,transparent 32%,black);
+}
+.ac-hero h3 { font-size:1.6rem; font-weight:700; letter-spacing:-.035em }
+.ac-hero > button { width:fit-content; max-width:100%; background:white; color:#123978; margin:14px 0; box-shadow:0 3px 8px #09234330 }
+.ac-hero > button:hover { background:#e9f2ff }
+.ac-hero > button:focus-visible { outline-color:white; outline-offset:4px }
+.ac-hero p { color:#deebff; font-size:.875rem }
+.ac-grid { display:grid; gap:18px; grid-template-columns:minmax(0,1fr) minmax(275px,32%); align-items:start }
+.ac-grid > section { grid-area:1/1; min-width:0 }
+.ac-rail { grid-area:1/2; background:var(--bg-elevated); border:1px solid var(--border); border-radius:16px; padding:20px }
+.ac-rail h3,.ac-connections h3 { font-weight:650; font-size:1.05rem }
+.ac-rail strong { font-size:2rem; letter-spacing:-.04em; color:var(--text-1) }
+.ac-rail p,.ac-rail small,.ac-connections li { color:var(--text-2); font-size:.85rem }
+.ac-rail svg { width:100%; color:var(--accent-text); margin:8px 0 }
+.ac-rail button,.ac-connections button,.ac-focus { display:block; color:var(--accent-text); font-size:.9rem; font-weight:600; padding:10px 0 }
+.ac-connections,.ac-delta { padding:14px 18px; background:var(--accent-soft); border-radius:12px; margin:8px 0 }
+.ac-connections ul { list-style:disc; padding-left:18px; margin-top:6px }
+.ac-delta { font-size:.875rem }
+.ac-focus { margin-left:auto; border:1px solid var(--border-strong); padding:8px 14px; border-radius:24px; background:var(--bg-elevated) }
+.study-desk:has(.ac-focus[aria-pressed=true]) :is(.desk-sidebar,.desk-sidebar-rail,.desk-header,.desk-tabs) { display:none }
+:is(.ac-session,.quiz-surface):has(.ac-focus[aria-pressed=true]) { max-width:860px; margin-inline:auto }
+.desk-lecture-list > * { content-visibility:auto; contain-intrinsic-size:auto 128px }
+@media(max-width:1100px) {
+  .ac-grid { grid-template-columns:minmax(0,1fr) }
+  .ac-rail { grid-area:2/1 }
+  .ac-rail svg { max-width:390px }
+}
+@media(max-width:650px) {
+  .study-desk .desk-header { padding-inline:12px }
+  .desk-tabs .desk-tab,.ac-lecture-nav button { padding-inline:9px; font-size:.8rem }
+  .ac-lecture-nav button:last-child { margin-inline-start:0 }
+  .ac-hero h3 { font-size:1.3rem }
+}

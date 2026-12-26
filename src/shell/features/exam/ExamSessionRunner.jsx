@@ -1,3 +1,4 @@
+import { FocusToggle } from "../../FocusToggle.jsx";
 import {isIndependentAssessment} from '../../../engine/reservedAssessment.js';
 import {LectureCheckpointReport} from '../lectures/LectureCheckpointReport.jsx';
 import {ConnectionFeedback} from '../../../ui/ConnectionFeedback.jsx';
@@ -1020,7 +1021,8 @@ export function ExamSessionRunner({
     return <ExamStartGate session={session} onStart={controller.startExam} onExit={saveExitAction} onAbandon={abandonAction} />;
   }
   return (
-    <div className="mb-5 space-y-3">
+    <div className="ac-session mb-5 space-y-3">
+      <FocusToggle />
       {recoveryAction}
       {session.timingRecovery&&<p className="text-xs text-text-2">Preparation interrupted this timed attempt. Saved answers are retained; added questions receive 72 seconds each. This is a recovered session.</p>}
       {session.format === 'exam' && <SessionTitle session={session} />}

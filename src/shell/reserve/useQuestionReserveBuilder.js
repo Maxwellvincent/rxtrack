@@ -96,7 +96,8 @@ export function useQuestionReserveBuilder({ userId, blockId, lectures, objective
       const pausedIds = new Set([...paused.current].filter(([, until]) => until > now).map(([id]) => id));
       // The cloud bank is building this lecture: no need to spend Mac/bridge calls on it too.
       for (const lecture of all || []) if (cloudBankActive(readQuestionBankJob(uid, lecture.id))) pausedIds.add(lecture.id);
-      const next = nextReserveLecture(reserveLectures(all || [], { blockId: bid, now, priorityIds: readReservePriority(bid) }), lecture => lectureReadyCount(uid, lecture.id), pausedIds);
+      const snapshot = generatedQuestionsStore.read(uid);
+      const next = nextReserveLecture(reserveLectures(all || [], { blockId: bid, now, priorityIds: readReservePriority(bid) }), lecture => readyReserve(snapshot?.[lecture.id]?.questions || []).length, pausedIds);
       if (!next) return;
       running = true;
       setStatus({ running: { lectureId: next.lecture.id, title: next.lecture.lectureTitle || next.lecture.title, ready: next.ready, target: next.target } });

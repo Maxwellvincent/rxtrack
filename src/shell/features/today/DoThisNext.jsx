@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { useStoreResource } from "../../hooks/useStoreResource.js";
 import * as generatedQuestionsStore from "../../../stores/generatedQuestions.js";
-import { lectureInstantCount, useReserveStatus } from "../../reserve/useQuestionReserveBuilder.js";
-import { RESERVE_QUIZ, readyLectureCount } from "../../reserve/questionReserve.js";
+import { useReserveStatus } from "../../reserve/useQuestionReserveBuilder.js";
+import { instantQuestionCount, RESERVE_QUIZ, readyLectureCount } from "../../reserve/questionReserve.js";
 import { useRecallDue } from "../lectures/useRecallDue.js";
 import { objectivePracticePlan } from "../../../engine/objectivePractice.js";
 import { lectureConceptBar } from "../../../engine/conceptBar.js";
@@ -28,7 +28,7 @@ export function DoThisNext({ userId, queue = [], doneIds, rows = [], priorityIds
     const cache = new Map();
     return (id) => {
       if (!userId || !id) return 0;
-      if (!cache.has(id)) cache.set(id, lectureInstantCount(userId, id));
+      if (!cache.has(id)) cache.set(id, instantQuestionCount(questionsVersion?.[id]?.questions || [], Date.now()));
       return cache.get(id);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -61,11 +61,12 @@ export function DoThisNext({ userId, queue = [], doneIds, rows = [], priorityIds
   const readyCount = readyLectureCount(upcoming, instant, RESERVE_QUIZ);
   const building = reserveStatus.running;
 
-  return <section aria-label="Do this next" className="flex flex-col gap-2 rounded-2xl border border-border bg-bg-elevated p-4 shadow-sm">
+  return <section aria-label="Do this next" className="ac-hero">
+    <h3>{task ? "Up next" : "Today’s queue"}</h3>
     {task
       ? <button type="button" disabled={busy === task.lectureId} onClick={() => onRun?.(task)}
         className="w-full rounded-xl bg-accent px-5 py-3 text-left text-base font-semibold text-white disabled:opacity-50">
-        ▸ {task.text}
+        {task.text.replace(/^Next: /, '')} →
       </button>
       : <p className="text-sm text-text-2">{queue.some((item) => !queueItemDone(item, doneIds)) ? "Your next quiz is still being prepared in the background. Use the plan below meanwhile; nothing here will make you wait." : "Nothing left that's ready right now. Today's plan below shows what's done."}</p>}
     <p className="text-xs text-text-3">

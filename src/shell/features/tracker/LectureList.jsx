@@ -157,7 +157,7 @@ function Row({ row, userId, stats, reviewDays = null, schoolQuestions = null, on
           <div className="flex min-w-0 items-baseline gap-2">
             {selectable && <input type="checkbox" checked={selected} onChange={() => onToggleSelected(row.lectureId)} aria-label={`Select ${row.title}`} className="self-center" />}
             <span className="shrink-0 rounded bg-panel px-1.5 py-0.5 font-mono text-[12px] font-bold text-text-2">{row.type} {row.number ?? ""}</span>
-            <button type="button" onClick={() => onStudy(row.lectureId)} title={`Next: ${nextStudyStep(row)}`} className="min-w-0 truncate text-left font-semibold text-text-1 hover:text-accent">
+            <button type="button" onClick={() => onStudy(row.lectureId)} title={`Next: ${nextStudyStep(row)}`} className="min-w-0 break-words text-left font-semibold text-text-1 hover:text-accent">
               {row.studyMode?.icon} {row.title}
             </button>
             {badge && <span title="From an earlier term. Confirm it once your course gives it." className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[12px] text-warn">{badge}</span>}
@@ -520,7 +520,7 @@ export function LectureList({
       <div className="desk-page-heading mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold text-text-1">Lectures</h2>
-          <p className="mt-1 text-sm text-text-3">{allRows.filter(r=>r.total>0 && r.done).length}/{allRows.filter(r=>r.total>0).length} through first pass · {questionTotals.answered.toLocaleString()} questions{questionAccuracy == null ? "" : ` · ${questionAccuracy}% correct`}</p>
+          <p className="mt-1 text-sm text-text-3">{allRows.filter(r=>r.total>0 && r.done).length}/{allRows.filter(r=>r.total>0).length} through first pass {allRows.some(r=>!r.total) && <span>· {allRows.filter(r=>!r.total).length} without objectives </span>}· {questionTotals.answered.toLocaleString()} questions{questionAccuracy == null ? "" : ` · ${questionAccuracy}% correct`}</p>
         </div>
         <input
           aria-label="Search lectures"
