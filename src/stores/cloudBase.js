@@ -205,13 +205,7 @@ export function ensureSubscribed(userId, logicalKey) {
       // projection, resolveWriteKey will keep just that slot up to date.
       if (logicalKey === "rxt-weak-concepts" && entry.value &&
           snap.metadata?.fromCache === false && snap.metadata?.hasPendingWrites === false) {
-        const scoped = `rxt:${userId}:${logicalKey}`;
-        try {
-          const raw = localStorage.getItem(scoped);
-          if (raw && raw === localStorage.getItem(logicalKey)) {
-            releaseConfirmedCloudCopy(scoped, applyLocalCap(logicalKey, entry.value));
-          }
-        } catch { /* unavailable storage must not interrupt hydration */ }
+        releaseConfirmedCloudCopy(`rxt:${userId}:${logicalKey}`, applyLocalCap(logicalKey, entry.value), undefined, logicalKey);
       }
       // A change made on another device has to reach App's copy too.
       mirrorLocally(userId, logicalKey, entry.value);

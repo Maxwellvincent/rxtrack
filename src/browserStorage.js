@@ -32,17 +32,23 @@ function equalRecord(a,b) {
     keys.every(k => Object.hasOwn(b,k) && equalRecord(a[k],b[k]));
 }
 
+function matchesRecord(raw, confirmed) {
+  if (raw == null) return false;
+  if (raw === confirmed) return true;
+  const local = JSON.parse(raw);
+  // Restrict the fallback to round-trippable JSON written by the app.
+  return JSON.stringify(local) === raw && equalRecord(local,JSON.parse(confirmed));
+}
+
 // Never remove a divergent local copy: it may contain work not yet synced.
-export function releaseConfirmedCloudCopy(key, value, storage = globalThis.localStorage) {
+// A legacy reader can require that the retained mirror also matches.
+export function releaseConfirmedCloudCopy(key, value, storage = globalThis.localStorage, retainKey) {
   try {
     const raw = storage.getItem(key);
-    if (raw == null || value == null) return false;
+    if (raw == null || value == null || key === retainKey) return false;
     const confirmed = JSON.stringify(value);
-    if (raw !== confirmed) {
-      const local = JSON.parse(raw);
-      // Restrict the fallback to round-trippable JSON written by the app.
-      if (JSON.stringify(local) !== raw || !equalRecord(local,JSON.parse(confirmed))) return false;
-    }
+    if (!matchesRecord(raw, confirmed)) return false;
+    if (retainKey && !matchesRecord(storage.getItem(retainKey), confirmed)) return false;
     if (storage.getItem(key) !== raw) return false;
     storage.removeItem(key);
     return true;

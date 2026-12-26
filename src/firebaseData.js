@@ -680,10 +680,10 @@ export async function pullAllDataFromCloud(userId) {
   // even if e.g. state/terms is missing (independent-pull requirement).
   // These reads are independent: avoid three extra network round trips before
   // the shell can use the merged metadata. No writes begin until all succeed.
-  const [[terms,perf,comp,weak,tracker],objsSnap,lectureRecords,kvSnap]=await Promise.all([
+  const [[terms,perf,comp,weakSnap,tracker],objsSnap,lectureRecords,kvSnap]=await Promise.all([
     Promise.all([
       readDoc(stateRef(userId,"terms")),readDoc(stateRef(userId,"performance")),
-      readDoc(stateRef(userId,"completion")),readDoc(stateRef(userId,"weak_concepts")),
+      readDoc(stateRef(userId,"completion")),getDoc(stateRef(userId,"weak_concepts")),
       readDoc(stateRef(userId,"tracker")),
     ]),
     getDocs(query(collection(db,"users",userId,"objectives"),limit(1))),
@@ -691,6 +691,7 @@ export async function pullAllDataFromCloud(userId) {
     getDocs(query(collection(db,"users",userId,"kv"),limit(1))),
   ]);
 
+  const weak = weakSnap.exists() ? weakSnap.data()?.data : null;
   if (
     terms == null && perf == null && comp == null && weak == null && tracker == null &&
     objsSnap.empty && !lectureRecords.length && kvSnap.empty
@@ -750,7 +751,13 @@ export async function pullAllDataFromCloud(userId) {
   if (weak != null) {
     const localWeak = localStorage.getItem("rxt-weak-concepts");
     const merged = mergeWeakConcepts(weak, localWeak ? JSON.parse(localWeak) : {});
-    persistLocal("rxt-weak-concepts", applyLocalCap("rxt-weak-concepts", merged));
+    const key = "rxt-weak-concepts";
+    persistLocal(key, applyLocalCap(key, merged));
+    // Today can hydrate without subscribing to the weak-concept listener.
+    // Keep the legacy reader's slot and verify both against the server.
+    if (weakSnap.metadata?.fromCache === false && weakSnap.metadata?.hasPendingWrites === false) {
+      releaseConfirmedCloudCopy(`rxt:${userId}:${key}`, applyLocalCap(key, weak), localStorage, key);
+    }
   }
 
   // Tracker: additive merge

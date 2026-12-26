@@ -35,3 +35,14 @@ it('accepts reordered map keys but protects answer order, types and concurrent c
   expect(release([{b:false,a:1},2])).toBe(false);
   expect(storage.removeItem).toHaveBeenCalledTimes(1);
 });
+it('requires the retained legacy slot and the scoped slot to match cloud data', () => {
+  const data=new Map([['scoped','{"a":1,"b":2}']]);
+  const storage={getItem:k=>data.get(k)??null,removeItem:k=>data.delete(k)};
+  const check=()=>releaseConfirmedCloudCopy('scoped',{b:2,a:1},storage,'legacy');
+  expect(check()).toBe(false);
+  data.set('legacy','{"a":1}');
+  expect(check()).toBe(false);
+  data.set('legacy','{"b":2,"a":1}');
+  expect(check()).toBe(true);
+  expect(data.has('legacy')).toBe(true);
+});
