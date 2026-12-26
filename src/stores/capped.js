@@ -100,7 +100,7 @@ export function applyLocalCap(key, value) {
 // These stores already hydrate directly from Firestore; restoring kv copies
 // into localStorage duplicates data without improving offline durability.
 export const SKIP_ON_PULL = new Set([
-  "rxt-dl-sessions", "rxt-question-banks", "rxt-gen-questions",
+  "rxt-calibration", "rxt-dl-sessions", "rxt-question-banks", "rxt-gen-questions",
   "rxt-lecture-quiz-sessions", "rxt-lecture-qstats", "rxt-learner-evidence-v1",
   "rxt-question-ratings-v1", "rxt-question-style-profile-v1",
 ]);
@@ -110,9 +110,10 @@ export const SKIP_ON_PULL = new Set([
  * signed in (stores/questionBanks.js, questionBankAnalysis.js, atomTermIndex.js,
  * generatedQuestions.js).
  * A local copy is never read back, so the sign-in pull does not restore them and
- * drops copies an older pull left behind.
+ * reclaims older copies only after comparing with a server snapshot.
  */
 const CLOUD_SERVED_PREFIXES = [
+  "rxt-learner-evidence-v1-shard-",
   "rxt-question-bank-v2:",
   "rxt-question-bank-index-v2",
   "rxt-question-bank-analysis-v1:",
@@ -120,6 +121,10 @@ const CLOUD_SERVED_PREFIXES = [
   "rxt-gen-questions-v2:",
   "rxt-gen-questions-index-v2",
 ];
+
+export function skipLocalRestore(key) {
+  return SKIP_ON_PULL.has(key) || isCloudServedKey(key);
+}
 
 export function isCloudServedKey(key) {
   return typeof key === "string" && CLOUD_SERVED_PREFIXES.some((prefix) => key === prefix || key.startsWith(prefix));

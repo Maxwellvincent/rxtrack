@@ -24,8 +24,8 @@ export function storageReport(storage = globalThis.localStorage) {
 // Never remove a divergent local copy: it may contain work not yet synced.
 export function releaseConfirmedCloudCopy(key, value, storage = globalThis.localStorage) {
   try {
-    const expected = JSON.stringify(value);
-    if (storage.getItem(key) !== expected) return false;
+    const raw = storage.getItem(key);
+    if (raw == null || value == null || raw !== JSON.stringify(value)) return false;
     storage.removeItem(key);
     return true;
   } catch { return false; }

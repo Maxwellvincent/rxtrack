@@ -70,3 +70,10 @@ describe("isCloudServedKey", () => {
     expect(isCloudServedKey("rxt-gen-questions")).toBe(false);
   });
 });
+
+it("keeps confidence and answer archives out of the local restore", async () => {
+  const {skipLocalRestore} = await import("./capped.js");
+  expect(skipLocalRestore("rxt-calibration")).toBe(true);
+  expect(skipLocalRestore("rxt-learner-evidence-v1-shard-0004")).toBe(true);
+  expect(skipLocalRestore("rxt-question-notes")).toBe(false);
+});

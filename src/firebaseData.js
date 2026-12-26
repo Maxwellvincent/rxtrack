@@ -19,7 +19,7 @@ import { ref as storageRef, uploadBytes, getDownloadURL, deleteObject } from "fi
 import { encodeDocId, decodeDocId } from "./idCodec";
 import {writeJson} from "./stores/base.js";
 import { storeForKey } from "./stores/index.js";
-import { applyLocalCap, isCloudServedKey, SKIP_ON_PULL } from "./stores/capped.js";
+import { applyLocalCap, skipLocalRestore } from "./stores/capped.js";
 import { sessionBytes, MAX_EXAM_SESSION_BYTES } from "./examSessions.js";
 import { lectureMetaForCloud, stripLectureBodyForLocalCache } from "./shell/logic/lectureMetaCache.js";
 import { hasLectureMetadata } from "./shell/logic/lectureCloudRecord.js";
@@ -686,7 +686,7 @@ export async function pullAllDataFromCloud(userId) {
       readDoc(stateRef(userId,"completion")),readDoc(stateRef(userId,"weak_concepts")),
       readDoc(stateRef(userId,"tracker")),
     ]),
-    getDocs(collection(db,"users",userId,"objectives")),
+    getDocs(query(collection(db,"users",userId,"objectives"),limit(1))),
     readLectureRecords(userId),
     getDocs(query(collection(db,"users",userId,"kv"),limit(1))),
   ]);
@@ -727,16 +727,8 @@ export async function pullAllDataFromCloud(userId) {
     lectures.writeCloudSaved(userId, withLocalChanges(fromCloud, lecturesBefore, lectures.read(userId)));
   }
 
-  // Objectives: merge per block using same merge function as push
-  if (!objsSnap.empty) {
-    // Cloud is authoritative for objectives (see the push note above).
-    const objMap = {};
-    objsSnap.docs.forEach((d) => {
-      const blockId = decodeDocId(d.id);
-      objMap[blockId] = d.data()?.data ?? null;
-    });
-    persistLocal("rxt-block-objectives", objMap);
-  }
+  // blockObjectivesCloud owns the complete sharded collection and mirrors
+  // just the active block. Copying every block here defeats that budget.
 
   // Performance: merge sessions — never lose local sessions
   if (perf != null) {
@@ -791,12 +783,19 @@ export async function pullUserKvFromCloud(userId) {
     // Names first: most of this collection is question and slide caches that are
     // never restored here, and downloading them all slowed every visit.
     const names = (await selectDocuments(userId, "kv")).map((d) => d.id);
-    for (const key of names.filter(isCloudServedKey)) {
-      try { localStorage.removeItem(key); localStorage.removeItem(`rxt:${userId}:${key}`); } catch { /* best effort */ }
-    }
-    const hasLocalCopy = (key) => localStorage.getItem(key) != null || localStorage.getItem(`rxt:${userId}:${key}`) != null;
-    const wanted = names.filter((key) => !isCloudServedKey(key) && (!SKIP_ON_PULL.has(key) || hasLocalCopy(key)));
-    const docs = (await Promise.all(wanted.map((key) => getDocFromServer(doc(db, "users", userId, "kv", encodeDocId(key)))))).filter((d) => d.exists());
+    const hasLocalCopy = key => localStorage.getItem(key) != null || localStorage.getItem(`rxt:${userId}:${key}`) != null;
+    // Never re-download the whole archive. Verify existing copies first so
+    // their space is available before trying to restore smaller records.
+    const wanted = names.filter(key => !skipLocalRestore(key) || hasLocalCopy(key));
+    const docs = (await Promise.all(wanted.map(async key => {
+      try {
+        return await getDocFromServer(doc(db, "users", userId, "kv", encodeDocId(key)));
+      } catch (error) {
+        console.warn("Skipped unavailable cloud record", error?.code);
+        return null;
+      }
+    }))).filter(d => d?.exists());
+    docs.sort((a,b) => Number(skipLocalRestore(decodeDocId(b.id))) - Number(skipLocalRestore(decodeDocId(a.id))));
     let count = 0;
     let quotaFull = false;
     docs.forEach((d) => {
@@ -804,7 +803,7 @@ export async function pullUserKvFromCloud(userId) {
       const val = d.data()?.data;
       if (val == null) return;
       const key = decodeDocId(d.id);
-      if (SKIP_ON_PULL.has(key)) {
+      if (skipLocalRestore(key)) {
         // Only redundant, byte-identical cloud copies can be reclaimed.
         if (d.metadata?.fromCache === false && d.metadata?.hasPendingWrites === false) {
           releaseConfirmedCloudCopy(key, val);

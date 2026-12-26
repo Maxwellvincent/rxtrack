@@ -81,7 +81,7 @@ describe.skipIf(!globalThis.process?.env?.FIRESTORE_EMULATOR_HOST || !globalThis
     localStorage.setItem("rxt-gen-questions-v2:lec1:0", "old copy");
     const { pullUserKvFromCloud } = await import("./firebaseData");
     await pullUserKvFromCloud(uid);
-    expect(localStorage.getItem("rxt-gen-questions-v2:lec1:0")).toBeNull();
+    expect(localStorage.getItem("rxt-gen-questions-v2:lec1:0")).toBe("old copy");
     expect(JSON.parse(localStorage.getItem("rxt-question-notes"))).toEqual({ note: "kept" });
   });
 

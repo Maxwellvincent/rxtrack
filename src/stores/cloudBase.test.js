@@ -295,3 +295,25 @@ it('reclaims a cloud-only duplicate only after a confirmed server snapshot', () 
   listener.next({exists:()=>true,data:()=>({data}),metadata:{fromCache:false,hasPendingWrites:false}});
   expect(JSON.parse(localStorage.getItem(key)).lecture).toEqual(['unsynced']);
 });
+
+it.each(["rxt-calibration", "rxt-learner-evidence-v1-shard-0001", "rxt-question-bank-v2:quiz"])(
+  "only reclaims confirmed duplicates for the active account in %s", key => {
+    const data = { answers: [1, 2] };
+    const own = "rxt:u1:" + key, other = "rxt:u2:" + key;
+    localStorage.setItem(own, JSON.stringify(data));
+    localStorage.setItem(other, JSON.stringify(data));
+    localStorage.setItem(key, "unsynced");
+    readCloud("u1", key, {});
+    const listener = backend.listeners.get(docPathFor("u1", key).join("/"));
+    const send = hasPendingWrites => listener.next({
+      exists: () => true, data: () => ({data}), metadata: {fromCache:false, hasPendingWrites}
+    });
+    send(true);
+    expect(localStorage.getItem(own)).toBe(JSON.stringify(data));
+    send(false);
+    expect(localStorage.getItem(own)).toBeNull();
+    expect(localStorage.getItem(other)).toBe(JSON.stringify(data));
+    expect(localStorage.getItem(key)).toBe("unsynced");
+    expect(readCloud("u1", key, {})).toEqual(data);
+  }
+);

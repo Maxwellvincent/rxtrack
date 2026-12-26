@@ -4,6 +4,7 @@ import { CBSE_BLOCK_ID, ensureCbseTerms } from "./features/cbse/cbsePrep.js";
 import { useTerms } from "./hooks/useTerms.js";
 import * as termsStore from "../stores/terms.js";
 import { canViewQuestionDiagnostics } from "../diagnosticsAccess.js";
+import "../index.css";
 import "../theme/tokens.css";
 import "../theme/tailwind.css";
 import "../theme/readability.css";

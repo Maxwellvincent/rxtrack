@@ -2,6 +2,15 @@ import { studyDayDate, studyDayHour } from "../../../studyDay.js";
 import { readPreference, writePreference, storageReport } from "../../../browserStorage.js";
 import { useState, useCallback } from "react";
 
+function StartupDetails() {
+  const startup = window.rxStartup;
+  if (!startup) return null;
+  const paint = window.performance?.getEntriesByName?.("first-contentful-paint")?.[0];
+  return <p className="mt-2">Started {startup.initial} · {startup.transitions} visibility changes
+    {document.wasDiscarded && " · restored after browser discard"}
+    {paint && ` · first content at ${Math.round(paint.startTime)} ms`}</p>;
+}
+
 function sleepWakeKey(blockId) { return `rxt-sleepwake-${blockId}-${studyDayDate().toDateString()}`; }
 function lecConfigKey(blockId) { return `rxt-lecconfig-${blockId}`; }
 
@@ -127,7 +136,7 @@ export function DailyPlanSettingsModal({ blockId, onClose }) {
         {storageNotice && <p role="status" className="mt-3 text-sm text-text-2">{storageNotice}</p>}
         <details className="mt-4 text-xs" onToggle={event => { if (event.currentTarget.open) setReport(storageReport()); }}>
           <summary className="cursor-pointer text-text-2">Browser storage details</summary>
-          {report && <><p className="my-2">RxTrack records: approximately {(report.bytes / 1048576).toFixed(2)} MB. This measures browser records, not cloud storage.</p>
+          {report && <><p className="my-2">RxTrack records: approximately {(report.bytes / 1048576).toFixed(2)} MB. This measures browser records, not cloud storage.</p><StartupDetails />
             <ul>{report.entries.slice(0, 8).map((entry, index) => <li key={`${entry.key}:${index}`} className="break-all py-1">{entry.key} · {(entry.bytes / 1024).toFixed(0)} KB</li>)}</ul>
             <p className="mt-2">Cloud-only duplicates are reclaimed only after an exact match with confirmed cloud data. Unsynced or differing records are preserved.</p></>}
         </details>

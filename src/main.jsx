@@ -1,7 +1,6 @@
 import {AppErrorBoundary} from './shell/AppErrorBoundary.jsx'
 import { StrictMode, lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import './index.css'
 import { installChunkLoadRecovery } from './shell/chunkLoadRecovery.js'
 
 // An already-open tab can outlive a deployment and request a lazy chunk that

@@ -96,7 +96,6 @@ const state = {
 };
 
 let backend = null;
-let localMirrorQuotaFull = false;
 let localMirrorQuotaWarned = false;
 export function __setObjectivesBackendForTests(fake) {
   backend = fake;
@@ -115,7 +114,6 @@ export function resetObjectivesStore() {
   state.error = null;
   state.unsub = null;
   state.hot = [];
-  localMirrorQuotaFull = false;
   localMirrorQuotaWarned = false;
 }
 
@@ -131,20 +129,18 @@ export function hotBlocks() {
 
 /** What localStorage should hold: the hot blocks only. */
 function mirrorHot() {
-  if (!state.userId || localMirrorQuotaFull) return;
+  if (!state.userId) return;
   const out = {};
   for (const blockId of state.hot) {
     if (state.blocks.has(blockId)) out[blockId] = state.blocks.get(blockId);
   }
   try {
     writeJson(state.userId, key, out, { silent: true });
-    localMirrorQuotaFull = false;
   } catch (e) {
     if (/quota|storage/i.test(String(e?.message || e))) {
-      localMirrorQuotaFull = true;
       if (!localMirrorQuotaWarned) {
         localMirrorQuotaWarned = true;
-        console.warn("block objectives: local cache is full; Firestore remains authoritative and local mirroring is paused");
+        console.warn("block objectives: local cache is full; Firestore remains authoritative and this copy stays in memory");
       }
       return;
     }

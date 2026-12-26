@@ -5,6 +5,16 @@
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>RXTrack</title>
+    <style>
+      body { margin:0 }
+      #root:not(:empty) + #startup { display:none }
+      #startup { position:fixed; inset:0; display:grid; place-content:center; text-align:center; background:#f1f5fa; color:#12294a; font:16px system-ui }
+    </style>
+    <script>
+      // Document-local diagnostics only. No account data or network reporting.
+      window.rxStartup = {initial:document.visibilityState, transitions:0};
+      document.addEventListener('visibilitychange', () => { window.rxStartup.transitions++; });
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -13,13 +23,12 @@
     />
   </head>
   <body>
-    <div id="root">
-      <main role="status" style="position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#f1f5fa;color:#12294a;font:16px system-ui">
-        <strong style="font-size:24px;color:#1352bc">RXTrack</strong>
-        <p>Opening your study workspace…</p>
-        <a href="" style="color:#1352bc">Reload if stuck</a>
-      </main>
-    </div>
+    <div id="root"></div>
+    <main id="startup" role="status">
+      <strong style="font-size:24px;color:#1352bc">RXTrack</strong>
+      <p>Opening your study workspace…</p>
+      <a href="" style="color:#1352bc">Reload if stuck</a>
+    </main>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

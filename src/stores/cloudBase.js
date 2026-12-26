@@ -1,6 +1,6 @@
 import {evidenceStorageValue} from './evidenceStorage.js';
 import { releaseConfirmedCloudCopy } from "../browserStorage.js";
-import { applyLocalCap, SKIP_ON_PULL } from "./capped.js";
+import { applyLocalCap, skipLocalRestore } from "./capped.js";
 /**
  * Firestore-backed store primitives — the same read/write/subscribe contract
  * `base.js` exposes, with Firestore as the source of truth instead of a
@@ -28,7 +28,6 @@ import { notifyStoreChanged, subscribeToStore, writeJson } from "./base.js";
 
 /** `${userId}:${logicalKey}` -> { value, hydrated, unsub, error } */
 const entries = new Map();
-let localMirrorQuotaFull = false;
 let localMirrorQuotaWarned = false;
 
 // Test seam, mirroring functions/index.js: vi.mock of firebase/firestore does
@@ -161,7 +160,7 @@ export function isMirrored(logicalKey) {
 }
 
 function mirrorLocally(userId, logicalKey, value) {
-  if (!isMirrored(logicalKey) || value === undefined || localMirrorQuotaFull) return;
+  if (!isMirrored(logicalKey) || value === undefined) return;
   try {
     // silent: the caller announces this change itself, and notifying here too
     // would run every subscriber twice per write.
@@ -172,10 +171,9 @@ function mirrorLocally(userId, logicalKey, value) {
     // A full quota must not break the cloud write that already succeeded, and
     // should not produce one console error for every hydrated store.
     if (/quota|storage/i.test(String(e?.message || e))) {
-      localMirrorQuotaFull = true;
       if (!localMirrorQuotaWarned) {
         localMirrorQuotaWarned = true;
-        console.warn(`local cache is full while mirroring ${logicalKey}; Firestore remains authoritative and local mirroring is paused`);
+        console.warn(`local cache is full while mirroring ${logicalKey}; Firestore remains authoritative and this copy stays in memory`);
       }
       return;
     }
@@ -199,7 +197,7 @@ export function ensureSubscribed(userId, logicalKey) {
       entry.value = snap.exists() ? snap.data()?.data : undefined;
       entry.hydrated = true;
       entry.error = null;
-      if (SKIP_ON_PULL.has(logicalKey) && snap.metadata?.fromCache === false && snap.metadata?.hasPendingWrites === false) {
+      if (skipLocalRestore(logicalKey) && snap.metadata?.fromCache === false && snap.metadata?.hasPendingWrites === false) {
         releaseConfirmedCloudCopy(logicalKey, entry.value);
         releaseConfirmedCloudCopy(`rxt:${userId}:${logicalKey}`, entry.value);
       }
@@ -339,6 +337,5 @@ export function resetCloudStores() {
     try { entry.unsub?.(); } catch { /* already gone */ }
   }
   entries.clear();
-  localMirrorQuotaFull = false;
   localMirrorQuotaWarned = false;
 }
