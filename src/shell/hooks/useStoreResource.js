@@ -24,25 +24,33 @@ const subscriptions = new WeakMap();
 function accountMap(cache,store){if(!cache.has(store))cache.set(store,new Map());return cache.get(store);}
 function resourceSnapshot(store,userId){
  const map=accountMap(snapshots,store),previous=map.get(userId);
+ const tracked = userId && "snapshotMarker" in store && typeof store.snapshotMarker === "function";
+ const marker = tracked ? store.snapshotMarker(userId) : null;
+ if (tracked && previous && !previous.dirty && previous.marker === marker) return previous.result;
  let value,readError;
  try{value=store.read(userId);}catch(error){readError=error;}
  const status=statusOf(store,userId),error=status.error||readError||null;
  if(previous&&!previous.dirty&&previous.value===value&&previous.result.loading===status.loading&&previous.errorMessage===(error?.message||''))return previous.result;
- const signature=stableStringify(value);
+ // Sharded pools already signal replacements. Never serialize all saved
+ // questions on every row render or during each Firestore callback.
+ const signature=tracked ? value : stableStringify(value);
  if(previous&&previous.signature===signature&&previous.result.loading===status.loading&&previous.errorMessage===(error?.message||'')){
-  previous.value=value;previous.dirty=false;return previous.result;
+  previous.value=value;previous.marker=marker;previous.dirty=false;return previous.result;
  }
  const result={data:value,loading:status.loading,error};
- map.set(userId,{value,signature,errorMessage:error?.message||'',result,dirty:false});return result;
+ map.set(userId,{value,marker,signature,errorMessage:error?.message||'',result,dirty:false});return result;
 }
 function subscribeResource(store,userId,cb){
  const map=accountMap(subscriptions,store);let entry=map.get(userId);
- if(!entry){entry={listeners:new Set(),off:null};map.set(userId,entry);entry.off=store.subscribe(()=>{
+ if(!entry){entry={listeners:new Set(),off:null};map.set(userId,entry);
+  const prior=accountMap(snapshots,store).get(userId);
+  if(prior)prior.dirty=true;
+  entry.off=store.subscribe(()=>{
   const snapshot=accountMap(snapshots,store).get(userId);if(snapshot)snapshot.dirty=true;
   for(const listener of entry.listeners)listener();
  });}
  entry.listeners.add(cb);
- return()=>{entry.listeners.delete(cb);if(!entry.listeners.size){entry.off?.();map.delete(userId);}};
+ return()=>{entry.listeners.delete(cb);if(!entry.listeners.size){entry.off?.();map.delete(userId);if ("snapshotMarker" in store) accountMap(snapshots,store).delete(userId);}};
 }
 
 /**

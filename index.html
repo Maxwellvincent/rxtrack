@@ -8,12 +8,18 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      rel="stylesheet"
+      rel="stylesheet" media="print" onload="this.media='all'"
       href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
     />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main role="status" style="position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#f1f5fa;color:#12294a;font:16px system-ui">
+        <strong style="font-size:24px;color:#1352bc">RXTrack</strong>
+        <p>Opening your study workspace…</p>
+        <a href="" style="color:#1352bc">Reload if stuck</a>
+      </main>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

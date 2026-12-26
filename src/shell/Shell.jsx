@@ -174,7 +174,11 @@ export default function Shell() {
     <div className={`theme-${theme} flex h-screen items-center justify-center bg-bg text-text-1 font-sans`}>{children}</div>
   );
 
-  if (phase === "checking") return wrap(<div className="text-sm text-text-3">Loading…</div>);
+  if (phase === "checking") return wrap(<div role="status" className="text-center text-sm text-text-2">
+    <strong className="block text-xl text-accent-text">RXTrack</strong>
+    {authError || "Checking your sign-in…"}
+    <button className="block mx-auto mt-3 underline" onClick={() => window.location.reload()}>Reload if stuck</button>
+  </div>);
   if (phase === "loading") return wrap(
     <div className="flex flex-col items-center gap-3">
       <div className="text-sm text-text-3">Loading your data…</div>

@@ -354,6 +354,12 @@ export function countForLecture(userId, lectureId) {
   return questionsForLecture(userId, lectureId).length;
 }
 
+// React may reuse a subscribed snapshot between notifications. Keep direct
+// reads for writers and generation synchronous, including optimistic updates.
+export function snapshotMarker(userId) {
+  return optimisticValues.get(userId || "anon");
+}
+
 export function subscribe(cb) {
   let shardUnsubs = [];
   const subscribeShards = () => {
@@ -366,6 +372,7 @@ export function subscribe(cb) {
     cb();
   };
   const unsubs = [subscribeToCloudStore(key, cb), subscribeToCloudStore(indexKey, subscribeShards)];
+  subscribeShards();
   return () => { unsubs.forEach((unsub) => unsub()); shardUnsubs.forEach((unsub) => unsub()); };
 }
 

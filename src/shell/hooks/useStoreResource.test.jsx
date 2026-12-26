@@ -116,3 +116,20 @@ it('shares large unchanged snapshots without traversing their content on each re
  await act(async()=>root.render(<><Probe tick={1}/><Probe tick={1}/></>));const initial=traversals;
  await act(async()=>root.render(<><Probe tick={2}/><Probe tick={2}/></>));expect(traversals).toBe(initial);expect(subscriptions).toBe(1);await act(async()=>root.unmount());
 });
+
+it("shares reconstructed pools between renders and refreshes on notification and remount",async()=>{
+  let reads=0, count=1;
+  const store=makeStore(null,{snapshotMarker:()=>null,read:()=>{reads++;return {count};}});
+  const seen=[];
+  const root=await mount(store,r=>seen.push(r.data.count));
+  expect(seen.at(-1)).toBe(1);
+  expect(reads).toBeLessThan(5);
+  count=2;
+  await act(async()=>store.set(null));
+  expect(seen.at(-1)).toBe(2);
+  await act(async()=>root.unmount());
+  count=3;
+  const second=await mount(store,r=>seen.push(r.data.count));
+  expect(seen.at(-1)).toBe(3);
+  await act(async()=>second.unmount());
+});
