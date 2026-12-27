@@ -38,18 +38,19 @@ export function questionClarityIssues(question) {
   // An additional finding at the same examination cannot contradict an explicit bilateral negative.
   const keyedFinding = String(question?.choices?.[question?.correct] || "");
   const bilateralPreservation = /\b(?:preserved|intact|normal) vibration(?: and (?:joint )?position sense)? bilaterally\b|\bvibration(?: and (?:joint )?position sense)? (?:is |are )?(?:preserved|intact|normal) bilaterally\b/i;
-  if (/\badditional (?:sensory )?findings?\b/i.test(stem) && bilateralPreservation.test(stem) &&
+  if (/\badditional (?:(?:motor|sensory|neurologic(?:al)?) )?(?:findings?|deficits?|signs?|symptoms?)\b/i.test(stem) && bilateralPreservation.test(stem) &&
       /\b(?:loss of|absent|reduced|decreased|impaired) vibration\b/i.test(keyedFinding) &&
       !/\b(?:subsequently|later develops|would develop|if the lesion)\b/i.test(stem)) issues.push("inconsistent_vignette");
   // A single abnormal sensory pathway cannot establish the extent of a cord lesion.
-  if (/\badditional (?:sensory )?findings?\b/i.test(stem) && /\b(?:hemicord|hemisection|brown.s[eé]quard)\b/i.test(explanation) &&
+  if (/\badditional (?:(?:motor|sensory|neurologic(?:al)?) )?(?:findings?|deficits?|signs?|symptoms?)\b/i.test(stem) && /\b(?:hemicord|hemisection|brown.s[eé]quard)\b/i.test(explanation) &&
       !/\b(?:hemicord|hemisection|brown.s[eé]quard|MRI|weakness|spastic\w*|hyperreflexia|clonus|babinski|paralysis)\b/i.test(stem)) {
     const abnormal = /\b(?:loss of|absent|reduced|decreased|impaired|diminished)\s+(?:the\s+)?(vibration|pain|temperature|proprioception|position sense)\b/i;
     const pathway = text => {
       const match = text.match(abnormal);
       return match && (/pain|temperature/i.test(match[1]) ? "pain" : "position");
     };
-    const requested = pathway(keyedFinding);
+    const requested = /\b(?:weakness|spastic\w*|hyperreflexia|clonus|babinski|paralysis)\b/i.test(keyedFinding)
+      ? "motor" : pathway(keyedFinding);
     const supplied = new Set(stem.split(/[.;,]/).map(pathway).filter(Boolean));
     if (requested && supplied.size === 1 && !supplied.has(requested)) issues.push("inconsistent_vignette");
   }
@@ -89,5 +90,12 @@ export function isNamedMotorRouteLookup(question = {}) {
     && choices.every(value => /^(?:internal capsule|cerebral cortex|corona radiata|medullary pyramid|basilar pons|crus cerebri)$/i.test(value));
 }
 
-export const isDemonstratedRecall = question => isPairedCartilageRecall(question)
+// A patient preamble cannot change a self-contained, named lesion lookup.
+export function isNamedLesionRecall(question = {}) {
+  const ask = String(question.stem || "").trim().split(/(?<=[.!?])\s+/).at(-1);
+  return /^(?:which|what) (?:of the following )?is (?:a |the )?(?:most )?(?:characteristic|classic|typical|hallmark) (?:sign|symptom|finding|manifestation|feature) (?:of|associated with) (?:a |the )?(?:lesion (?:of|in)|damage to) (?:the )?[\w -]+\?$/i.test(ask)
+    && !/\b(?:this|patient|if|after|when|during|described|above)\b/i.test(ask);
+}
+
+export const isDemonstratedRecall = question => isNamedLesionRecall(question) || isPairedCartilageRecall(question)
   || isClosedSetInventoryRecall(question) || isMotorMapLookup(question) || isNamedMotorRouteLookup(question);

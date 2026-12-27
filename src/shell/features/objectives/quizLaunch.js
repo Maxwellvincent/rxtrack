@@ -870,12 +870,15 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
   // Kept for the source-gap report: what this run set out to cover.
   const initialPlan = allocationPlan;
   let providerStopped = false;
-  if(contextConfig && allocationPlan.some(o=>o._targetOrder==='third-order') && typeof boundedDeps.callAIJSON==='function'){
-    try{
-      const writerIntegrationPlans=await planThirdOrderQuestions({...contextConfig,objectives:allocationPlan},boundedDeps.callAIJSON,{signal:deps.signal});
-      args={...args,writerIntegrationPlans,lectureQuestionContext:prepareLectureQuestionContext({...contextConfig,writerIntegrationPlans})};
-    }catch(error){return {questions:[],error:preparationErrorMessage(error),diagnostics:diagnosticSnapshot()};}
-  }
+  // Start planning once. Only dependent integration batches wait for it.
+  const integration = o => o._targetOrder === "third-order";
+  const planning = contextConfig && allocationPlan.some(integration) && typeof boundedDeps.callAIJSON === "function"
+    ? planThirdOrderQuestions({ ...contextConfig, objectives: allocationPlan }, boundedDeps.callAIJSON, { signal: deps.signal })
+      .then(writerIntegrationPlans => ({
+        writerIntegrationPlans,
+        lectureQuestionContext: prepareLectureQuestionContext({ ...contextConfig, writerIntegrationPlans }),
+      }), error => ({ error: preparationErrorMessage(error) }))
+    : null;
 
   const unsupportedObjectiveIds = new Set();
   const enforceAllocation = allocationPlan.length > 0 && args.generationVersion === "v2";
@@ -954,7 +957,13 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
       const turnSize = crossTurn ? Math.max(1, Math.min(draftSize, crossNeeded - crossObtained - crossReserved)) : draftSize;
       const allocationOffset = ((attempt - 1) * batchSize) % Math.max(1, allocationPlan.length);
       const rotatedPlan = [...allocationPlan.slice(allocationOffset), ...allocationPlan.slice(0, allocationOffset)];
-      const batchAllocation = remainingObjectiveAllocation(rotatedPlan, [...(args.initialQuestions || []), ...accepted, ...reserved], Math.min(remaining, turnSize));
+      // Separate mixed-depth work when another worker can pick up the
+      // remaining slots. Single-flight providers keep their original batching.
+      const parallelDepths = planning && enforceAllocation && !crossPartner && !focusedRefill &&
+        Math.min(concurrency, activePolicy.prepareConcurrency || concurrency) > 1 && attempt < attemptLimit();
+      const application = parallelDepths ? remainingObjectiveAllocation(rotatedPlan.filter(o => !integration(o)),
+        [...(args.initialQuestions || []), ...accepted, ...reserved], Math.min(remaining, turnSize)) : [];
+      const batchAllocation = application.length ? application : remainingObjectiveAllocation(rotatedPlan, [...(args.initialQuestions || []), ...accepted, ...reserved], Math.min(remaining, turnSize));
       const batchCount = enforceAllocation
         ? batchAllocation.reduce((sum, objective) => sum + objective._targetQuestionCount, 0)
         : Math.min(remaining, turnSize, ATOM_QUIZ_CAP);
@@ -1003,6 +1012,8 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
         questionCount: candidateCount,
         focusNotes: [args.focusNotes || "", focusedRefill ? (challenge ? "FOCUSED FINAL-SLOT REFILL: Write one independently verifiable item for the allocated objective. Use only supplied source relationships. Build one unambiguous key and same-category distractors that require the intended inference. Address the prior rejection feedback without adding unsupported facts or weakening the requested order." : "FOCUSED FINAL-SLOT REFILL: Write one independently verifiable, school-calibrated item for the allocated objective. Use the supplied lecture evidence and school examples. A clear school-level recognition item or one supported clinical application is acceptable under the school policy; prefer application when supported, but do not invent a new experiment or obscure extra step merely to fill this slot. Keep a distinct tested fact or relationship, one unambiguous key and same-category distractors. Address rejection feedback; all factual, source and answer-key checks still apply.") : "", currentScaffolds.length ? `VERIFIED OBJECTIVE RELATIONSHIPS: ${JSON.stringify(currentScaffolds.filter(plan => batchAllocation.some(objective => String(objective.id || objective.code) === plan.objectiveId)))}. ${challenge ? "Build a fresh causal intervention and endpoint from these relationships" : "Use these relationships for a clear, distinct school-style question; do not force a new causal experiment when the lecture supports a simpler focused ask"}; never reuse an old scenario or assume that a previous approval validates this new question. All new questions require independent review.` : "", ...rejectionFeedback.filter(feedback => !enforceAllocation || !feedback.objectiveIds.length || batchAllocation.some(objective => feedback.objectiveIds.includes(objective.id || objective.code))).slice(-6).map(feedback => feedback.text),
           candidateInstruction,
+          "Do not mirror a previous case by switching sides. Vary the necessary inference and keyed outcome. Use distinct short source sentences for the two rules of each integration.",
+          ["Prefer predicting a deficit from a mechanism", "Prefer localizing a hidden cause from discriminating findings", "Prefer predicting the effect of a changed input or intervention"][(attempt - 1) % 3] + " only if supported by this objective and lecture. Vary tasks within the batch.",
           repeatedSuccessfulAnswerGuidance(avoidedQuestions),
           objectiveFacetHistoryGuidance(avoidedQuestions, batchAllocation),
           `CURRENT QUIZ ANSWER CONCEPTS (maximum ${Math.max(2, Math.ceil((args.plannedCount || requested)*.2))} per concept): ${JSON.stringify([...(args.initialQuestions || []), ...accepted].map(questionAnswerKey).filter(Boolean))}. Choose different source-supported keyed concepts for the missing slots.`,
@@ -1018,7 +1029,16 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
         draftArgs.focusNotes = [draftArgs.focusNotes, crossLectureFocusNotes(args.lectureTitle || "this lecture", crossPartner.title, crossPartner.objectives || [])].filter(Boolean).join("\n");
       }
       const draftDeps = { ...boundedDeps, ...activePolicy, callAIJSON: boundedDeps.callAIJSON, reviewAIJSON: boundedDeps.reviewAIJSON, repairAIJSON: boundedDeps.repairAIJSON, ...(focusedRefill ? { skipRepair: false, repairPartialOnly: false } : {}) };
-      const promise = startObjectiveQuiz(draftArgs, draftDeps).then(async result => {
+      const draft = async () => {
+        if (planning && (!enforceAllocation || candidateAllocation.some(integration))) {
+          const planned = await planning;
+          if (planned.error) return { questions: [], error: planned.error };
+          draftArgs.writerIntegrationPlans = planned.writerIntegrationPlans;
+          if (!crossTurn) draftArgs.lectureQuestionContext = planned.lectureQuestionContext;
+        }
+        return startObjectiveQuiz(draftArgs, draftDeps);
+      };
+      const promise = draft().then(async result => {
         // Some writers return an empty list rather than a smaller usable batch when
         // asked for spare candidates. Retry once at the exact reserved-slot count;
         // this changes no source, objective, review, or quality requirement.
@@ -1105,7 +1125,11 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
         // Repeated practice of one topic/objective is valid: a quiz count is a hard
         // request. Reject duplicate or near-duplicate questions, not distinct tasks
         // solely because they share an atom/topic label.
-        if (!key || seen.has(key) || avoidedStemKeys.has(key) || repeatsPriorQuestion || accepted.some((other) => areNearDuplicateQuestions(question, other))) { reject("duplicate_or_recognizable_question"); continue; }
+        if (!key || seen.has(key) || avoidedStemKeys.has(key) || repeatsPriorQuestion || accepted.some((other) => areNearDuplicateQuestions(question, other))) {
+          reject("duplicate_or_recognizable_question");
+          rejectionFeedback.push({ objectiveIds: question.objectiveIds || [], text: `Already tested: ${questionAnswerKey(question).slice(0,120)}. Choose a different endpoint and reasoning route, not a side swap or paraphrase.` });
+          continue;
+        }
         if (exceedsAnswerConcentration(question, [...(args.initialQuestions || []), ...accepted], args.plannedCount || requested)) { reject("repeated_answer_concept"); continue; }
         if (finishedJob?.crossTurn) {
           if (!verifiedCrossLectureQuotes(question, args.lectureText || "", crossPartner.text)) { reject("cross_lecture_ungrounded"); continue; }

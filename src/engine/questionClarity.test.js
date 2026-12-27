@@ -109,3 +109,18 @@ it("withholds a prediction that assumes lesion extent only in the explanation",(
   expect(questionClarityIssues(q)).toContain("inconsistent_vignette");
   expect(questionClarityIssues({...q,stem:"Right leg spastic weakness is present. "+q.stem})).not.toContain("inconsistent_vignette");
 });
+
+it("does not promote a named lesion lookup by adding a clinical preamble", async () => {
+  const { isNamedLesionRecall } = await import("./questionClarity.js");
+  const stem = "A patient has gait disturbance and trunk instability. Which of the following is a characteristic sign of a lesion in the cerebellar vermis?";
+  expect(isNamedLesionRecall({stem})).toBe(true);
+  expect(isNamedLesionRecall({stem:"Which additional deficit is most likely in this patient?"})).toBe(false);
+  expect(isNamedLesionRecall({stem:"Which is a typical sign of a lesion in the region described above?"})).toBe(false);
+});
+
+it("requires evidence of lesion extent before predicting a motor deficit from isolated sensory loss", () => {
+  const q = { stem: "Loss of pain and temperature begins at T8. Vibration and position sense are intact bilaterally. Which additional deficit is likely?",
+    explanation: "This implies a left hemicord lesion.", correct: "A", choices: { A: "Left-sided spastic weakness" } };
+  expect(questionClarityIssues(q)).toContain("inconsistent_vignette");
+  expect(questionClarityIssues({...q, stem: q.stem.replace("are intact bilaterally", "are intact bilaterally. MRI confirms a hemisection")})).not.toContain("inconsistent_vignette");
+});

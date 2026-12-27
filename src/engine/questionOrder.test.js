@@ -59,6 +59,13 @@ describe("reasoning verification", () => {
   it("verifies integration only with a necessary chain and both source relationships", () => {
     expect(verifyReasoningReview(review, question, cfg)).toMatchObject({ status: "verified", orderLevel: "third-order" });
   });
+  it("rejects a repeated rule padded with numbering or a nested quotation", () => {
+    const first = review.reasoning.sourceQuotes[0];
+    for (const patch of [
+      { steps: ["1. Identify obstruction", "Step 2: Identify obstruction!", "3. Predict expansion"] },
+      { sourceQuotes: [first, first.slice(0,40)] },
+    ]) expect(verifyReasoningReview({reasoning:{...review.reasoning,...patch}},question,cfg)).toBeNull();
+  });
   it("rejects disconnected chains, compound endpoints, shortcuts and missing judgments", () => {
     for (const patch of [{ connectedChain: false }, { singleEndpoint: false }, { choiceShortcut: true }, { connectedChain: undefined }]) {
       expect(verifyReasoningReview({ reasoning: { ...review.reasoning, ...patch } }, question, cfg)).toBeNull();

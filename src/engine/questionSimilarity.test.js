@@ -90,3 +90,12 @@ it("detects a paraphrased stem with the same verified links and endpoint",()=>{
   expect(areNearDuplicateQuestions(q,variant)).toBe(true);
   expect(areNearDuplicateQuestions(q,{...variant,sourceRelationshipIds:["c","b"]})).toBe(false);
 });
+
+it("blocks a side-swapped endpoint on the same rules while allowing a new task", () => {
+  const q = {stem:"Vibration lost in the left leg and pain sensation lost in the right leg. Which finding follows?",
+    choices:{A:"Spastic weakness of the left leg"},correct:"A",sourceRelationshipIds:["x","y"],objectiveIds:["o"]};
+  const mirrored = {...q,stem:"Right leg vibration lost, left leg pain sensation lost. Which finding follows?",
+    choices:{A:"Spastic weakness of the right leg"},sourceRelationshipIds:["z","y","x"]};
+  expect(areNearDuplicateQuestions(q,mirrored)).toBe(true);
+  expect(areNearDuplicateQuestions(q,{...mirrored,stem:"A tracer enters the spinal cord via a sensory root. Which tract carries this signal?",choices:{A:"Dorsal column"}})).toBe(false);
+});

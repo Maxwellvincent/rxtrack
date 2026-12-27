@@ -128,7 +128,7 @@ export function stampQuestionOrders(questions = [], objectives = []) {
 export function reasoningStructureIssue(reasoning){
  const order=normalizeQuestionOrder(reasoning?.orderLevel),required={"first-order":1,"second-order":2,"third-order":3}[order];
  if(!required)return 'unverifiable_reasoning';
- const steps=(Array.isArray(reasoning?.steps)?reasoning.steps:[]).map(step=>String(step).toLowerCase().replace(/\s+/g,' ').trim()).filter(Boolean);
+ const steps=(Array.isArray(reasoning?.steps)?reasoning.steps:[]).map(step=>typeof step === "string" ? step.toLowerCase().replace(/^(?:step\s*)?\d+[.):\s-]+/i,"").replace(/[^\p{L}\p{N}]+/gu," ").trim() : "").filter(Boolean);
  if(reasoning.connectedChain!==true||reasoning.singleEndpoint!==true||reasoning.choiceShortcut!==false||reasoning.allStepsRequired!==true||new Set(steps).size<required)return 'insufficient_reasoning_depth';
  return null;
 }
@@ -154,11 +154,15 @@ export function verifyReasoningReview(review, question, cfg = {}) {
   const quoteFloor = orderLevel === "third-order" ? 2 : 1;
   const supportedQuotes = [...new Set(quotes.map(normalize))].filter(quote => quote.length >= 16 && source.includes(quote));
   if (supportedQuotes.length < quoteFloor || supportedQuotes.length !== new Set(quotes.map(normalize)).size) return null;
+  // A shorter substring of the same source sentence cannot be counted
+  // twice to turn a single-rule application into an integration question.
+  const independentQuotes = supportedQuotes.filter(q => !supportedQuotes.some(other => other !== q && other.includes(q)));
+  if (independentQuotes.length < quoteFloor) return null;
   // When the original lecture is available, derived atoms alone cannot certify it.
   // A mistaken atom must not become its own evidence, as in the audited fascia item.
   const lecture = normalize(cfg.lectureText);
   const school = normalize(trustedSchool.join(" "));
-  if ((lecture.length >= 150 || school.length >= 16) && supportedQuotes.filter(quote => lecture.includes(quote) || school.includes(quote)).length < quoteFloor) return null;
+  if ((lecture.length >= 150 || school.length >= 16) && independentQuotes.filter(quote => lecture.includes(quote) || school.includes(quote)).length < quoteFloor) return null;
   const sourceBasis = supportedQuotes.some(quote => lecture.includes(quote)) ? "lecture"
     : supportedQuotes.some(quote => school.includes(quote)) ? "trusted-school-question" : "facts-only";
   return { status: "verified", version: 2, reviewPolicy: REASONING_REVIEW_POLICY, ...(orderLevel === "third-order" ? {integrationPolicy:THIRD_ORDER_REVIEW_POLICY} : {}), sourceBasis, connectedChain: true, singleEndpoint: true, choiceShortcut: false, orderLevel, steps: steps.slice(0, 6), sourceQuotes: quotes.slice(0, 6) };

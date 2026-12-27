@@ -20,9 +20,7 @@ import { withPartTargets } from "../../engine/objectiveParts.js";
 import { objectivesWithPracticeEvidence } from "../../engine/objectivePractice.js";
 import { buildClinicalCorrelateLibrary } from "../../engine/clinicalCorrelates.js";
 import { selectBlockObjectives, selectLectureObjectives } from "../logic/objectives.js";
-import { prepareObjectiveQuiz, readClinicalAnalysesForBlock, resolveDefaultDifficulty, selectClinicalExamplesForBlock, selectExemplarsForBlock } from "../features/objectives/quizLaunch.js";
 import { ensureObjectiveParts } from "../features/objectives/objectivePartsLoader.js";
-import { loadLecture } from "../features/lectures/lectureStudy.js";
 import { RESERVE_BATCH, instantQuestionCount, nextReserveLecture, readyReserve, reserveLectures } from "./questionReserve.js";
 import { readReservePriority } from "./reservePriority.js";
 import { cloudBankActive, readQuestionBankJob } from "./cloudQuestionBank.js";
@@ -48,6 +46,11 @@ const foregroundPreparationRunning = () => [...readPreparationJobs().values()].s
 
 /** Add one reviewed batch to one lecture's reserve. Returns the number saved. */
 export async function buildReserveBatch({ userId, blockId, lecture, objectives, evidence, examDate = null }) {
+  // Keep the writer and audit engine off the initial study dashboard.
+  const [{ prepareObjectiveQuiz, readClinicalAnalysesForBlock, resolveDefaultDifficulty, selectClinicalExamplesForBlock, selectExemplarsForBlock }, { loadLecture }] = await Promise.all([
+    import("../features/objectives/quizLaunch.js"),
+    import("../features/lectures/lectureStudy.js"),
+  ]);
   const loaded = await loadLecture(lecture, { fetchContent: fetchLectureContent, userId });
   if (!loaded?.text) throw new Error("Lecture text is not available yet.");
   const lectureObjectives = objectivesWithPracticeEvidence(withPartTargets(

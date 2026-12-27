@@ -52,3 +52,14 @@ it('bounds dense lecture facts and school evidence while prioritizing the assign
  expect(prompt).toContain('School question 29');
  expect(prompt).toContain('"origin":"trusted-school-question"');
 });
+
+it("gives separate citation IDs to connected rules in the same lecture paragraph", () => {
+  const rules = [
+    "In this system a decrease in upstream activity removes tonic inhibition of the intermediate relay.",
+    "Increasing intermediate relay activity then increases downstream signaling to the output stage."
+  ];
+  const lectureText = rules.join(" ");
+  const catalog = numberedAuditEvidence({ lectureText, objectives: [{ _targetOrder: "third-order" }] }, lectureText);
+  const result = resolveAuditEvidence({ reviews: [{ reasoning: { evidenceIds: ["E1", "E2"] } }] }, catalog);
+  expect(result.reviews[0].reasoning.sourceQuotes).toEqual(rules);
+});

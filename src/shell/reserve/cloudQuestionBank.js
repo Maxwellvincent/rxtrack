@@ -15,8 +15,6 @@ import { statsForLecture } from "../../stores/lectureQuestionStats.js";
 import { withPartTargets } from "../../engine/objectiveParts.js";
 import { objectivesWithPracticeEvidence } from "../../engine/objectivePractice.js";
 import { selectBlockObjectives, selectLectureObjectives } from "../logic/objectives.js";
-import { resolveDefaultDifficulty } from "../features/objectives/quizLaunch.js";
-import { loadLecture } from "../features/lectures/lectureStudy.js";
 import { hasLectureContent } from "../logic/lectureIngest.js";
 import { isUnconfirmed } from "../../lectureProvenance.js";
 import { reserveLectures } from "./questionReserve.js";
@@ -122,6 +120,11 @@ export function bankStatusLabel(job, ready) {
 
 /** The snapshot the Cloud Function needs; school examples and evidence it reads itself. */
 export async function buildCloudBankInput({ userId, blockId, lecture, objectives, evidence }) {
+  // Keep the writer and audit engine off the initial study dashboard.
+  const [{ resolveDefaultDifficulty }, { loadLecture }] = await Promise.all([
+    import("../features/objectives/quizLaunch.js"),
+    import("../features/lectures/lectureStudy.js"),
+  ]);
   const loaded = await loadLecture(lecture, { fetchContent: fetchLectureContent, userId });
   if (!loaded?.text) return null;
   const lectureObjectives = objectivesWithPracticeEvidence(withPartTargets(

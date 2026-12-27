@@ -32,12 +32,19 @@ export function areNearDuplicateQuestions(left, right, threshold = 0.9) {
   if (!left || !right) return false;
   const objectiveOverlap = !(left.objectiveIds?.length && right.objectiveIds?.length) ||
     left.objectiveIds.some((id) => right.objectiveIds.includes(id));
+  if (!objectiveOverlap) return false;
   // Reworded options must not disguise an almost identical clinical/task stem.
   const stemSimilarity = questionSimilarity({ stem: left.stem }, { stem: right.stem });
   const answer = q => String(q.choices?.[q.correct] || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const leftAnswer=answer(left),rightAnswer=answer(right);
   // Cosmetic changes in age, time course or distractors can hide the same two-link task.
   const links = new Set(left.sourceRelationshipIds || []);
+  // A mirrored case testing the same two rules and the same outcome is still
+  // the same task. Keep comparisons of distinct pathways or endpoints.
+  const withoutSide = value => value.replace(/\b(?:left|right)(?: sided)?\b/g, "side");
+  if (leftAnswer !== rightAnswer && withoutSide(leftAnswer) === withoutSide(rightAnswer) &&
+      /\b(?:left|right)\b/.test(leftAnswer) && (right.sourceRelationshipIds || []).filter(id => links.has(id)).length >= 2 &&
+      stemSimilarity >= 0.6) return true;
   if (objectiveOverlap && leftAnswer && leftAnswer === rightAnswer && stemSimilarity >= 0.75 &&
       links.size >= 2 && links.size === right.sourceRelationshipIds?.length &&
       [...links].every(id => right.sourceRelationshipIds.includes(id))) return true;
@@ -45,9 +52,11 @@ export function areNearDuplicateQuestions(left, right, threshold = 0.9) {
   // Parallel comparisons may share almost every word while reversing the lost
   // modalities and the keyed pathway. When both independent reviews identify distinct final-stem clues,
   // token overlap alone cannot establish route equivalence. Identical stems with conflicting keys still require withholding.
-  const leftClue=verifiedDiscrimination(left.qualityAudit?.discrimination,left)?.stemClue;
-  const rightClue=verifiedDiscrimination(right.qualityAudit?.discrimination,right)?.stemClue;
-  if(leftAnswer && rightAnswer && leftAnswer!==rightAnswer && !exactStem && leftClue && rightClue && leftClue.toLowerCase()!==rightClue.toLowerCase())return false;
+  if (leftAnswer && rightAnswer && leftAnswer !== rightAnswer && !exactStem) {
+    const leftClue=verifiedDiscrimination(left.qualityAudit?.discrimination,left)?.stemClue;
+    const rightClue=verifiedDiscrimination(right.qualityAudit?.discrimination,right)?.stemClue;
+    if (leftClue && rightClue && leftClue.toLowerCase() !== rightClue.toLowerCase()) return false;
+  }
   const routeOverlap = ["perturbation", "endpoint"].every(field => {
     const a = { stem: left.questionPlan?.[field] };
     const b = { stem: right.questionPlan?.[field] };

@@ -24,7 +24,13 @@ const trustedSchoolRows = cfg => {
 export function numberedAuditEvidence(cfg, retrieved) {
   const lecture = normalize(cfg.lectureText);
   const objectiveTexts = new Set((cfg.objectives || []).map(o => normalize(o.objective || o.text)));
+  const integration = (cfg.objectives || []).some(o => o._targetOrder === "third-order");
   const spans = String(retrieved || "").split(/\[(?:Lecture excerpt \d+|Source-verified quote context)\]\n/)
+    .flatMap(text => {
+      if (!integration || text.length < 180) return [text];
+      const sentences = text.trim().split(/(?<=[.!?])\s+(?=[A-Z])/);
+      return sentences.every(part => part.length >= 16) ? sentences : [text];
+    })
     .map(text => text.trim()).filter(text => text.length >= 16 && lecture.includes(normalize(text)) && !objectiveTexts.has(normalize(text)));
   const targetIds = new Set((cfg.objectives || []).flatMap(objective => [objective.id, objective.code]).filter(Boolean).map(String));
   const atoms = (cfg.atoms || []).map((atom, index) => ({ atom, index,

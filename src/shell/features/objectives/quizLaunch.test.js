@@ -1282,3 +1282,23 @@ describe("rejectionNote", () => {
     expect(rejectionNote({ issues: ["missed_open_part"], rationale: "x".repeat(400) }).rationale).toHaveLength(240);
   });
 });
+
+it("drafts applications while the separate integration plan is pending",async()=>{
+  let finish;
+  const planning = new Promise(resolve => { finish = resolve; });
+  const callAIJSON = vi.fn().mockImplementationOnce(()=>planning).mockResolvedValue({questions:[]});
+  const job = prepareObjectiveQuiz({
+    lectureText:"A lesion of the cord impairs sensory pathways. The affected tract determines the sensory deficit.".repeat(3),
+    objectives:[{id:"a",objective:"Describe sensory deficits",_transferOrder:"second-order"},
+      {id:"b",objective:"Analyze sensory pathway lesions",_transferOrder:"third-order"}],
+    questionCount:2, generationVersion:"v2",
+  },{callAIJSON, prepareConcurrency:2, maxPrepareAttempts:2});
+  try {
+    await vi.waitFor(()=>expect(callAIJSON.mock.calls.length).toBeGreaterThanOrEqual(2));
+    expect(callAIJSON.mock.calls[0][0]).toContain("construct source-supported");
+    expect(callAIJSON.mock.calls[1][1]).toContain("Describe sensory deficits");
+  } finally {
+    finish({plans:[]});
+    await job;
+  }
+});

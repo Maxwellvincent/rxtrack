@@ -20,7 +20,7 @@ import { QUESTION_REUSE_REVIEW_POLICY } from "./questionReuse.js";
 import { objectiveAlignmentIssue, objectiveOwnershipPrompt, refileToReviewedObjective } from "./objectiveOwnership.js";
 import { usableSchoolExemplar, requiresSchoolFigure } from "./schoolSourceIntegrity.js";
 import { preparationErrorMessage } from "../preparationError.js";
-import { QUESTION_CLARITY_CONTRACT, questionClarityIssues } from "./questionClarity.js";
+import { QUESTION_CLARITY_CONTRACT, questionClarityIssues, isNamedLesionRecall } from "./questionClarity.js";
 import { STEP1_WRITING_CONTRACT } from "./step1WritingStandard.js";
 import { SCHOOL_DIFFICULTY_CONTRACT, schoolCalibratedConfig } from "./schoolDifficulty.js";
 import { numberedAuditEvidence, resolveAuditEvidence } from "./auditEvidence.js";
@@ -588,6 +588,19 @@ export async function generateMcqs(cfg = {}, deps = {}) {
         ? `The response contained ${candidates.length} candidate question${candidates.length === 1 ? "" : "s"}, but none had a usable stem, choices, and answer key.`
         : (Array.isArray(result?.questions) ? "The response contained an empty question list with no shortfall explanation." : `No question list was found (response fields: ${fields || "none"}; expected { questions: [...] }).`);
       return { error: `Question generation returned no usable items. ${detail} Retry once; if it repeats, check the selected provider/model output format.`, questions: [] };
+    }
+    // Avoid paying for a blind solve, audit and repair of a known lookup.
+    // The preparation loop will refill those slots using the rejection reason.
+    if (cfg.requireReasoningAudit && cfg.objectives?.length &&
+        cfg.objectives.every(o => ["second-order", "third-order"].includes(o._targetOrder))) {
+      const lookups = generated.filter(isNamedLesionRecall);
+      if (lookups.length) {
+        const reviewed = await auditGeneratedQuestions(generated.filter(q => !lookups.includes(q)), cfg, deps);
+        return { ...reviewed, rejections: [...(reviewed.rejections || []), ...lookups.map(q => ({
+          objectiveIds: q.objectiveIds, issues: ["insufficient_reasoning_depth"],
+          rationale: "A named lesion and its characteristic sign is recall. Hide the lesion site and require the case findings to infer the site or a downstream consequence.",
+        }))] };
+      }
     }
     return await auditGeneratedQuestions(generated, cfg, deps);
   } catch (e) {

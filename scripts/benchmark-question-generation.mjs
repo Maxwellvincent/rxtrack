@@ -45,7 +45,12 @@ const started = performance.now();
 const defaultBudget = process.argv.includes("--production-policy") ? questionPreparationBudget(Number(option("--count", cfg.count)), option("--backend", "codex") === "ollama") - 5000 : 240000;
 const budget = Number(option("--budget-ms", String(defaultBudget)));
 const providerRequest = async (system, prompt, fallback, maxTokens, _provider, _temperature, options = {}) => {
-  if (option("--backend", "codex") === "ollama") {system = localQuestionSystem;if(Number(options.localMaxTokens)>0)maxTokens=Math.min(maxTokens,options.localMaxTokens);}
+  if (option("--backend", "codex") === "ollama") {
+    system = localQuestionSystem;
+    prompt = options.localPrompt || prompt;
+    options.onPromptSelected?.(prompt);
+    if (Number(options.localMaxTokens)>0) maxTokens=Math.min(maxTokens,options.localMaxTokens);
+  }
   const stage = /Independently (?:audit|solve)/.test(prompt) ? "review" : /Repair (?:every|only)/.test(prompt) ? "repair" : "draft";
   const timing = { stage, promptChars: prompt.length, maxTokens };
   calls.push(timing);
