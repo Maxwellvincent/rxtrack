@@ -93,6 +93,10 @@ export function isNamedMotorRouteLookup(question = {}) {
 // A patient preamble cannot change a self-contained, named lesion lookup.
 export function isNamedLesionRecall(question = {}) {
   const ask = String(question.stem || "").trim().split(/(?<=[.!?])\s+/).at(-1);
+  // A writer sometimes supplies the keyed tract in the question itself.
+  const named = ask.match(/^(?:which|what) (?:of the following )?(?:pathway|tract|structure|region)s? is (?:most likely )?(?:affected|damaged|injured|involved) if the lesion is (?:located )?in (?:the )?([\w -]+)\?$/i);
+  const key = String(question.choices?.[question.correct] || "").trim().toLowerCase();
+  if (named && key && named[1].trim().toLowerCase() === key) return true;
   return /^(?:which|what) (?:of the following )?is (?:a |the )?(?:most )?(?:characteristic|classic|typical|hallmark) (?:sign|symptom|finding|manifestation|feature) (?:of|associated with) (?:a |the )?(?:lesion (?:of|in)|damage to) (?:the )?[\w -]+\?$/i.test(ask)
     && !/\b(?:this|patient|if|after|when|during|described|above)\b/i.test(ask);
 }

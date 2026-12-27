@@ -124,3 +124,11 @@ it("requires evidence of lesion extent before predicting a motor deficit from is
   expect(questionClarityIssues(q)).toContain("inconsistent_vignette");
   expect(questionClarityIssues({...q, stem: q.stem.replace("are intact bilaterally", "are intact bilaterally. MRI confirms a hemisection")})).not.toContain("inconsistent_vignette");
 });
+
+it("screens out a pathway question that gives its own answer", async () => {
+  const { isNamedLesionRecall } = await import("./questionClarity.js");
+  const stem = "Which of the following pathways is most likely affected if the lesion is located in the dorsal spinocerebellar tract?";
+  const choices = { A: "Dorsal spinocerebellar tract", B: "Other tract" };
+  expect(isNamedLesionRecall({stem, choices, correct: "A"})).toBe(true);
+  expect(isNamedLesionRecall({stem, choices, correct: "B"})).toBe(false);
+});

@@ -1302,3 +1302,13 @@ it("drafts applications while the separate integration plan is pending",async()=
     await job;
   }
 });
+
+it("keeps an explicitly requested application in the last slot", async () => {
+  const objectives = [{ id: "a", objective: "Explain the source relationship", _targetOrder: "second-order" }];
+  const callAIJSON = vi.fn(async () => ({ questions: [] }));
+  await prepareObjectiveQuiz({ objectives, initialQuestions: [{ objectiveIds: ["a"] }], plannedCount: 2, questionCount: 1,
+    generationVersion: "v2", lectureText: "An actual source-supported relationship. ".repeat(20) },
+    { callAIJSON, focusedRefill: true, maxPrepareAttempts: 1 });
+  expect(callAIJSON.mock.calls[0][1]).toContain("without adding unsupported facts or weakening the requested order");
+  expect(callAIJSON.mock.calls[0][1]).not.toContain("school-level recognition item or one supported clinical application");
+});
