@@ -522,7 +522,7 @@ function ShellMain({ theme, toggle, userId }) {
               view={moreView}
               onView={setMoreView}
               struggle={<StruggleTasks userId={userId} lectures={(allLectures.data || []).filter((l) => l.blockId === activeBlockId)} />}
-              admin={canViewQuestionDiagnostics(userId) ? <QuestionDiagnosticsAdmin userId={userId} lectures={allLectures.data || []} /> : null}
+              admin={canViewQuestionDiagnostics(userId) ? <QuestionDiagnosticsAdmin blockId={activeBlockId} userId={userId} lectures={allLectures.data || []} /> : null}
             />
           ) : (
             // Default: Today tab (also shown when tab === "today" or no block-specific tab)

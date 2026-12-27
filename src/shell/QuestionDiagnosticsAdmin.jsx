@@ -41,13 +41,25 @@ import { readQuestionDiagnostics } from "../questionDiagnostics.js";
 import { QuestionPreparationDetails } from "./features/lectures/QuestionPreparationDetails.jsx";
 import { ObjectiveIntegrityAdmin } from "./ObjectiveIntegrityAdmin.jsx";
 
-export function QuestionDiagnosticsAdmin({ userId, lectures = [], onBack }) {
+import {lazy, Suspense, useState} from 'react';
+const SyncCheck = lazy(() => import('./SyncCheck.jsx').then(m => ({default:m.SyncCheck})));
+
+function SyncPanel({userId, blockId}) {
+  const [open, setOpen] = useState(false);
+  return <details className="mb-5 rounded-lg border border-border p-4" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary className="cursor-pointer font-semibold">App and website sync</summary>
+    {open && <Suspense fallback={<p>Opening sync check…</p>}><SyncCheck key={JSON.stringify([userId,blockId])} userId={userId} blockId={blockId} /></Suspense>}
+  </details>;
+}
+
+export function QuestionDiagnosticsAdmin({ userId, blockId, lectures = [], onBack }) {
   if (!canViewQuestionDiagnostics(userId)) return null;
   const reports = lectures.map(lecture => ({ lecture, report: readQuestionDiagnostics(userId, lecture.id) })).filter(row => row.report);
   return <section className="mx-auto max-w-5xl p-5">
     {onBack && <button onClick={onBack} className="mb-4 text-sm text-text-2">← More</button>}
     <h2 className="text-xl font-semibold">Question generation diagnostics</h2>
     <p className="mb-5 text-sm text-text-2">Admin tools · recent runs from this browser session.</p>
+    <SyncPanel userId={userId} blockId={blockId} />
     <BaselineExport userId={userId} lectures={lectures} />
     {!reports.length && <p>No recent preparation reports in this session.</p>}
     {reports.map(({ lecture, report }) => <div key={lecture.id} className="mb-5">
