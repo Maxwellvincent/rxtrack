@@ -49,3 +49,34 @@ export async function snapshotRows(uid, blockId) {
   await add('Current block exam sessions', await listExamSessions(uid, blockId));
   return rows;
 }
+
+// An empty active block says nothing about prior exam attempts. Keep this
+// deeper server check opt-in and release each page before reading the next.
+export async function archiveRows(uid) {
+  if (!uid) throw new Error('Sign in first');
+  const {collection, documentId, getDocsFromServer, limit, orderBy, query, startAfter} = await import('firebase/firestore');
+  const {db} = await import('../firebase.js');
+  const rows = [];
+  for (const [name,label] of [
+    ['examSessions','All exam sessions'],
+    ['lectureQuizSessions','Cloud lecture quizzes'],
+    ['mentalModels','Saved models'],
+    ['tutorSessions','Tutor checkpoints'],
+    ['tutorHistory','Tutor history'],
+  ]) {
+    const ref = collection(db, 'users', uid, name);
+    const codes = [];
+    const pageSize = 20;
+    let cursor;
+    while (true) {
+      const page = await getDocsFromServer(query(ref, orderBy(documentId()),
+        ...(cursor ? [startAfter(cursor)] : []), limit(pageSize)));
+      if (page.metadata.hasPendingWrites) throw new Error('Waiting for saved records');
+      for (const item of page.docs) codes.push(await snapshotCode([item.id, item.data()]));
+      if (page.size < pageSize) break;
+      cursor = page.docs.at(-1).id;
+    }
+    rows.push([label, codes.length, await snapshotCode(codes)]);
+  }
+  return rows;
+}

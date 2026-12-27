@@ -33,13 +33,13 @@ export function SyncCheck({userId, blockId}) {
     } finally { setBusy(false); }
   }
 
-  async function compare() {
+  async function compare(archive) {
     setBusy(true);
     setRows([]);
     setStatus('Reading saved records…');
     try {
-      const {snapshotRows} = await import('./syncSnapshot.js');
-      setRows(await snapshotRows(userId, blockId));
+      const {snapshotRows, archiveRows} = await import('./syncSnapshot.js');
+      setRows(archive ? await archiveRows(userId) : await snapshotRows(userId, blockId));
       setStatus('Compare the counts and codes in both windows for the same block.');
     } catch { setStatus('Could not load all records. Check your connection and try again.'); }
     finally { setBusy(false); }
@@ -49,7 +49,8 @@ export function SyncCheck({userId, blockId}) {
     <p>Open this panel in both windows on the same account. The check sends a temporary Firestore record and removes it after the test. Keep both windows open.</p>
     <div className="my-3 flex flex-wrap gap-2">
       <button className="rounded border border-border px-3 py-2" disabled={!bus || busy} onClick={check}>Check round trip</button>
-      <button className="rounded border border-border px-3 py-2" disabled={!blockId || busy} onClick={compare}>Compare saved records</button>
+      <button className="rounded border border-border px-3 py-2" disabled={!blockId || busy} onClick={() => compare(false)}>Compare saved records</button>
+      <button className="rounded border border-border px-3 py-2" disabled={busy} onClick={() => compare(true)}>Compare sessions across all blocks</button>
     </div>
     <p role="status">{status}</p>
     {rows.map(([label, count, code]) => <p key={label}>{label} · {count} · <code>{code}</code></p>)}

@@ -6,7 +6,7 @@ import {getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWith
 import {getFirestore, connectFirestoreEmulator, doc, collection, getDocsFromServer, onSnapshot, setDoc} from 'firebase/firestore';
 import {auth, db} from '../firebase.js';
 import {runSyncCheck, replyToCheck} from './syncCheck.js';
-import {snapshotRows} from './syncSnapshot.js';
+import {archiveRows, snapshotRows} from './syncSnapshot.js';
 
 describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST)('app and website', () => {
   let uid, other, second;
@@ -30,6 +30,17 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AU
     expect(await snapshotRows(uid, 'demo')).toHaveLength(11);
   }, 30000);
 
+  it('includes archived sessions across page boundaries and detects edits with unchanged counts', async () => {
+    const ref = i => doc(second, 'users', uid, 'examSessions', String(i));
+    await Promise.all(Array.from({length:21}, (_,i) => setDoc(ref(i), {blockId:'archived', index:i})));
+    const first = await archiveRows(uid);
+    expect(first[0][1]).toBe(21);
+    await setDoc(ref(9), {blockId:'archived', index:99});
+    const next = await archiveRows(uid);
+    expect(next[0][1]).toBe(21);
+    expect(next[0][2]).not.toEqual(first[0][2]);
+    expect(next.slice(1)).toEqual(first.slice(1));
+  });
   it.each(['state/performance','state/completion','state/weak_concepts','lectures/example',
     'objectives/demo','kv/rxt-question-bank-index-v2','kv/rxt-lecture-qstats','kv/rxt-learner-evidence-v1',
     'lectureQuizSessions/demo','examSessions/demo','mentalModels/demo'])('propagates %s both ways', async path => {
