@@ -114,3 +114,23 @@ it("responds to mistakes after mastery and ignores coached attempts", () => {
   expect(ladderForObjective({recentFreshAnswers:[...history,app(8,false,{...late,assistance:{used:true}})]}).rung).toBe(5);
   expect(ladderForObjective({recentFreshAnswers:[...history,app(8,false,late)]})).toMatchObject({rung:3,misconceptionDue:true,repairDue:true});
 });
+
+it("schedules the same retention interval for calendar dates and lecture timestamps", () => {
+  const history = [answer(1,true),app(2,true),app(3,true),disc(4,true),disc(5,true),integ(6,true)];
+  const due = examDate => ladderForObjective({recentFreshAnswers:history}, {examDate}).retestDueAt;
+  const start = history.at(-1).at;
+  for (const date of ["2026-11-27", {examDate:"2026-11-27"}, t0+7*DAY]) {
+    expect(due(date)).toBe(start+DAY);
+  }
+  for (const date of [null, "invalid", "2026-11-19", "2026-11-28"]) {
+    expect(due(date)).toBe(start+2*DAY);
+  }
+});
+
+it("does not grant mastery back on an immediate correction after a later miss", () => {
+  const history = [answer(1,true),app(2,true),app(3,true),disc(4,true),disc(5,true),integ(6,true),
+    app(7,true,{at:t0+3*DAY}),app(8,false,{at:t0+4*DAY}),app(9,true,{at:t0+4*DAY+60000})];
+  expect(ladderForObjective({recentFreshAnswers:history}, {now:t0+4*DAY+60000}))
+    .toMatchObject({rung:4,repairDue:true,retestDue:false,retestDueAt:t0+6*DAY});
+  expect(ladderForObjective({recentFreshAnswers:[...history,app(10,true,{at:t0+6*DAY})]}).rung).toBe(5);
+});

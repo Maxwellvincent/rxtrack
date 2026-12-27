@@ -22,6 +22,8 @@ it('rejects a fabricated or disconnected route without granting the writer verif
  const plan={objectiveId:'o',firstRule:{from:'Cortex',to:'Pontine relay',quote:primary.quote},secondRule:{from:'Pontine relay',to:'Cerebellum',quote:support.quote},observation:'Selective cortical input is interrupted.',endpoint:'Cerebellar input side',whyBothRequired:'Both the ipsilateral relay and the crossing rule are needed.'};
  const cfg={objectives:[objective],lectureText:primary.quote+' '+support.quote};
  expect(validateIntegrationPlans({plans:[plan]},cfg)).toHaveLength(1);
+ expect(validateIntegrationPlans({plans:[{...plan,observation:'Selective damage to the pontine relay.'}]},cfg)).toEqual([]);
+ expect(validateIntegrationPlans({plans:[{...plan,secondRule:{...plan.secondRule,to:'Pontine relay'}}]},cfg)).toEqual([]);
  expect(validateIntegrationPlans({plans:[{...plan,secondRule:{...plan.secondRule,from:'Unrelated node'}}]},cfg)).toEqual([]);
  expect(validateIntegrationPlans({plans:[{...plan,firstRule:{...plan.firstRule,quote:'A fabricated source sentence that does not occur in the lecture.'}}]},cfg)).toEqual([]);
 });

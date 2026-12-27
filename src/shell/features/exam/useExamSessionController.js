@@ -152,8 +152,7 @@ export function useExamSessionController(sessionId, userId) {
       mountedRef.current = false;
     };
      
-    // is derived from [userId, sessionId], so re-running on those is enough.
-  }, [userId, sessionId]);
+  }, [load]);
 
   useEffect(() => {
     const questionId = session?.questions?.[currentIndex]?.questionId;
@@ -220,12 +219,11 @@ export function useExamSessionController(sessionId, userId) {
   }, [userId, sessionId]);
 
   // Timer: format "exam" only, only while the session is actually running.
+  const timerRunning = session?.format === "exam" && session.status === "in_progress" &&
+    session.deadline != null && (session.sourceType === "question-bank" ||
+      !(Number(session.targetQuestionCount) > (session.questions || []).length));
   useEffect(() => {
-    if (!session) return;
-    if (session.format !== "exam") return;
-    if (session.status !== "in_progress") return;
-    if (session.sourceType !== 'question-bank' && Number(session.targetQuestionCount) > (session.questions || []).length) return;
-    if (session.deadline == null) return;
+    if (!timerRunning) return;
 
     const bump = () => setTick((t) => t + 1);
     const id = setInterval(bump, 250);
@@ -240,7 +238,7 @@ export function useExamSessionController(sessionId, userId) {
     // primitives below should re-arm the timer; `session` itself changes
     // identity on every optimistic answer merge and would otherwise thrash
     // the interval/listeners for no reason.
-  }, [session?.format, session?.status, session?.deadline]);
+  }, [timerRunning]);
 
   const remainingMs = useMemo(() => {
     if (!session) return null;
@@ -252,7 +250,7 @@ export function useExamSessionController(sessionId, userId) {
     // `tick` is a deliberate dependency purely to force recomputation on
     // each timer/visibility/focus pulse; it carries no value itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.format, session?.deadline, tick]);
+  }, [session?.format, session?.deadline, timerRunning, tick]);
 
   const submit = useCallback(
     (opts = {}) => {

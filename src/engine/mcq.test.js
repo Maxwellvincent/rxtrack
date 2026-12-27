@@ -1292,3 +1292,13 @@ it('overlaps independent reviews without leaking the proposed key and still wait
  blind.resolve({reviews:[{index:0,answer:'B',unique:true,reasoning:{sourceQuotes:[quote]}}]});
  const result=await work;expect(result.questions).toEqual([]);expect(result.rejections[0].issues).toContain('blind_key_disagreement');
 });
+
+it("restores the planned reasoning chain during local and cloud depth repairs", () => {
+  const items = [{question:{orderLevel:"third-order"},issues:["order_level_mismatch"]}];
+  for (const promptProfile of ["compact","local"]) {
+    const prompt = buildRepairPrompt(items, {promptProfile, objectives:[{id:"o1",objective:"Predict a deficit",_targetOrder:"third-order"}],
+      writerIntegrationPlans:[{objectiveId:"o1",endpoint:"planned downstream endpoint"}]});
+    expect(prompt).toContain("planned downstream endpoint");
+    expect(prompt).toContain("NEW consequence");
+  }
+});

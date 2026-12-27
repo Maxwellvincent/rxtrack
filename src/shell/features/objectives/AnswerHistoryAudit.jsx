@@ -5,7 +5,7 @@ import {blockProgressProjection} from '../../logic/blockProgress.js';
 import * as generatedStore from '../../../stores/generatedQuestions.js';
 import * as bankStore from '../../../stores/questionBanks.js';
 import {historySourceQuestions} from '../../../engine/answerHistorySources.js';
-import {useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {useStoreResource} from '../../hooks/useStoreResource.js';
 import * as calibrationStore from '../../../stores/calibrationByBlock.js';
 import * as evidenceStore from '../../../stores/learnerEvidence.js';
@@ -77,7 +77,7 @@ export function AnswerHistoryAudit({userId,blockId,objectives=[],lectures=[],loa
    await run();
   }catch(e){await run();setError(`Lecture mapping could not finish: ${e.message || String(e)}. Source answers have been preserved.`);}finally{setBusy(false);}
  }
- async function run(){
+ const run=useCallback(async function run(){
   setBusy(true);setError('');
   try{
    const sessions=await listExamSessions(userId,blockId);
@@ -86,8 +86,8 @@ export function AnswerHistoryAudit({userId,blockId,objectives=[],lectures=[],loa
    if(events.length)await evidenceStore.recordEvidenceBatchAwait(userId,events);
    setResult(summary);setDetails(audit);
   }catch(e){setError(`History reconciliation could not finish: ${e.message || String(e)}. Your source history has been kept.`);}finally{setBusy(false);}
- }
- useEffect(()=>{const key=`${userId}:${blockId}`;if(ready && objectives.length && started.current!==key){started.current=key;run();}},[ready,userId,blockId,objectives.length]);
+ },[userId,blockId,lectures,objectives]);
+ useEffect(()=>{const key=`${userId}:${blockId}`;if(ready && objectives.length && started.current!==key){started.current=key;run();}},[ready,userId,blockId,objectives.length,run]);
  return <details className="mb-4 rounded-lg border border-border p-3 text-sm"><summary className="cursor-pointer font-semibold">Answer-history audit · {busy?'checking saved answers':(error || syncError)?'needs attention':result?'checked':'waiting for sync'}</summary>
  <p className="mt-2">Coverage counts linked question answers, not notes reviewed. Older review labels were included in the former percentage. Missing links do not prove that you have not studied a topic.</p>
  {result && <p className="mt-2" role="status">{result.answersInspected} saved answer records inspected · {result.recoveredAnswers} recovered · {result.repairedLinks} links repaired · {result.alreadyRecorded} already recorded · {result.needsLinking} answer records need objective links · {result.excluded} excluded. {result.legacyReviewedWithoutAnswers} review-labelled objectives lack question evidence. Logs may contain copies of the same answer.</p>}

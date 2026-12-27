@@ -47,7 +47,7 @@ export const lectureInstantCount = (userId, lectureId, now = Date.now()) => inst
 const foregroundPreparationRunning = () => [...readPreparationJobs().values()].some(job => job.status === "running");
 
 /** Add one reviewed batch to one lecture's reserve. Returns the number saved. */
-export async function buildReserveBatch({ userId, blockId, lecture, objectives, evidence }) {
+export async function buildReserveBatch({ userId, blockId, lecture, objectives, evidence, examDate = null }) {
   const loaded = await loadLecture(lecture, { fetchContent: fetchLectureContent, userId });
   if (!loaded?.text) throw new Error("Lecture text is not available yet.");
   const lectureObjectives = objectivesWithPracticeEvidence(withPartTargets(
@@ -66,7 +66,7 @@ export async function buildReserveBatch({ userId, blockId, lecture, objectives, 
   const history = generatedQuestionsStore.questionsForAllLectures(userId);
   let saved = 0;
   await prepareObjectiveQuiz({
-    objectives: lectureObjectives, evidenceModel: evidence,
+    objectives: lectureObjectives, evidenceModel: evidence, examDate,
     lectureTitle: title, lectureText: loaded.text, lectureIdHint: lecture.id, blockId, atoms: loaded.atoms || [], userId,
     difficulty: resolveDefaultDifficulty(statsForLecture(userId, lecture.id)?.accuracy), generationVersion: "v2",
     questionCount: RESERVE_BATCH, exemplars, clinicalCorrelateLibrary,
@@ -80,15 +80,15 @@ export async function buildReserveBatch({ userId, blockId, lecture, objectives, 
 }
 
 /** Mount once in the shell for the active block. */
-export function useQuestionReserveBuilder({ userId, blockId, lectures, objectives, enabled = true }) {
+export function useQuestionReserveBuilder({ userId, blockId, lectures, objectives, examDate = null, enabled = true }) {
   const inputs = useRef({});
-  inputs.current = { userId, blockId, lectures, objectives };
+  inputs.current = { userId, blockId, lectures, objectives, examDate };
   const paused = useRef(new Map());
   useEffect(() => {
     if (!enabled || !userId || !blockId) return undefined;
     let alive = true, running = false;
     const tick = async () => {
-      const { userId: uid, blockId: bid, lectures: all, objectives: objs } = inputs.current;
+      const { userId: uid, blockId: bid, lectures: all, objectives: objs, examDate } = inputs.current;
       if (!alive || running || !uid || !objs || typeof document !== "undefined" && document.visibilityState !== "visible") return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       if (Date.now() < status.pausedUntil || foregroundPreparationRunning()) return;
@@ -102,7 +102,7 @@ export function useQuestionReserveBuilder({ userId, blockId, lectures, objective
       running = true;
       setStatus({ running: { lectureId: next.lecture.id, title: next.lecture.lectureTitle || next.lecture.title, ready: next.ready, target: next.target } });
       try {
-        const saved = await buildReserveBatch({ userId: uid, blockId: bid, lecture: next.lecture, objectives: objs, evidence: learnerEvidenceStore.read(uid) });
+        const saved = await buildReserveBatch({ userId: uid, blockId: bid, lecture: next.lecture, objectives: objs, examDate, evidence: learnerEvidenceStore.read(uid) });
         if (!saved) paused.current.set(next.lecture.id, Date.now() + LECTURE_PAUSE_MS);
         setStatus({ lastAdded: { lectureId: next.lecture.id, saved, at: Date.now() } });
       } catch (error) {

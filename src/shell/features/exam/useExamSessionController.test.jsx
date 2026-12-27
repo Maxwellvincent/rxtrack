@@ -134,6 +134,22 @@ describe("useExamSessionController", () => {
   });
 
   describe("timer", () => {
+    it("activates the countdown when a partial exam fills with the same deadline", async () => {
+      vi.useFakeTimers();
+      const partial = makeSession({ deadline: Date.now()+10000, targetQuestionCount:3, fillStatus:"generating" });
+      getExamSessionMock.mockResolvedValue(partial);
+      const probe = mountController(SESSION_ID, USER);
+      await probe.render();
+      await act(async () => {});
+      getExamSessionMock.mockResolvedValue({...partial, fillStatus:"complete",
+        questions:[...partial.questions,makeQuestion("q3")]});
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(probe.get().session.questions).toHaveLength(3);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(probe.get().remainingMs).toBeLessThanOrEqual(7000);
+      probe.unmount();
+    });
+
     it("derives remainingMs from the deadline and counts down over fake time", async () => {
       vi.useFakeTimers();
       const now = Date.now();

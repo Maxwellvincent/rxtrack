@@ -16,7 +16,7 @@ export function ObjectiveIntegrityAdmin({ userId }) {
   const [notice, setNotice] = useState("");
   const [savingId, setSavingId] = useState(null);
 
-  const lectures = lecturesResource.data || [];
+  const lectures = useMemo(() => lecturesResource.data || [], [lecturesResource.data]);
   useEffect(() => {
     if (!selectedLectureId && lectures.length) setSelectedLectureId(lectures[0].id);
   }, [lectures, selectedLectureId]);

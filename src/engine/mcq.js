@@ -1139,13 +1139,18 @@ function buildQuestionAuditPromptBase(questions, cfg = {}) {
 }
 
 export function buildRepairPrompt(items, cfg = {}) {
+  const integration = thirdOrderConstructionPrompt(cfg);
+  const depthRepair = integration && items.some(item => item.issues?.includes("order_level_mismatch"))
+    ? "For a rejected third-order item, rebuild the lead-in and choices if needed. Preserve the objective. Infer the hidden intermediate from the presenting features, then ask for a NEW consequence that depends on it. Remove clues that already state that consequence or identify the intermediate directly. This takes priority over preserving a flawed endpoint or key.\n"
+    : "";
   if (cfg.promptProfile === "local") {
-    return `${buildLocalMcqPrompt({ ...cfg, count: items.length })}\nRepair only the rejected items below using their assigned objectives and exact source evidence. Preserve valid details, choice count and task depth. Return only the repairs; accepted items must not be rewritten. Repairs will be independently checked.\nREJECTED ITEMS:\n${JSON.stringify(items)}`;
+    return `${buildLocalMcqPrompt({ ...cfg, count: items.length })}\n${integration}${depthRepair}Repair only the rejected items below using their assigned objectives and exact source evidence. Preserve valid details, choice count and task depth. Return only the repairs; accepted items must not be rewritten. Repairs will be independently checked.\nREJECTED ITEMS:\n${JSON.stringify(items)}`;
   }
   const objectives = (cfg.objectives || []).map((o) => ({ id: o.id || o.code, text: o.objective || o.text, targetOrder: o._targetOrder, suggestedOrder: o._suggestedOrder }));
   const atoms = (cfg.atoms || []).map((a) => ({ term: a.term, content: a.content, objectiveIds: a.objectiveIds || [] }));
   const examples = selectStyleExemplars(cfg.examples || [], cfg.promptProfile === "compact" ? 2 : 6, cfg.difficulty, { objectives: cfg.objectives, atoms: cfg.atoms }).map((q) => ({ stem: q.stem, choices: q.choices, correct: q.correct }));
   return `Repair every rejected question below. Preserve each valid objective, assigned templateId, patient setting, tested relationship and focused endpoint. For objective_mismatch, replace the off-target relationship and endpoint with a supported task from the assigned objective. For order_level_mismatch, reconstruct the task around a supported clinical distinction or prediction at the assigned order. Preserve only the parts that remain valid. Make the smallest source-supported correction to the listed failure. Do not replace the case with an experiment or switch to an easier objective. Change the key only if it is incorrect; any changed key still needs independent verification. For answer_leak or answer_choice_shortcut, remove the answer-repeating phrase and substitute source-supported distinguishing findings. For ambiguous_key or non_discriminating_clues, add a source-supported discriminator or replace overlapping alternatives; do not invent a normal finding merely to force the key. Use only the supplied lecture facts/objectives; do not add outside medical facts. Match the concise clinical/anatomic SGU ExamSoft/IMCQ style and use plausible same-category distractors. Return exactly one repaired question for each input item in the same order.
+${integration}${depthRepair}
 ${CONNECTED_REASONING_CONTRACT}
 ${QUESTION_PLAN_CONTRACT}
 ${schoolApplicationPrompt(cfg)}

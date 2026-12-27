@@ -433,6 +433,7 @@ export function buildQuizConfig({
   lectureIdHint = null,
   lectureText: suppliedLectureText = "",
   lectureQuestionContext = null,
+  examDate = null,
   blockId,
   lectures = [],
   exemplars = [],
@@ -456,7 +457,7 @@ export function buildQuizConfig({
   allowBoardFacts = false,
 }) {
   const learnerModel = evidenceModel || readLearnerEvidence(userId);
-  const pool = sortWeakestFirst(withLadderTargets(withSchoolEmphasis(connectionAwareObjectives(objectivesWithConceptGaps(objectivesWithPracticeEvidence(objectives, learnerModel), atoms, learnerModel),{lectures,lectureIdHint,lectureText:suppliedLectureText,sourcePages:suppliedSourcePages,blockId,userId},learnerModel), exemplars), learnerModel, { now: Date.now() }, objective => ladderOrderProfile(objective).allowed));
+  const pool = sortWeakestFirst(withLadderTargets(withSchoolEmphasis(connectionAwareObjectives(objectivesWithConceptGaps(objectivesWithPracticeEvidence(objectives, learnerModel), atoms, learnerModel),{lectures,lectureIdHint,lectureText:suppliedLectureText,sourcePages:suppliedSourcePages,blockId,userId},learnerModel), exemplars), learnerModel, { now: Date.now(), examDate }, objective => ladderOrderProfile(objective).allowed));
   const count = resolveQuestionCount(questionCount, Math.max(pool.length, 1));
 
   // When no objectives, fall through to atom/text-based generation
@@ -1143,7 +1144,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
           for (const id of relaxation.relaxed) relaxedObjectiveIds.add(id);
           // A changed request is a fresh chance, not another failed round.
           consecutiveEmptyRounds = 0;
-          rejectionFeedback.push({ objectiveIds: relaxation.relaxed, text: "DEPTH ADJUSTED: The supplied lecture does not support a verified two-relationship or connection item for these objectives. Write a clear, source-supported second-order application item instead; do not label it third-order." });
+          rejectionFeedback.push({ objectiveIds: relaxation.relaxed, text: "DEPTH ADJUSTED: Previous drafts missed the integration or connection target for these objectives. Write a clear, source-supported second-order application item instead; do not label it third-order." });
         }
       }
       diagnostics.accepted = accepted.length;
@@ -1203,7 +1204,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
     questions: accepted.slice(0, requested),
     requested,
     incomplete: false,
-    ...(relaxedObjectiveIds.size ? { warning: `${relaxedObjectiveIds.size} objective${relaxedObjectiveIds.size === 1 ? "" : "s"} could not support a deeper integration question from this lecture, so application questions were used instead.`, relaxedObjectiveIds: [...relaxedObjectiveIds] } : {}),
+    ...(relaxedObjectiveIds.size ? { warning: `${relaxedObjectiveIds.size} objective${relaxedObjectiveIds.size === 1 ? "" : "s"} needed a more flexible target after review. This set includes ${accepted.filter(q => q.orderLevel === "third-order" && hasCurrentReasoningAudit(q)).length} verified third-order questions out of ${accepted.length}.`, relaxedObjectiveIds: [...relaxedObjectiveIds] } : {}),
     diagnostics: diagnosticSnapshot(),
     fallbackCount: accepted.filter((question) => question.generationMode === "grounded-fallback").length,
     sourceGaps,

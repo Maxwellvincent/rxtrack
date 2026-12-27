@@ -10,6 +10,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const listExamSessionsMock = vi.fn();
 const deleteExamSessionMock = vi.fn();
 const readWeakConceptsMock = vi.fn();
+let weakChanged;
 const readLearnerEvidenceMock = vi.fn();
 const activityMock = vi.hoisted(()=>({data:{}}));
 const manualPracticeMock = vi.hoisted(()=>({data:{}}));
@@ -29,7 +30,7 @@ vi.mock("../../../questionPool.js", () => ({ releaseSessionQuestions: vi.fn() })
 
 vi.mock("../../../stores/weakConcepts.js", () => ({
   read: (...args) => readWeakConceptsMock(...args),
-  subscribe: () => () => {},
+  subscribe: cb => { weakChanged = cb; return () => {}; },
 }));
 
 vi.mock("../../../stores/learnerEvidence.js", async importOriginal => ({
@@ -335,6 +336,22 @@ describe("ExamDashboard", () => {
     );
     expect(lecOneRow.querySelector("button")).toBeTruthy();
     expect(lecTwoRow.querySelector("button")).toBeTruthy();
+    unmount();
+  });
+
+  it("updates weakness flags without downloading exam history again",async()=>{
+    listExamSessionsMock.mockResolvedValue([makeSession({
+      id:"s1",questions:[q("q1","lec-1")],answers:[a("q1","A")],
+    })]);
+    const {host,unmount}=render(<ExamDashboard blockId={BLOCK} userId={USER} lecturesById={LECTURES} onNavigateToLecture={vi.fn()}/>);
+    await flush();
+    const flag=()=>host.querySelector('button[title^="flagged struggling"]');
+    expect(flag()).toBeNull();
+    const loads=listExamSessionsMock.mock.calls.length;
+    readWeakConceptsMock.mockReturnValue({[BLOCK]:[{id:"exam:"+BLOCK+":lec-1",masteryLevel:"struggling",linkedLecIds:["lec-1"]}]});
+    act(()=>weakChanged());
+    expect(flag()).toBeTruthy();
+    expect(listExamSessionsMock.mock.calls).toHaveLength(loads);
     unmount();
   });
 

@@ -83,3 +83,10 @@ it('keeps parallel cases with changed sensory findings and different keyed pathw
  expect(areNearDuplicateQuestions(dorsal,anterior)).toBe(false);
  expect(areNearDuplicateQuestions(dorsal,{...dorsal,correct:'B'})).toBe(true);
 });
+
+it("detects a paraphrased stem with the same verified links and endpoint",()=>{
+  const q={stem:"Progressive sensory loss below neck with impaired temperature sensation and right sided pain. Which additional finding?",choices:{A:"Left vibration loss"},correct:"A",sourceRelationshipIds:["a","b"]};
+  const variant={...q,stem:q.stem.replace("Progressive sensory","Gradual asymmetric").replace("impaired","absent"),sourceRelationshipIds:["b","a"]};
+  expect(areNearDuplicateQuestions(q,variant)).toBe(true);
+  expect(areNearDuplicateQuestions(q,{...variant,sourceRelationshipIds:["c","b"]})).toBe(false);
+});

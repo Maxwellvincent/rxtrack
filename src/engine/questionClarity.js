@@ -35,6 +35,24 @@ export function questionClarityIssues(question) {
     issues.push("inconsistent_vignette");
   }
   if (/\bnewborn\b/i.test(stem) && /\bdevelopmental delays?\b/i.test(stem)) issues.push("inconsistent_vignette");
+  // An additional finding at the same examination cannot contradict an explicit bilateral negative.
+  const keyedFinding = String(question?.choices?.[question?.correct] || "");
+  const bilateralPreservation = /\b(?:preserved|intact|normal) vibration(?: and (?:joint )?position sense)? bilaterally\b|\bvibration(?: and (?:joint )?position sense)? (?:is |are )?(?:preserved|intact|normal) bilaterally\b/i;
+  if (/\badditional (?:sensory )?findings?\b/i.test(stem) && bilateralPreservation.test(stem) &&
+      /\b(?:loss of|absent|reduced|decreased|impaired) vibration\b/i.test(keyedFinding) &&
+      !/\b(?:subsequently|later develops|would develop|if the lesion)\b/i.test(stem)) issues.push("inconsistent_vignette");
+  // A single abnormal sensory pathway cannot establish the extent of a cord lesion.
+  if (/\badditional (?:sensory )?findings?\b/i.test(stem) && /\b(?:hemicord|hemisection|brown.s[eé]quard)\b/i.test(explanation) &&
+      !/\b(?:hemicord|hemisection|brown.s[eé]quard|MRI|weakness|spastic\w*|hyperreflexia|clonus|babinski|paralysis)\b/i.test(stem)) {
+    const abnormal = /\b(?:loss of|absent|reduced|decreased|impaired|diminished)\s+(?:the\s+)?(vibration|pain|temperature|proprioception|position sense)\b/i;
+    const pathway = text => {
+      const match = text.match(abnormal);
+      return match && (/pain|temperature/i.test(match[1]) ? "pain" : "position");
+    };
+    const requested = pathway(keyedFinding);
+    const supplied = new Set(stem.split(/[.;,]/).map(pathway).filter(Boolean));
+    if (requested && supplied.size === 1 && !supplied.has(requested)) issues.push("inconsistent_vignette");
+  }
   const asksCranialNerve = /which (?:of the following )?(?:cranial )?nerve\b[^?]*\?/i.test(stem.slice(-240));
   const options = Object.values(question?.choices || {}).map(String);
   if (asksCranialNerve && options.length >= 2 && options.every(option => /\b(?:pouch|groove|cleft)\b/i.test(option))) issues.push("invalid_answer_choices");

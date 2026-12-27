@@ -36,6 +36,11 @@ export function areNearDuplicateQuestions(left, right, threshold = 0.9) {
   const stemSimilarity = questionSimilarity({ stem: left.stem }, { stem: right.stem });
   const answer = q => String(q.choices?.[q.correct] || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const leftAnswer=answer(left),rightAnswer=answer(right);
+  // Cosmetic changes in age, time course or distractors can hide the same two-link task.
+  const links = new Set(left.sourceRelationshipIds || []);
+  if (objectiveOverlap && leftAnswer && leftAnswer === rightAnswer && stemSimilarity >= 0.75 &&
+      links.size >= 2 && links.size === right.sourceRelationshipIds?.length &&
+      [...links].every(id => right.sourceRelationshipIds.includes(id))) return true;
   const exactStem = String(left.stem || '').toLowerCase().replace(/\s+/g,' ').trim() === String(right.stem || '').toLowerCase().replace(/\s+/g,' ').trim();
   // Parallel comparisons may share almost every word while reversing the lost
   // modalities and the keyed pathway. When both independent reviews identify distinct final-stem clues,

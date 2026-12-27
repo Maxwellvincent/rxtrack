@@ -31,7 +31,10 @@ const dayOf = ms => Math.floor(Number(ms) / DAY);
 
 /** Retention spacing: 2 days normally, 1 day when the exam is within a week. */
 export function retentionDelay(now, examDate) {
-  return examDate && Number(examDate) - Number(now) <= 7 * DAY ? DAY : 2 * DAY;
+  const raw = examDate?.examDate ?? examDate;
+  const timestamp = typeof raw === "string" && raw.includes("-") ? Date.parse(raw) : Number(raw);
+  const remaining = timestamp - Number(now);
+  return timestamp > 0 && remaining >= 0 && remaining <= 7 * DAY ? DAY : 2 * DAY;
 }
 
 export function ladderForObjective(entry, { now = Date.now(), examDate = null, parts: parts_ = null } = {}) {
@@ -45,7 +48,9 @@ export function ladderForObjective(entry, { now = Date.now(), examDate = null, p
     if (a.correct === false) {
       // Being sure and wrong means a wrong belief, not a gap, so it costs more.
       misconceptionDue = isConfident(a);
-      rung = Math.max(0, rung - (misconceptionDue ? 2 : 1)); credit = 0; confident = false; repairDue = true; reachedIntegrationAt = rung >= 4 ? reachedIntegrationAt : null;
+      rung = Math.max(0, rung - (misconceptionDue ? 2 : 1)); credit = 0; confident = false; repairDue = true;
+      // A miss after mastery starts a new retention interval.
+      reachedIntegrationAt = rung >= 4 ? a.at : null;
       continue;
     }
     if (!need.qualifies(a)) continue;

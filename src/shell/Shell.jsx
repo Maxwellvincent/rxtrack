@@ -301,7 +301,7 @@ function ShellMain({ theme, toggle, userId }) {
   const allLectures = useLectures(null, userId);
   const allObjectives = useObjectives(null, userId);
   // Ready-to-go questions for this week's lectures, built while the app is idle.
-  useQuestionReserveBuilder({ userId, blockId: activeBlockId, lectures: allLectures.data, objectives: allObjectives.loading ? null : allObjectives.data });
+  useQuestionReserveBuilder({ userId, examDate: planningExamDates[activeBlockId], blockId: activeBlockId, lectures: allLectures.data, objectives: allObjectives.loading ? null : allObjectives.data });
   useCloudQuestionBank({ userId, blockId: activeBlockId, lectures: allLectures.data, objectives: allObjectives.loading ? null : allObjectives.data });
 
   // The block on screen is the one App must still find in localStorage: the
@@ -468,7 +468,7 @@ function ShellMain({ theme, toggle, userId }) {
                 blockName={active?.name}
                 userId={userId}
                 logActivity={logActivity}
-                examDates={examDates.data}
+                examDates={planningExamDates}
                 onClose={() => { setStudyLecture(null); setPendingAutoQuiz(null); setStudyFocusObjectiveIds(null); setExamRepairContext(null); }}
                 onLectureRenamed={(name) => setStudyLecture(current => current?.id === studyLecture.id ? { ...current, lectureTitle: name, title: name } : current)}
                 onReExtract={(target) => { setReextractLecture(target || null); setShowAddLecture(true); }}

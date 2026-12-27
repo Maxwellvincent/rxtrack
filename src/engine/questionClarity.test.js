@@ -94,3 +94,18 @@ it("withholds the two live NB31 lookup shortcuts despite a claimed application a
   expect(classifyQuestionOrder({ ...motorMap, stem: "After a motor cortex lesion, a patient develops weakness. Which additional finding best distinguishes cortical from peripheral injury?" })).toBe("second-order");
   expect(classifyQuestionOrder({ ...route, stem: "A corticospinal lesion causes contralateral weakness and an additional source-supported finding. Which structure explains the combined pattern?" })).toBe("second-order");
 });
+
+it("rejects a simultaneous deficit explicitly preserved on both sides",()=>{
+  const stem="Examination shows preserved vibration and position sense bilaterally. Which additional sensory finding is likely?";
+  const q={stem,correct:"A",choices:{A:"Left-sided loss of vibration and position sense",B:"Weakness"}};
+  expect(questionClarityIssues(q)).toContain("inconsistent_vignette");
+  expect(questionClarityIssues({...q,stem:stem.replace("bilaterally","on the right")})).not.toContain("inconsistent_vignette");
+  expect(questionClarityIssues({...q,correct:"B"})).not.toContain("inconsistent_vignette");
+});
+
+it("withholds a prediction that assumes lesion extent only in the explanation",()=>{
+  const q={stem:"There is loss of vibration in the right leg. Which additional sensory finding is likely?",
+    explanation:"A right hemicord lesion accounts for this pattern.",correct:"A",choices:{A:"Loss of pain on the left"}};
+  expect(questionClarityIssues(q)).toContain("inconsistent_vignette");
+  expect(questionClarityIssues({...q,stem:"Right leg spastic weakness is present. "+q.stem})).not.toContain("inconsistent_vignette");
+});

@@ -1008,6 +1008,7 @@ export function LectureStudyFlow({
     const job = startPreparationJob(jobKey, { userId, controller, count, difficulty, initialQuestions: reserve }, currentJob => withDeadline(async (signal) => prepareObjectiveQuiz(
       {
         objectives: quizObjectives,
+        examDate: practiceExamDate,
         evidenceModel: learnerEvidence.data,
         initialQuestions: reserve,
         plannedCount: count,
@@ -1150,7 +1151,7 @@ export function LectureStudyFlow({
     } catch (error) {
       if (preparationRunRef.current === runId) { setBusy(""); setQuizPreparation(null); setError(error?.message || "Quiz preparation failed. Please retry."); }
     }
-  }, [mixLectureQs, savedSlideQuestions, variantTargets, checkpointPreparing, orderedObjectives, title, text, blockId, atoms, userId, startQuizSession, schoolExemplars, schoolExamplesLoading, clinicalCorrelateLibrary, objectiveById, learnerEvidence.data, mismatchedLectureObjectives.length, questionBanksRes.data, questionBankMetaRes.data, lecture, connectionScope, relationshipResource.data, objectiveResource.data, lectureObjectives]);
+  }, [practiceExamDate, mixLectureQs, savedSlideQuestions, variantTargets, checkpointPreparing, orderedObjectives, title, text, blockId, atoms, userId, startQuizSession, schoolExemplars, schoolExamplesLoading, clinicalCorrelateLibrary, objectiveById, learnerEvidence.data, mismatchedLectureObjectives.length, questionBanksRes.data, questionBankMetaRes.data, lecture, connectionScope, relationshipResource.data, objectiveResource.data, lectureObjectives]);
   // Concept bar and concept map: quiz the chosen concepts (at least 3 questions).
   const [conceptMapOpen, setConceptMapOpen] = useState(false);
   const lectureConceptList = useMemo(() => {
@@ -1189,7 +1190,7 @@ export function LectureStudyFlow({
     if (unused.length >= PREPARE_BATCH_SIZE * 2) return;
     prefetchInFlightRef.current = true;
     void (async () => prepareObjectiveQuiz({
-      objectives: orderedObjectives, evidenceModel: learnerEvidence.data,
+      objectives: orderedObjectives, examDate: practiceExamDate, evidenceModel: learnerEvidence.data,
       lectureTitle: title, lectureText: text, lectureIdHint: lecture.id, blockId, atoms, userId,
       difficulty: questions[0]?.difficulty || resolveDefaultDifficulty(qStats.accuracy), generationVersion: "v2",
       questionCount: PREPARE_BATCH_SIZE, exemplars: schoolExemplars, schoolVariantTargets: variantTargets, clinicalCorrelateLibrary,
@@ -1199,7 +1200,7 @@ export function LectureStudyFlow({
       ...await questionPreparationDeps(callAIJSON), ensureObjectiveParts, maxPrepareAttempts: 1, maxPreparationMs: 90000, prepareConcurrency: 1,
       onAccepted: batch => generatedQuestionsStore.addQuestions(userId, lecture.id, batch),
     }))().catch(() => {}).finally(() => { prefetchInFlightRef.current = false; });
-  }, [variantTargets, quizPreparation, busy, questions, activeRequestedCount, pendingQuiz, lecture?.id, userId, quizSessionId, schoolExamplesLoading, orderedObjectives,
+  }, [practiceExamDate, variantTargets, quizPreparation, busy, questions, activeRequestedCount, pendingQuiz, lecture?.id, userId, quizSessionId, schoolExamplesLoading, orderedObjectives,
     learnerEvidence.data, title, text, blockId, atoms, schoolExemplars, clinicalCorrelateLibrary, qStats.accuracy]);
 
   const reviewableQuizQuestions = lecture?.id

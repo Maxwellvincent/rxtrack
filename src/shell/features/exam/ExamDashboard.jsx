@@ -202,7 +202,8 @@ export function ExamDashboard({ blockId, userId, lectures = [], questionStats = 
   const [learnerProfile, setLearnerProfile] = useState(() => learnerEvidenceStore.read(userId));
   const [qualityRevision, setQualityRevision] = useState(0);
   useEffect(()=>subscribeExamSessionChanges(change=>{if(change.userId===userId&&(!change.blockId||change.blockId===blockId))setQualityRevision(n=>n+1);}),[userId,blockId]);
-  useEffect(() => subscribeWeakConcepts(() => setQualityRevision(n => n + 1)), []);
+  const [weakRevision, setWeakRevision] = useState(0);
+  useEffect(() => subscribeWeakConcepts(() => setWeakRevision(n => n + 1)), []);
   useEffect(() => questionRatings.subscribe(() => setQualityRevision(n => n + 1)), []);
   const practiceHistory=useQuestionPractice(userId,blockId);
   const {studyAnswers,historicalStudy}=practiceHistory;
@@ -240,10 +241,11 @@ export function ExamDashboard({ blockId, userId, lectures = [], questionStats = 
   const performanceSessions = useMemo(() => sessions.map(session => ({ ...session, questions: (session.questions || []).map(q => q.sourceType === "question-bank" ? linkSourceLecture(q, lectures, blockId) : q) })), [sessions, lectures, blockId]);
   const lectureStats = useMemo(() => computeLectureStats(performanceSessions), [performanceSessions]);
 
+  // Weakness updates do not require another download of every exam.
   const weakLectureIds = useMemo(() => {
-    const forBlock = readWeakConcepts(userId)?.[blockId] || [];
-    return computeWeakLectureIds(forBlock, blockId);
-  }, [userId, blockId, sessions]);
+    void weakRevision;
+    return computeWeakLectureIds(readWeakConcepts(userId)?.[blockId] || [], blockId);
+  }, [userId, blockId, weakRevision]);
 
   const rows = useMemo(
     () =>
