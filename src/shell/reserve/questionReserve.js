@@ -120,3 +120,18 @@ export function instantFallbackQuestions(pool = [], { count = 10, now = Date.now
       || String(a.lastAnsweredAt || "").localeCompare(String(b.lastAnsweredAt || "")));
   return [...unseen, ...due].slice(0, Math.max(0, count));
 }
+
+// Recovery is limited to spaced reviews. A displayed but unanswered question
+// is neither a new item nor a due review. Never recycle the current session.
+export function dueLectureReviews(pool, { count, current = [], eligible, now = Date.now() }) {
+  const key = q => String(q.stem || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const seen = new Set(current.map(key));
+  const ids = new Set(current.map(q => q.id).filter(Boolean));
+  return instantFallbackQuestions(pool, { count: pool.length, now, exclude: q =>
+    !isQuestionReviewDue(q, now) || !eligible(q) }).filter(q => {
+    if (!key(q) || seen.has(key(q)) || (q.id && ids.has(q.id))) return false;
+    seen.add(key(q));
+    if (q.id) ids.add(q.id);
+    return true;
+  }).slice(0, Math.max(0, count - current.length));
+}

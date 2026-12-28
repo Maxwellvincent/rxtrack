@@ -34,3 +34,15 @@ it("wraps a bare review array as reviews", () => {
   const decoded = decodeLocalQuestionWire([{ index: 0, approved: true }]);
   expect(decoded.reviews[0].approved).toBe(true);
 });
+
+it('preserves explicit negative flags when normalizing mixed model responses', () => {
+  const reasoning = {orderLevel:'second-order',connectedChain:false,steps:['observe','infer'], evidenceIds:['E1']};
+  const nested = {answer:'B',unique:false,answerRoute:{choiceShortcut:true}};
+  const {reviews} = decodeLocalQuestionWire({reviews:[
+    {i:0,a:true,r:reasoning}, {index:1,reasoning:nested}, {index:2,answer:'A',reasoning:nested}
+  ]});
+  expect(reviews[0].reasoning).toEqual(reasoning);
+  expect(reviews[1]).toMatchObject(nested);
+  expect(reviews[2].answer).toBe('A');
+  expect(reviews[2].unique).toBeUndefined();
+});

@@ -90,7 +90,8 @@ it("shows active writing and independent review without counting them as ready",
 });
 it("bounds repeated empty preparation rounds", async () => {
   const deps = await questionPreparationDeps(vi.fn());
-  expect(deps.maxEmptyRounds).toBe(3);
+  expect(deps.maxEmptyRounds).toBe(2);
+  expect(deps.integrationAlternative).toBe(true);
 });
 
 it("does not repeat a fallback already exhausted by the preparation route",async()=>{
@@ -297,4 +298,16 @@ it("falls back to the Claude CLI when Codex, Ollama Cloud and Gemini are all lim
   const deps = await questionPreparationDeps(call);
   await deps.callAIJSON("system", "draft");
   expect(call.mock.calls.map(args => args[6].bridgeBackend).at(-1)).toBe("claude");
+});
+
+it("changes cloud writers for repair without changing the independent review tier", async () => {
+  questionPreparationCapabilities.mockResolvedValue({writer: "codex", reviewer: "codex", fallbackWriter: "ollama-cloud",
+    cloudTiers: [{tier: "quality"}, {tier: "escalation"}]});
+  const call = vi.fn().mockResolvedValue({});
+  const deps = await questionPreparationDeps(call);
+  const args = ["system", "question", {}, 1000, undefined, undefined, {preferredQuestionTier:"escalation"}];
+  await deps.callAIJSON(...args);
+  await deps.repairAIJSON(...args);
+  await deps.reviewAIJSON(...args);
+  expect(call.mock.calls.map(c => c[6].bridgeModelTier)).toEqual(["escalation","quality","escalation"]);
 });

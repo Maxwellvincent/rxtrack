@@ -19,7 +19,14 @@ export function decodeLocalQuestionWire(result) {
       ...(q.p !== undefined ? {questionPlan:{relationship:p[0],perturbation:p[1],inference:p[2],endpoint:p[3],nearestDistractor:p[4],discriminator:p[5],sourceQuotes:p[6]}} : {}),
     };
   });
-  if (Array.isArray(result.reviews)) decoded.reviews = result.reviews.map(v => {
+  if (Array.isArray(result.reviews)) decoded.reviews = result.reviews.filter(v => v && typeof v === "object").map(v => {
+    // Some models nest the entire blind verdict in reasoning. Accept only
+    // complete, non-conflicting fields and retain all downstream checks.
+    const nested = v?.reasoning;
+    if (v?.index !== undefined && nested?.answerRoute && typeof nested.unique === "boolean" &&
+        typeof nested.answer === "string" && !["answer","unique","answerRoute"].some(k => Object.hasOwn(v,k))) {
+      return {...v, answer:nested.answer, unique:nested.unique, answerRoute:nested.answerRoute};
+    }
     if (!v || v.index !== undefined || v.i === undefined) return v;
     const route = Array.isArray(v.b) ? v.b : [];
     if (v.b !== undefined) return {index:v.i,answer:v.k,unique:v.a,
@@ -28,7 +35,7 @@ export function decodeLocalQuestionWire(result) {
     return {index:v.i,approved:v.a,objectiveAligned:v.al,issues:v.x,rationale:v.n,...(v.cr||v.sourceRelationshipIds?{sourceRelationshipIds:v.cr||v.sourceRelationshipIds}:{}),
       objectiveAlignment:{objectiveId:own[0],objectiveClause:own[1],testedRelationship:own[2],bestSourceObjectiveCode:own[3],whyAssignedOverNeighbor:own[4]},
       discrimination:!Array.isArray(v.d) && v.d && typeof v.d === "object" ? v.d : {closestAlternative:d[0],stemClue:d[1],whyAlternativeFails:d[2],keyUniquelySupported:d[3],alternativeAlsoCorrect:d[4]},
-      reasoning:{orderLevel:r[0],steps:r[1],evidenceIds:r[2],allStepsRequired:r[3],connectedChain:r[4],singleEndpoint:r[5],choiceShortcut:r[6]},
+      reasoning:v.r && typeof v.r === "object" && !Array.isArray(v.r) ? v.r : {orderLevel:r[0],steps:r[1],evidenceIds:r[2],allStepsRequired:r[3],connectedChain:r[4],singleEndpoint:r[5],choiceShortcut:r[6]},
     };
   });
   return decoded;

@@ -37,3 +37,9 @@ it('accepts a stem clue made of exact stem fragments joined by an ellipsis, but 
  expect(answerRouteIssue(route('5-day period of elevated mood...kept working normally'),question,{requireReasoningAudit:true})).toBe('unverified_answer_route');
  expect(answerRouteIssue(route('5-day period...ab'),question,{requireReasoningAudit:true})).toBe('unverified_answer_route');
 });
+
+it('rejects an integration claim when the stem supplies both laterality coordinates', () => {
+ const item={orderLevel:'third-order',stem:'Input from the right trunk and lower limb stops at the right inferior cerebellar peduncle. What changes?',
+   choices:{A:'Right cerebellar regulation of the right lower limb',B:'Left cerebellar regulation of the right lower limb',C:'Left cerebellar regulation of the left upper limb'}};
+ expect(answerRouteIssue({},item)).toBe('insufficient_reasoning_depth');
+});

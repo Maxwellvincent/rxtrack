@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../engine/questionReuse.js", () => ({ hasReusableQuestionReview: question => Boolean(question?.reviewed) }));
-import { instantFallbackQuestions, instantQuestionCount, nextReserveLecture, readyLectureCount, readyReserve, reserveLectures, RESERVE_CEILING, RESERVE_FIRST, RESERVE_QUIZ } from "./questionReserve.js";
+import { dueLectureReviews, instantFallbackQuestions, instantQuestionCount, nextReserveLecture, readyLectureCount, readyReserve, reserveLectures, RESERVE_CEILING, RESERVE_FIRST, RESERVE_QUIZ } from "./questionReserve.js";
 
 const now = Date.parse("2026-12-05T12:00:00");
 const lecture = (id, extra) => ({ id, blockId: "b", ...extra });
@@ -89,3 +89,12 @@ describe("question reserve planning", () => {
   });
 });
 
+
+it("fills only missing slots with distinct eligible due reviews after provider failure", () => {
+  const miss = { reviewed: true, timesAnswered: 1, lastCorrect: false };
+  const pool = ["current", "wrong objective", "repair", " REPAIR ", "due", "extra"].map(stem => ({...miss, stem}));
+  pool.unshift({stem: "unseen", reviewed: true}, {stem: "unverified", timesAnswered: 1, lastCorrect: false});
+  const selected = dueLectureReviews(pool, {now, count: 3, current: [{stem: "Current"}],
+    eligible: q => q.stem !== "wrong objective"});
+  expect(selected.map(q => q.stem)).toEqual(["repair", "due"]);
+});

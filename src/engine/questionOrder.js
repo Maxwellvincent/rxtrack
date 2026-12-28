@@ -150,7 +150,12 @@ export function verifyReasoningReview(review, question, cfg = {}) {
   const source = normalize([cfg.lectureText || "", ...(cfg.atoms || []).map(atom => `${atom.term || ""} ${atom.content || ""}`), ...trustedSchool].join(" "));
   const objective = (cfg.objectives || []).find(item => (question.objectiveIds || []).includes(String(item.id || item.code)));
   if(reasoningStructureIssue(reasoning))return null;
-  if (!(cfg.reasoningPolicy === "school" && orderLevel === "first-order") && !objectiveOrderProfile(objective || {}).allowed.includes(orderLevel)) return null;
+  const withinProfile = objectiveOrderProfile(objective || {}).allowed.includes(orderLevel);
+  // Bloom describes the objective verb. For an explicit integration assignment
+  // require item-level evidence, never the writer's proposed label alone.
+  const explicitIntegration = orderLevel === "third-order" && objective?._targetOrder === "third-order"
+    && review.objectiveAligned === true && cfg.requireBlindKeyCheck === true && cfg.requireReasoningAudit === true;
+  if (!withinProfile && !explicitIntegration && !(cfg.reasoningPolicy === "school" && orderLevel === "first-order")) return null;
   const quoteFloor = orderLevel === "third-order" ? 2 : 1;
   const supportedQuotes = [...new Set(quotes.map(normalize))].filter(quote => quote.length >= 16 && source.includes(quote));
   if (supportedQuotes.length < quoteFloor || supportedQuotes.length !== new Set(quotes.map(normalize)).size) return null;
@@ -161,6 +166,7 @@ export function verifyReasoningReview(review, question, cfg = {}) {
   // When the original lecture is available, derived atoms alone cannot certify it.
   // A mistaken atom must not become its own evidence, as in the audited fascia item.
   const lecture = normalize(cfg.lectureText);
+  if (!withinProfile && explicitIntegration && independentQuotes.filter(q => lecture.includes(q)).length < 2) return null;
   const school = normalize(trustedSchool.join(" "));
   if ((lecture.length >= 150 || school.length >= 16) && independentQuotes.filter(quote => lecture.includes(quote) || school.includes(quote)).length < quoteFloor) return null;
   const sourceBasis = supportedQuotes.some(quote => lecture.includes(quote)) ? "lecture"

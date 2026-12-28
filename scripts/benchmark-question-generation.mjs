@@ -64,7 +64,7 @@ const providerRequest = async (system, prompt, fallback, maxTokens, _provider, _
       prompt: `${system}\n\nReply with ONLY valid JSON. No markdown fence, no commentary.\n\n${prompt}`,
       format: "json", stream: false, think: false, keep_alive: "10m",
       options: { num_ctx: 8192, temperature: 0.35, num_predict: maxTokens },
-    } : { system, prompt, json: true, maxTokens, timeoutMs: Math.max(1, Math.ceil(remaining)), backend: option("--backend", options.bridgeBackend || "codex"), backendOnly: options.bridgeBackendOnly, modelTier: options.bridgeModelTier, purpose: "lecture-questions" };
+    } : { system, prompt, json: true, maxTokens, timeoutMs: Math.max(1, Math.ceil(remaining)), backend: option("--backend", options.bridgeBackend || "codex"), backendOnly: process.argv.includes("--backend") || options.bridgeBackendOnly, modelTier: options.bridgeModelTier || (option("--backend", "") === "ollama-cloud" ? options.preferredQuestionTier || "quality" : undefined), purpose: "lecture-questions" };
     const response = await fetch(direct ? "http://localhost:11434/api/generate" : `${bridgeUrl}/complete`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request),
       signal: benchmarkRequestSignal(remaining, options),
@@ -76,7 +76,7 @@ const providerRequest = async (system, prompt, fallback, maxTokens, _provider, _
     const body = await response.json();
     const raw = direct ? body.response : body.text;
     Object.assign(timing, {
-      backend: direct ? request.model : body.backend, responseChars: raw?.length || 0,
+      backend: direct ? request.model : body.backend, model: direct ? request.model : body.model, tier: request.modelTier, responseChars: raw?.length || 0,
       promptTokens: body.prompt_eval_count, outputTokens: body.eval_count,
       promptSeconds: body.prompt_eval_duration / 1e9, outputSeconds: body.eval_duration / 1e9,
       doneReason: body.done_reason,
@@ -95,7 +95,7 @@ const providerRequest = async (system, prompt, fallback, maxTokens, _provider, _
   }
 };
 // Match healthy production's shared provider ceiling, including draft/review overlap.
-const requestGate = createRequestGate(3);
+const requestGate = createRequestGate(direct ? 1 : 3);
 const callAIJSON = (...params) => requestGate(() => providerRequest(...params), params[6]?.signal);
 const reviewFile = option("--review-only", "");
 const draft = reviewFile ? JSON.parse(await readFile(reviewFile, "utf8")) : null;
@@ -125,7 +125,7 @@ if (routed) {
     getItem:key=>cache.get(key)??null,setItem:(key,value)=>cache.set(key,String(value)),removeItem:key=>cache.delete(key),
   }});
 }
-const route = routed ? await questionPreparationDeps(providerRequest,{excludeBackends:["gemini-api"]}) : null;
+const route = routed ? await questionPreparationDeps(providerRequest,{excludeBackends:["gemini-api","claude","openrouter","openai"]}) : null;
 if (prepare) {
   result = initialQuestions.length >= requested ? { questions: [], incomplete: false } : await prepareObjectiveQuiz({
     lectureTitle: cfg.subject, lectureIdHint: "benchmark-private", blockId: "benchmark-private",

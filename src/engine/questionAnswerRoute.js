@@ -23,6 +23,18 @@ export function corticalBodyLateralityOnly(question={}){
   && Object.values(question.choices||{}).some(value=>typeof value==='string'&&/\bleft\b/i.test(value))
   && Object.values(question.choices||{}).some(value=>typeof value==='string'&&/\bright\b/i.test(value));
 }
+// A stated input side and matching peduncle side give both coordinates
+// away if the options simply pair cerebellar and limb sides.
+export function suppliedLateralityPair(question = {}) {
+ const stem = norm(question.stem);
+ const side = stem.match(/\b(left|right) (?:inferior|superior|middle) cerebellar peduncle\b/)?.[1];
+ if (!side) return false;
+ const limb = stem.match(/\b(left|right) (?:trunk and )?(upper|lower) limb\b/);
+ if (!limb || limb[1] !== side) return false;
+ const pairs = Object.values(question.choices || {}).map(value =>
+   norm(value).match(/^(left|right) cerebellar (?:regulation|control|coordination|modulation) of (?:the )?(left|right) (upper|lower) limb$/));
+ return pairs.filter(Boolean).length >= 3 && pairs.some(p => p && p[1] === side && p[2] === side && p[3] === limb[2]);
+}
 /** A stem clue is verbatim stem text. Solvers often join separate decisive phrases
  * with an ellipsis; accept that only when every fragment (>= 8 chars) is itself
  * verbatim in the stem, so paraphrase still fails. */
@@ -36,7 +48,7 @@ export function answerRouteIssue(route,question={},cfg={}){
  const order=question.orderLevel;
  const advanced=(cfg.requireReasoningAudit===true && order!=='first-order') || ['second-order','third-order'].includes(order);
  if(!advanced)return null;
- if(order==='third-order'&&(pairedClassificationOnly(question)||parallelSomatotopyOnly(question)||corticalBodyLateralityOnly(question)))return 'insufficient_reasoning_depth';
+ if(order==='third-order'&&(pairedClassificationOnly(question)||parallelSomatotopyOnly(question)||corticalBodyLateralityOnly(question)||suppliedLateralityPair(question)))return 'insufficient_reasoning_depth';
  if(route?.outcomeRestatement===true || route?.choiceShortcut===true || ['definition','outcome-restatement'].includes(route?.kind))return 'answer_choice_shortcut';
  if(!route || route.outcomeRestatement!==false || route.choiceShortcut!==false || !['calculation','relationship-application','connected-integration'].includes(route.kind))return 'unverified_answer_route';
  if(order==='third-order' && route.kind!=='connected-integration')return 'insufficient_reasoning_depth';

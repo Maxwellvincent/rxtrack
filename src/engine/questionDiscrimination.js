@@ -26,7 +26,21 @@ export function verifiedDiscrimination(claim, question = {}) {
  if(!choices[alternative] || alternative===question.correct || clue.length<8 || !clueQuotedFromStem(clue, question.stem) || rationale.length<12 || sourceSilence.test(rationale)) return null;
  return {closestAlternative:alternative,...(claim.alternativeText!=null?{alternativeText:String(claim.alternativeText)}:{}),stemClue:clue.slice(0,1200),whyAlternativeFails:rationale.slice(0,1200),keyUniquelySupported:true,alternativeAlsoCorrect:false};
 }
+// A shared entry point alone cannot distinguish two source-supported routes.
+// Flag the under-specified task for rewriting. Never infer or change a key.
+export function missingTerritoryClue(question = {}, lectureText = "") {
+  const stem = norm(question.stem);
+  if (!/inferior cerebellar peduncle|restiform body/.test(stem)
+      || !/afferent|propriocept|signaling|input/.test(stem)
+      || /\b(upper|lower|arm|leg|hand|foot|wrist|ankle|trunk|clarke|cuneat\w*|except|spared)\b/.test(stem)) return false;
+  const choices = Object.values(question.choices || {}).map(norm);
+  if (!choices.some(c => /dorsal spinocerebellar/.test(c)) || !choices.some(c => /cuneocerebellar/.test(c))) return false;
+  const source = norm(lectureText);
+  return /dorsal spinocerebellar pathway.{0,100}inferior cerebellar peduncle/.test(source)
+    && /inferior cerebellar peduncle as cuneocerebellar/.test(source);
+}
 export function discriminationIssue(review, question, cfg={}) {
+ if(missingTerritoryClue(question,cfg.lectureText))return 'ambiguous_choices';
  if(review?.discrimination?.alternativeAlsoCorrect===true || review?.discrimination?.keyUniquelySupported===false)return 'ambiguous_choices';
  if((cfg.requireDiscriminationAudit || review?.discrimination) && !verifiedDiscrimination(review?.discrimination,question))return 'unverified_discriminator';
  return null;

@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest';
 import {thirdOrderConstructionPrompt,integrationConnectionTargets} from './thirdOrderConstruction.js';
-import {buildMcqPrompt} from './mcq.js';
+import {buildMcqPrompt,buildRepairPrompt} from './mcq.js';
 const objective={id:'o',objective:'Contrast lower versus upper motor neurons.',_targetOrder:'third-order'};
 const primary={id:'r1',objectiveId:'o',kind:'text',quote:'The first lecture rule connects A to B.',learning:{prerequisiteIds:['r2']}};
 const support={id:'r2',objectiveId:'o',kind:'text',quote:'The second lecture rule connects B to C.',practiceState:'waiting'};
@@ -54,4 +54,18 @@ it.each([{promptProfile:'compact'},{promptProfile:'local'},{blindSourceReview:tr
  expect(prompt).toContain('Every question must require both links');
  expect(prompt).toContain('REPAIR_FEEDBACK');expect(prompt).toContain('SOURCE EVIDENCE CATALOG');
  expect(prompt).toContain('"orderLevel":"third-order"');expect(prompt).not.toContain('"orderLevel":"second-order"');
+});
+
+it('assigns one explicit slot per objective and repairs only rejected slots',()=>{
+ const cfg={focusedLectureDraft:true,requireReasoningAudit:true,count:2,lectureText:primary.quote,
+   lectureQuestionContext:{source:primary.quote,catalog:primary.quote},
+   objectives:[objective,{id:'second',objective:'Apply a projection rule.',_targetOrder:'second-order'}]};
+ const prompt=buildMcqPrompt(cfg);
+ const slots=text=>JSON.parse(text.match(/^SLOTS: (.+)$/m)[1]).map(s=>[s.id,s.order]);
+ expect(slots(prompt)).toEqual([['o','third-order'],['second','second-order']]);
+ expect(prompt).toContain(primary.quote);
+ const repair=buildRepairPrompt([{question:{objectiveIds:['second'],stem:'Case'},issues:['answer_leak']}],cfg);
+ expect(slots(repair)).toEqual([['second','second-order']]);
+ expect(repair).toContain('answer_leak');
+ expect(repair).not.toContain('Only for third-order slots');
 });

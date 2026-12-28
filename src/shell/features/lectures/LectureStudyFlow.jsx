@@ -13,7 +13,7 @@ import * as dismissedMissesStore from '../../../stores/dismissedMisses.js';
 import {PracticeModeTabs} from './PracticeModeTabs.jsx';
 import { readyReserve } from "../../reserve/questionReserve.js";
 import { useReserveStatus } from "../../reserve/useQuestionReserveBuilder.js";
-import { instantFallbackQuestions } from "../../reserve/questionReserve.js";
+import { dueLectureReviews, instantFallbackQuestions } from "../../reserve/questionReserve.js";
 import { bankStatusLabel, useQuestionBankJob } from "../../reserve/cloudQuestionBank.js";
 import {repairTransferPlan,repairTransferPrompt,repairTransferRequest} from "../../../engine/repairTransfer.js";
 import {isIndependentAttempt} from '../../../engine/practiceAssistance.js';
@@ -975,6 +975,19 @@ export function LectureStudyFlow({
     };
     if (reserve.length) appendPrepared([]);
 
+    const recoverDueReviews = () => {
+      if (retestObjectives?.length || progressiveQuestions.length >= count || preparationRunRef.current !== runId) return;
+      const reviews = dueLectureReviews(priorQuestions, {
+        count, current: progressiveQuestions,
+        eligible: q => validReserve.has(q) && !questionRatingsStore.ratingFor(userId, q)?.sourceIssue
+          && ["second-order", "third-order"].includes(q.orderLevel)
+          && adaptivePlan.some(o => isReusableForObjective(q, o))
+      });
+      if (reviews.length) {
+        appendPrepared(reviews);
+        setObjectiveNotice(`Added ${reviews.length} due review${reviews.length === 1 ? "" : "s"} from this lecture. These are repeat questions and do not count as fresh retests.`);
+      }
+    };
     let preparationDeps;
     try {
       preparationDeps = await questionPreparationDeps(callAIJSON);
@@ -983,7 +996,9 @@ export function LectureStudyFlow({
       if (preparationRunRef.current === runId) {
         setBusy("");
         setQuizPreparation(null);
-        setError(preparationErrorMessage(error));
+        recoverDueReviews();
+        if (!progressiveQuestions.length) setError(preparationErrorMessage(error));
+        else if (progressiveQuestions.length < count) setPendingQuiz({ sessionId: quizMetaRef.current?.id, questions: [...progressiveQuestions], count, difficulty, reason: preparationErrorMessage(error) });
       }
       return;
     }
@@ -1055,6 +1070,9 @@ export function LectureStudyFlow({
     ), preparationBudget, controller.signal, "Quiz preparation").catch(error => recoverPreparationFailure(currentJob,error)));
     const result = await job.promise;
     if (preparationRunRef.current !== runId) return;
+    // A cancelled job may have saved a batch just before the last callback.
+    if (result.questions?.length && progressiveQuestions.length < count) appendPrepared(result.questions);
+    if ((result.incomplete || result.error) && !controller.signal.aborted) recoverDueReviews();
     // The outer deadline can finish before cancelled jobs deliver their last
     // progress callback. Invalidate this run before clearing the UI so a late
     // callback cannot resurrect the spinner or append questions to the session.
@@ -1070,13 +1088,12 @@ export function LectureStudyFlow({
       setActiveRequestedCount(count);
       if (quizMetaRef.current) {
         const reason = preparationErrorMessage(result.reason || result.error, "Remaining questions did not pass review.");
-        quizMetaRef.current = { ...quizMetaRef.current, originalRequestedCount: count, requestedCount: count, preparationShortfall: reason };
+        quizMetaRef.current = { ...quizMetaRef.current, originalRequestedCount: count, requestedCount: count, preparationShortfall: progressiveQuestions.length < count ? reason : null };
         lectureQuizSessionsStore.save(userId, quizMetaRef.current);
       }
       if (progressiveQuestions.length < count) {
         const reason = preparationErrorMessage(result.reason || result.error, "Remaining questions did not pass review.");
         setPendingQuiz({ sessionId: quizMetaRef.current?.id, questions: [...progressiveQuestions], count, difficulty, reason });
-        setObjectiveNotice("");
       }
       return;
     }
@@ -1101,23 +1118,6 @@ export function LectureStudyFlow({
       setQuizPreparation(null);
       if (progressiveQuestions.length) {
         retainPartialQuiz(progressiveQuestions, result.reason || result.error);
-        return;
-      }
-      // Saved questions are an offline/error fallback, never the default path. Reusing them
-      // before generation made a requested harder round repeat the exact prior quiz.
-      const matching = reserve.filter((q) =>
-        hasReusableQuestionReview(q) &&
-        q.generationMode !== "grounded-fallback" &&
-        (q.generationVersion || "v2") === generationVersion &&
-        generatedQuestionsStore.isQuestionUnseen(q) && !previouslyPresented.has(q.stem) &&
-        validReserve.has(q) &&
-        String(q?.difficulty || "").toLowerCase() === difficulty &&
-        (!quizObjectives.length || q.objectiveIds?.length)
-      );
-      if (matching.length >= count) {
-        startQuizSession([...matching].sort(() => Math.random() - 0.5).slice(0, count));
-        setAdHocQuiz(true);
-        setQuizPreparation(null);
         return;
       }
       if (lecture?.id && result.questions?.length) {
@@ -1333,7 +1333,7 @@ export function LectureStudyFlow({
     const stoppedShort = adHocQuiz && !quizPreparation && activeRequestedCount > questions.length;
     return (
       <div className="p-5">
-        {objectiveNotice && !stoppedShort && <div role="status" className="mb-3 rounded-lg border border-accent bg-bg-elevated p-3 text-sm text-text-2">{objectiveNotice}</div>}
+        {objectiveNotice && <div role="status" className="mb-3 rounded-lg border border-accent bg-bg-elevated p-3 text-sm text-text-2">{objectiveNotice}</div>}
         <div className="mb-3 flex items-center justify-between gap-3">
           <button
             onClick={() => {

@@ -98,3 +98,16 @@ it('accepts trusted school-question evidence when a learner has not marked it un
  expect(verifyReasoningReview({reasoning},question,cfg)).toMatchObject({status:'verified',sourceBasis:'trusted-school-question'});
  expect(verifyReasoningReview({reasoning},question,{...cfg,examples:cfg.examples.map(example=>({...example,factualAuthority:false}))})).toBeNull();
 });
+
+it("requires two lecture quotes and objective alignment for integration above the verb profile", () => {
+  const sourceQuotes = ["The first affected relay receives the signal from the input.", "This relay in turn activates the downstream target."];
+  const cfg = {lectureText:sourceQuotes.join(" "),requireReasoningAudit:true,requireBlindKeyCheck:true,
+    objectives:[{id:"a",bloom_level:2,_targetOrder:"third-order"}]};
+  const question = {objectiveIds:["a"]};
+  const review = {objectiveAligned:true,reasoning:{orderLevel:"third-order",steps:["Identify input","Infer relay","Predict output"],
+    sourceQuotes,allStepsRequired:true,connectedChain:true,singleEndpoint:true,choiceShortcut:false}};
+  expect(verifyReasoningReview(review,question,cfg)?.orderLevel).toBe("third-order");
+  expect(verifyReasoningReview({...review,objectiveAligned:false},question,cfg)).toBeNull();
+  expect(verifyReasoningReview(review,question,{...cfg,requireBlindKeyCheck:false})).toBeNull();
+  expect(verifyReasoningReview(review,question,{...cfg,lectureText:sourceQuotes[0],atoms:[{content:sourceQuotes[1]}]})).toBeNull();
+});

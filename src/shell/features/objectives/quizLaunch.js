@@ -685,7 +685,7 @@ export async function startObjectiveQuiz(args, deps = {}) {
     const evidenceAtoms = atoms.length
       ? relevantAtoms.slice(0, selectedIds.size ? Math.max(12, config.count * 4) : Math.max(1, config.count))
       : [];
-    const result = await generateMcqs({ ...config, atoms: evidenceAtoms, linkedConceptTargets: linkedTargets, focusNotes: [config.focusNotes, linkedConceptInstruction(linkedTargets)].filter(Boolean).join("\n\n"), generationVersion: args.generationVersion }, deps);
+    const result = await generateMcqs({ ...config, focusedLectureDraft: Boolean(args.focusedLectureDraft && hasText), atoms: evidenceAtoms, linkedConceptTargets: linkedTargets, focusNotes: [config.focusNotes, linkedConceptInstruction(linkedTargets)].filter(Boolean).join("\n\n"), generationVersion: args.generationVersion }, deps);
     result.questions = (result.questions || []).map(question => bindReviewedRelationships(attributeLinkedConcept(question, linkedTargets),config));
     result.questions=result.questions.filter(question=>{
       const objective=config.objectives.find(o=>question.objectiveIds?.includes(o.id));
@@ -872,7 +872,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
   let providerStopped = false;
   // Start planning once. Only dependent integration batches wait for it.
   const integration = o => o._targetOrder === "third-order";
-  const planning = contextConfig && allocationPlan.some(integration) && typeof boundedDeps.callAIJSON === "function"
+  const planning = contextConfig && !deps.isLocalPreparation?.() && allocationPlan.some(integration) && typeof boundedDeps.callAIJSON === "function"
     ? planThirdOrderQuestions({ ...contextConfig, objectives: allocationPlan }, boundedDeps.callAIJSON, { signal: deps.signal })
       .then(writerIntegrationPlans => ({
         writerIntegrationPlans,
@@ -952,7 +952,10 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
         && accepted.length + (args.initialQuestions || []).length > 0
         && remaining === 1;
       const starter = attempt === 1 && !(args.initialQuestions || []).length && Number(activePolicy.starterBatchSize) > 0;
-      const draftSize = focusedRefill ? 1 : starter ? Math.min(activeBatchSize, Math.floor(Number(activePolicy.starterBatchSize))) : activeBatchSize;
+      // Local writers regularly repeated the first objective across mixed batches.
+      const singleLocal = deps.isLocalPreparation?.() && enforceAllocation &&
+        allocationPlan.length > 1 && attemptLimit() - attempt + 1 >= remaining;
+      const draftSize = focusedRefill || singleLocal ? 1 : starter ? Math.min(activeBatchSize, Math.floor(Number(activePolicy.starterBatchSize))) : activeBatchSize;
       const crossTurn = Boolean(crossPartner) && !focusedRefill && crossObtained + crossReserved < crossNeeded && crossAttempts < 2;
       const turnSize = crossTurn ? Math.max(1, Math.min(draftSize, crossNeeded - crossObtained - crossReserved)) : draftSize;
       const allocationOffset = ((attempt - 1) * batchSize) % Math.max(1, allocationPlan.length);
@@ -972,7 +975,13 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
       // A capable batched reviewer can compare a few alternatives for the last
       // slots in one startup. Reserve only real slots, never the spare drafts.
       const spareCandidates = focusedRefill || requested - accepted.length > batchSize ? 0 : Math.min(2, Math.max(0, Math.floor(Number(deps.prepareSpareCandidates) || 0)));
-      const candidateCount = Number(deps.reviewBatchSize) > 1 && attempt > 1
+      // Compare two different routes in one pass for a difficult integration slot.
+      // Reserve only the real slot. The same independent checks apply to both.
+      const compareRoutes = deps.integrationAlternative && !crossTurn && !deps.isLocalPreparation?.()
+        && enforceAllocation && batchCount === 1 && integration(batchAllocation[0])
+        && !batchAllocation[0]._targetPartIds?.length && !args.schoolVariantTargets?.length
+        && !batchAllocation[0]._strictTransfer && Number(deps.reviewBatchSize) >= 2;
+      const candidateCount = compareRoutes ? 2 : Number(deps.reviewBatchSize) > 1 && attempt > 1
         ? Math.min(ATOM_QUIZ_CAP, batchCount + spareCandidates) : batchCount;
       const candidateAllocation = batchAllocation.map(objective => ({ ...objective }));
       for (let extra = batchCount; enforceAllocation && extra < candidateCount; extra += 1) {
@@ -1007,6 +1016,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
         : "";
       const draftArgs = {
         ...args,
+        focusedLectureDraft: Boolean(args.lectureIdHint && !crossTurn),
         conceptCoverageQuestions: [...(args.initialQuestions || []), ...accepted],
         atoms: rotate(sourceAtoms),
         objectives: enforceAllocation ? candidateAllocation : rotate((args.objectives || []).filter(o => !unsupportedObjectiveIds.has(String(o.id || o.code)))),
@@ -1034,7 +1044,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
       const draft = async () => {
         if (planning && (!enforceAllocation || candidateAllocation.some(integration))) {
           const planned = await planning;
-          if (planned.error) return { questions: [], error: planned.error };
+          if (planned.error && (deps.signal?.aborted || isProviderFailure(planned.error))) return { questions: [], error: planned.error };
           draftArgs.writerIntegrationPlans = planned.writerIntegrationPlans;
           if (!crossTurn) draftArgs.lectureQuestionContext = planned.lectureQuestionContext;
         }

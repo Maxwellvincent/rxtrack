@@ -14,7 +14,7 @@ import {GENERATED_QUESTION_CONTRACT,QUESTION_CHOICE_CONTRACT,QUESTION_CONTRACT_V
 import * as sourceUseStore from "../stores/sourceUse.js";
 import { allowedGenerationExamples, trustedSchoolEvidence } from "./sourceUse.js";
 import { buildBlindSolvePrompt, blindSolveIssue } from "./blindQuestionSolve.js";
-import { buildLocalMcqPrompt, buildLocalAuditPrompt } from "./localQuestionPrompts.js";
+import { advancedDraftPrompt, buildLocalMcqPrompt, buildLocalAuditPrompt } from "./localQuestionPrompts.js";
 import { discriminationIssue, verifiedDiscrimination, DISCRIMINATION_REVIEW_CONTRACT, discriminationSetField } from "./questionDiscrimination.js";
 import { QUESTION_REUSE_REVIEW_POLICY } from "./questionReuse.js";
 import { objectiveAlignmentIssue, objectiveOwnershipPrompt, refileToReviewedObjective } from "./objectiveOwnership.js";
@@ -559,7 +559,7 @@ export async function generateMcqs(cfg = {}, deps = {}) {
       ...(deps.aiOptions || {}),
       throwOnError: true,
       localPrompt: buildMcqPrompt({ ...cfg, promptProfile: 'local' }),
-      localMaxTokens:cfg.blindSourceReview ? Math.max(1800,((cfg.objectives||[]).some(o=>(o._targetOrder||o._transferOrder)==='third-order')?1600:1000)*(cfg.count || 1)) : maxTokens,
+      localMaxTokens:cfg.requireReasoningAudit && !cfg.blindSourceReview ? Math.min(maxTokens, 450 + 950 * (cfg.count || 1)) : cfg.blindSourceReview ? Math.max(1800,((cfg.objectives||[]).some(o=>(o._targetOrder||o._transferOrder)==='third-order')?1600:1000)*(cfg.count || 1)) : maxTokens,
     }));
     if (result?.error) return { error: preparationErrorMessage(result.error), questions: [] };
     const candidates = questionCandidates(result);
@@ -1102,7 +1102,7 @@ export function buildQuestionAuditPrompt(questions,cfg={}){
 }
 function buildQuestionAuditPromptBase(questions, cfg = {}) {
   cfg = schoolCalibratedConfig(cfg);
-  if (cfg.promptProfile === "local") return buildLocalAuditPrompt(questions.map(auditQuestionPayload), cfg)+connectionReviewPrompt(cfg.relationshipTargets);
+  if (cfg.promptProfile === "local" || (cfg.promptProfile === "compact" && usesAdvancedDraft(cfg) && !cfg.examples?.length && !cfg.relationshipTargets?.length && !cfg.linkedConceptTargets?.length)) return buildLocalAuditPrompt(questions.map(auditQuestionPayload), cfg)+connectionReviewPrompt(cfg.relationshipTargets);
   if (cfg.promptProfile === "compact") return buildCompactAuditPrompt(questions, cfg)+connectionReviewPrompt(cfg.relationshipTargets);
   const objectives = (cfg.objectives || []).map((objective) => ({
     id: String(objective.id || objective.code || ""),
@@ -1152,6 +1152,18 @@ function buildQuestionAuditPromptBase(questions, cfg = {}) {
 }
 
 export function buildRepairPrompt(items, cfg = {}) {
+  if (usesAdvancedDraft(cfg) && items.length) {
+    const targets = items.map(({question}) => cfg.objectives.find(o =>
+      question.objectiveIds?.length === 1 && question.objectiveIds[0] === (o.id || o.code)));
+    if (targets.every(Boolean)) {
+      const focused = { ...cfg, count: items.length, objectives: targets.map(o => ({ ...o, _targetQuestionCount: 1 })) };
+      const draft = advancedDraftPrompt(focused, selectStyleExemplars(cfg.examples || [], 3, cfg.difficulty, focused));
+      if (draft) return draft + "\nRepair only these rejected slots in order. Correct every listed issue using the evidence above. Keep the assigned depth. Replace any clue that gives away an intermediate. Return only repaired questions in the specified writer format.\n" +
+        JSON.stringify(items.map(({question,issues,reviewRationale}) => ({
+          stem: question.stem, choices: question.choices, issues, reviewRationale
+        })));
+    }
+  }
   const integration = thirdOrderConstructionPrompt(cfg);
   const depthRepair = integration && items.some(item => item.issues?.includes("order_level_mismatch"))
     ? "For a rejected third-order item, rebuild the lead-in and choices if needed. Preserve the objective. Infer the hidden intermediate from the presenting features, then ask for a NEW consequence that depends on it. Remove clues that already state that consequence or identify the intermediate directly. This takes priority over preserving a flawed endpoint or key.\n"
@@ -1419,13 +1431,32 @@ export async function auditGeneratedQuestions(questions, cfg = {}, deps = {}) {
         try {
           let result = await reviewer(AUDIT_SYSTEM, buildQuestionAuditPrompt(group, cfg), { reviews: [] }, (deps.auditMaxTokens || 1600) * group.length, undefined, undefined,
             {localPrompt:buildQuestionAuditPrompt(group,{...cfg,promptProfile:'local'})});
+          // Re-request missing verdicts only. Never redraft a good question
+          // merely because another item in its batch had malformed JSON.
+          if (usesAdvancedDraft(cfg) && Array.isArray(result?.reviews)) {
+            for (const [index, question] of group.entries()) {
+              if (result.reviews.some(entry => entry?.index != null && Number(entry.index) === index)) continue;
+              try {
+                const single = await reviewer(AUDIT_SYSTEM, buildQuestionAuditPrompt([question], cfg),
+                  {reviews: []}, deps.auditMaxTokens || 1600, undefined, undefined,
+                  {localPrompt: buildQuestionAuditPrompt([question], {...cfg, promptProfile: "local"})});
+                const verdict = single?.reviews?.find(entry => entry?.index === 0);
+                if (verdict) result = {...result, reviews: [...result.reviews, {...verdict, index}]};
+              } catch (error) {
+                if (deps.signal?.aborted) throw error;
+                // Absence remains a rejection. Preserve all completed sibling reviews.
+                break;
+              }
+            }
+          }
           const incomplete = group.map((question,index)=>({question,index,review:result?.reviews?.find(entry=>Number(entry.index)===index)}))
             .filter(({question,review})=>review?.approved===true && (!cfg.requireReasoningAudit || verifyReasoningReview(review,question,cfg))
-              && objectiveAlignmentIssue(review,question,cfg)==="unverified_objective_alignment");
+              && (objectiveAlignmentIssue(review,question,cfg)==="unverified_objective_alignment" ||
+                (usesAdvancedDraft(cfg) && discriminationIssue(review,question,cfg)==="unverified_discriminator")));
           if(incomplete.length){
            try {
             const correction = await reviewer(AUDIT_SYSTEM,
-              `${buildQuestionAuditPrompt(incomplete.map(row=>row.question),cfg)}\nPREVIOUS REVIEW FAILED DETERMINISTIC VERIFICATION: ${JSON.stringify(incomplete.map(({review},index)=>({...review,index})))}\nRe-audit only these unchanged items. Supply complete objectiveAlignment fields, including bestSourceObjectiveCode and whyAssignedOverNeighbor. Quote the exact assigned clause. Reject a genuine mismatch; missing fields are not approval. Return local indexes for this subset.`,
+              `${buildQuestionAuditPrompt(incomplete.map(row=>row.question),cfg)}\nPREVIOUS REVIEW FAILED DETERMINISTIC VERIFICATION: ${JSON.stringify(incomplete.map(({review},index)=>({...review,index})))}\nRe-audit only these unchanged items. Copy the exact text of the strongest competing option and one exact contiguous decisive stem clue into discrimination. Supply complete objectiveAlignment fields, including bestSourceObjectiveCode and whyAssignedOverNeighbor. Quote the exact assigned clause. Reject a genuine mismatch; missing fields are not approval. Return local indexes for this subset.`,
               {reviews:[]},(deps.auditMaxTokens || 1600)*incomplete.length, undefined, undefined, {localPrompt:buildQuestionAuditPrompt(incomplete.map(row=>row.question),{...cfg,promptProfile:'local'})});
             const replacements=new Map(incomplete.map((row,index)=>[row.index,correction?.reviews?.find(entry=>Number(entry.index)===index)]));
             result={...result,reviews:(result?.reviews || []).map(review=>replacements.has(Number(review.index))
@@ -1466,10 +1497,12 @@ export async function auditGeneratedQuestions(questions, cfg = {}, deps = {}) {
           const partialQuoteMatch = quoted.some(q => q.length >= 16 && factualSource.includes(q))
             && quoted.some(q => q.length < 16 || !factualSource.includes(q));
           const missingOwnership=review?.approved===true && (!cfg.requireReasoningAudit || verifyReasoningReview(review,question,cfg)) && objectiveAlignmentIssue(review,question,focused)==="unverified_objective_alignment";
-          if (missingOwnership || (cfg.requireReasoningAudit && review?.approved === true && partialQuoteMatch && !verifyReasoningReview(review, question, cfg))) {
+          const missingClue = usesAdvancedDraft(focused) && review?.approved === true &&
+            verifyReasoningReview(review,question,focused) && discriminationIssue(review,question,focused)==="unverified_discriminator";
+          if (missingOwnership || missingClue || (cfg.requireReasoningAudit && review?.approved === true && partialQuoteMatch && !verifyReasoningReview(review, question, cfg))) {
             // One correction attempt, never fuzzy-match or silently approve an
             // unsupported quotation. The full question must still pass review.
-            result = await reviewer(AUDIT_SYSTEM, `${prompt}\nPREVIOUS REVIEW FAILED DETERMINISTIC VERIFICATION:\n${JSON.stringify(review)}\nRe-audit this item. Supply the explicit objectiveAligned verdict and complete objectiveAlignment fields, including bestSourceObjectiveCode and whyAssignedOverNeighbor when source neighbors are present. An incomplete review is not approval; reject a genuine objective mismatch instead of forcing the assigned ID. Copy only exact contiguous source text, including table separators; do not merge columns or paraphrase. Check every sourceQuote against the supplied source. If the source or required reasoning cannot be verified, reject the item. Return one corrected review.`, { reviews: [] }, deps.auditMaxTokens || 1600, undefined, undefined, {localPrompt:buildQuestionAuditPrompt([question],{...focused,promptProfile:'local'})});
+            result = await reviewer(AUDIT_SYSTEM, `${prompt}\nPREVIOUS REVIEW FAILED DETERMINISTIC VERIFICATION:\n${JSON.stringify(review)}\nRe-audit this item. Copy alternativeText exactly and quote one decisive contiguous phrase from the final stem as stemClue. Supply the explicit objectiveAligned verdict and complete objectiveAlignment fields, including bestSourceObjectiveCode and whyAssignedOverNeighbor when source neighbors are present. An incomplete review is not approval; reject a genuine objective mismatch instead of forcing the assigned ID. Copy only exact contiguous source text, including table separators; do not merge columns or paraphrase. Check every sourceQuote against the supplied source. If the source or required reasoning cannot be verified, reject the item. Return one corrected review.`, { reviews: [] }, deps.auditMaxTokens || 1600, undefined, undefined, {localPrompt:buildQuestionAuditPrompt([question],{...focused,promptProfile:'local'})});
             review = result?.reviews?.find(entry => Number(entry.index) === 0);
           }
           if (review) {
@@ -1848,8 +1881,18 @@ Issue codes: incorrect_key, ambiguous_key, unsupported_fact, objective_mismatch,
 export function buildMcqPrompt(cfg = {}) {
   return buildBaseMcqPrompt(cfg)+ladderStepPrompt(cfg.objectives)+studyGuidePrompt(cfg.studyGuideRows)+reviewSourcePrompt(cfg.reviewSourceContext)+boardFactWriterPrompt(cfg);
 }
+function usesAdvancedDraft(cfg) {
+  return Boolean(cfg.focusedLectureDraft && cfg.requireReasoningAudit && cfg.lectureQuestionContext && cfg.objectives?.length && cfg.count <= 3 &&
+      !cfg.schoolVariantTargets?.length && !cfg.clinicalCorrelateLibrary?.length &&
+      !cfg.objectives.some(o => o._targetPartIds?.length || o._strictTransfer) && !cfg.blindSourceReview &&
+    cfg.objectives.every(o => ["second-order","third-order"].includes(o._targetOrder || o._transferOrder)));
+}
 function buildBaseMcqPrompt(cfg = {}) {
   cfg = schoolCalibratedConfig(cfg);
+  if (usesAdvancedDraft(cfg)) {
+    const draft = advancedDraftPrompt(cfg, selectStyleExemplars(cfg.examples || [], 3, cfg.difficulty, cfg));
+    if (draft) return draft;
+  }
   if ((cfg.objectives||[]).length && cfg.objectives.every(o=>(o._targetOrder||o._transferOrder)==='third-order') && cfg.writerIntegrationPlans?.length) {
     // Plan-first integration has one focused writing contract. Repeating the
     // general recall/application scaffolds here was pulling drafts back to

@@ -49,3 +49,10 @@ describe("stem clues joined with an ellipsis", () => {
     expect(verifiedDiscrimination(claim("a voice telling her she is a worthless sinner... organs are rotting as a punishment"), question)).toBeNull();
   });
 });
+
+it('requires a territory clue when both answer routes share the taught entry point',()=>{
+ const cfg={lectureText:'The dorsal spinocerebellar pathway enters via the inferior cerebellar peduncle. Fibers enter inferior cerebellar peduncle as cuneocerebellar pathway.'};
+ const item={stem:'A lesion interrupts the right inferior cerebellar peduncle. Which proprioceptive input is interrupted?', choices:{A:'Dorsal spinocerebellar tract',B:'Cuneocerebellar tract'}};
+ expect(discriminationIssue({approved:true},item,cfg)).toBe('ambiguous_choices');
+ expect(discriminationIssue({approved:true},{...item,stem:'Only the lower limb is affected. '+item.stem},cfg)).toBeNull();
+});

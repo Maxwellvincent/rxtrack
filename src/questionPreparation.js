@@ -27,7 +27,8 @@ export const QUESTION_PREPARATION_POLICY = Object.freeze({
   blindSourceReview: false,
   prepareSpareCandidates: 0,
   continueAfterEmptyRounds: true,
-  maxEmptyRounds: 3,
+  maxEmptyRounds: 2,
+  integrationAlternative: true,
   focusedRefill: true,
 });
 export const LOCAL_QUESTION_PREPARATION_POLICY = Object.freeze({
@@ -252,6 +253,15 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
   return {
     ...QUESTION_PREPARATION_POLICY,
     callAIJSON: routed, reviewAIJSON: routed,
+    // Give rejected drafts a different writer when both capable tiers exist.
+    // Keep the original review route, provider cooldowns and shared deadline.
+    repairAIJSON: (...params) => {
+      if (cloudAvailable && cloudTiers.includes("quality") && cloudTiers.includes("escalation")) {
+        const options = params[6] || {};
+        params[6] = { ...options, preferredQuestionTier: options.preferredQuestionTier === "escalation" ? "quality" : "escalation" };
+      }
+      return routed(...params);
+    },
     localFallbackAvailable: localAvailable,
     preparationPolicy: () => localAvailable
       && (!codexAvailable || Date.now() < limitDeadline())
