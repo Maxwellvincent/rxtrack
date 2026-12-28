@@ -731,10 +731,14 @@ export async function startObjectiveQuiz(args, deps = {}) {
 // for this objective from the supplied source (not that the item was unsafe).
 const UNREACHABLE_TARGET_ISSUES = new Set(["order_level_mismatch", "insufficient_reasoning_depth", "unverified_integration_depth", "connection_target_unverified", "allocation_or_reasoning_depth"]);
 export function countUnreachableTargetRejections(counts, rejections = []) {
+  // Alternate drafts and their repair share a round. One response cannot
+  // exhaust both attempts and silently change the very next writing target.
+  const affected = new Set();
   for (const rejection of rejections) {
     if (!(rejection?.issues || []).some(issue => UNREACHABLE_TARGET_ISSUES.has(issue))) continue;
-    for (const id of new Set((rejection.objectiveIds || []).map(String))) counts.set(id, (counts.get(id) || 0) + 1);
+    for (const id of rejection.objectiveIds || []) affected.add(String(id));
   }
+  for (const id of affected) counts.set(id, (counts.get(id) || 0) + 1);
   return counts;
 }
 /**
@@ -1096,7 +1100,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
         if (rejection.issues?.includes("writer_reported_shortfall") && rejection.rationale) writerShortfall = String(rejection.rationale).replace(/\s+/g, " ").trim().slice(0, 300);
         rejectionFeedback.push({ objectiveIds: rejection.objectiveIds || [], text: `Previous candidate rejected: ${String(rejection.rationale || "").slice(0, 600)}; issues: ${(rejection.issues || []).join(", ")}. Address this in a NEW ${challenge ? "causal problem" : "source-grounded school-style question"}; do not repeat the rejected route.` });
       }
-      countUnreachableTargetRejections(unreachableTargetCounts, result.rejections || []);
+      const roundRejections = [...(result.rejections || [])];
       if (result.failureKind === "source_shortfall") {
         const reportedIds = (result.rejections || [])
           .filter(rejection => rejection.issues?.includes("writer_reported_shortfall"))
@@ -1128,7 +1132,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
           const levels = ["first-order", "second-order", "third-order"];
           if (!target || !hasCurrentReasoningAudit(question) || (target._targetOrder && levels.indexOf(question.orderLevel) < levels.indexOf(target._targetOrder))) {
             reject("allocation_or_reasoning_depth");
-            if (target && hasCurrentReasoningAudit(question)) countUnreachableTargetRejections(unreachableTargetCounts, [{ objectiveIds: question.objectiveIds, issues: ["allocation_or_reasoning_depth"] }]);
+            if (target && hasCurrentReasoningAudit(question)) roundRejections.push({ objectiveIds: question.objectiveIds, issues: ["allocation_or_reasoning_depth"] });
             continue;
           }
         }
@@ -1174,6 +1178,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
       }
       consecutiveEmptyRounds = newlyAccepted.length ? 0 : consecutiveEmptyRounds + 1;
       if (enforceAllocation && accepted.length < requested) {
+        countUnreachableTargetRejections(unreachableTargetCounts, roundRejections);
         const relaxation = relaxUnreachableTargets(allocationPlan, unreachableTargetCounts);
         if (relaxation.relaxed.length) {
           allocationPlan = relaxation.plan;

@@ -8,14 +8,17 @@ describe("unreachable depth targets", () => {
     { id: "fine", _targetOrder: "second-order", _targetQuestionCount: 2 },
   ];
 
-  it("counts only depth/connection rejections per objective", () => {
+  it("counts alternate drafts only once per objective per round", () => {
     const counts = countUnreachableTargetRejections(new Map(), [
       { objectiveIds: ["differentiate"], issues: ["order_level_mismatch"] },
       { objectiveIds: ["differentiate"], issues: ["insufficient_reasoning_depth"] },
       { objectiveIds: ["management"], issues: ["connection_target_unverified"] },
       { objectiveIds: ["fine"], issues: ["incorrect_key"] },
     ]);
-    expect(Object.fromEntries(counts)).toEqual({ differentiate: 2, management: 1 });
+    expect(Object.fromEntries(counts)).toEqual({ differentiate: 1, management: 1 });
+    expect(relaxUnreachableTargets(plan, counts).relaxed).toEqual([]);
+    countUnreachableTargetRejections(counts, [{objectiveIds:["differentiate"], issues:["order_level_mismatch"]}]);
+    expect(relaxUnreachableTargets(plan, counts).relaxed).toEqual(["differentiate"]);
   });
 
   it("after two failures asks for a second-order item instead of stalling the quiz", () => {
