@@ -144,6 +144,11 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
       const stock = objectiveStock();
       const integrationOnly = stock.length >= 5 && integrationAttempts < Math.min(3, integrationTargets.length)
         && !stock.some(q => q.orderLevel === "third-order");
+      // A mixed reserve already has verified integration. A narrow lecture
+      // can run out of independent chains before it runs out of applications.
+      // Give each remaining objective a distinct application task after a stall.
+      const fillApplications = input.reserveOnly && stock.length < starterTarget &&
+        stock.some(q => q.orderLevel === "third-order") && emptyRounds > 0;
       const applicationOnly = applicationAttempts < 3 && stock.length >= starterTarget && !stock.some(q => q.orderLevel === "second-order");
       if (!integrationOnly && !applicationOnly && stock.length >= starterTarget && readyNow() >= target && !uncoveredConcepts().length) {
         if (new Set(stock.map(q => q.orderLevel)).size < 2) stopReason = "missing-order";
@@ -161,11 +166,14 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
       // once every concept has its questions.
       const conceptRound = focus.length > 0;
       const order = integrationOnly ? "third-order" : "second-order";
-      const roundObjectives = integrationOnly || applicationOnly
+      let roundObjectives = integrationOnly || applicationOnly
         ? [{ ...integrationTargets[((input.rotation || 0) + (integrationOnly ? integrationAttempts++ : applicationAttempts++)) % integrationTargets.length],
           _targetOrder: order, _transferOrder: order }]
         : conceptRound ? focus.map((concept) => conceptAsObjective(concept, lectureId))
           : reserveTargets(input.objectives, stock, Math.min(ROUND_SIZE, missing || target - readyNow()), round++ * 3);
+      if (fillApplications) {
+        roundObjectives = roundObjectives.map(o => ({ ...o, _targetOrder: "second-order", _transferOrder: "second-order" }));
+      }
       // One draft per linked objective per reserve round avoids asking the
       // writer for many variants of a single narrow chain at once.
       const batchSize = input.reserveOnly ? Math.min(ROUND_SIZE, roundObjectives.length) : ROUND_SIZE;
@@ -178,6 +186,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
             "Choose a different source relationship for each item. Withhold the inference. Do not give the crossing, route, mechanism or localization away in the stem.",
             "A lookup of two features in one table row is recognition. Use a change in conditions to test a consequence, or work backwards from a specific deficit.",
             "For integration, combine two distinct lecture rules. Ask for one downstream outcome. Vary only one distinction between close alternatives.",
+            ...(fillApplications ? ["Use a fresh application of one taught relationship per case. Vary the endpoint across objectives. Do not ask for a named syndrome or repeat earlier scenarios."] : []),
             ...rejectionNotes.slice(-3).map(n => "Avoid this previous draft error (feedback only, never source evidence): " + String(n.rationale || "").slice(0,240)),
           ].join("\n") : conceptFocusNote(focus),
           lectureTitle: input.lectureTitle || "Lecture", lectureText: input.lectureText, lectureIdHint: lectureId,
@@ -194,7 +203,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
             params[6] = { ...options, preferredQuestionTier: options.preferredQuestionTier === "escalation" ? "quality" : "escalation" };
             return callAIJSON(...params);
           },
-          ensureObjectiveParts: conceptRound || integrationOnly ? undefined : ensureObjectiveParts, maxPrepareAttempts: 2, prepareConcurrency: 2,
+          ensureObjectiveParts: conceptRound || integrationOnly || fillApplications ? undefined : ensureObjectiveParts, maxPrepareAttempts: 2, prepareConcurrency: 2,
           maxPreparationMs: Math.min(300_000, remaining),
           onAccepted: (batch) => {
             const tagged = batch.map((question) => {

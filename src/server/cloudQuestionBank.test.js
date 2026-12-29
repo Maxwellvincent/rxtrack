@@ -240,3 +240,20 @@ it("rotates three distinct integration targets and keeps application-only banks 
   expect(new Set(attempts).size).toBe(3);
   expect(result).toMatchObject({ status: "short", thirdOrder: 0, integrationAttempts: 3 });
 });
+
+it("recovers a stalled mixed reserve without relabeling any application as integration", async () => {
+  const existing = Array.from({length:14},question);
+  existing[0].orderLevel = "third-order";
+  const docs = new Map([
+    ["users/u1/kv/rxt-gen-questions-index-v2",{lec1:{parts:1,generatedAt:"2026-12-01"}}],
+    ["users/u1/kv/rxt-gen-questions-v2%3Alec1%3A0", existing],
+  ]);
+  prepareObjectiveQuiz.mockImplementation(async (args,deps)=>{
+    if (args.objectives.some(o=>o._targetOrder==="third-order")) return;
+    deps.onAccepted(args.objectives.map(o=>({...question(),objectiveIds:[o.id]})));
+  });
+  const result = await runQuestionBankJob({userId,input:{...input,reserveOnly:true,target:20},docs,
+    writeDoc:async(path,v)=>docs.set(path,v.data),providers,deadline:Date.now()+500000});
+  expect(result).toMatchObject({status:"ready",secondOrder:19,thirdOrder:1,added:6});
+  expect(prepareObjectiveQuiz).toHaveBeenCalledTimes(2);
+});

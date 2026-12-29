@@ -146,7 +146,9 @@ async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) 
   }
 
   if (result.spentUsd > 0) await spendRef.set({ usd: increment(result.spentUsd), calls: increment(result.calls), updatedAt: serverTimestamp() }, { merge: true });
-  const moving = result.added > 0 || result.stopReason === "time";
+  // A timeout without an accepted item must not monopolize a worker
+  // through ten identical retries. Resume it with the next daily rotation.
+  const moving = result.added > 0 || (!claimed.reserveOnly && result.stopReason === "time");
   const requeue = !claimed.singleRun && result.status !== "ready" && result.status !== "capped" && moving && claimed.runsToday < MAX_RUNS_PER_DAY;
   await ref.set({
     status: requeue ? "queued" : result.status, ...(requeue ? { runToken: token(), queuedAtMs: now() } : {}),
