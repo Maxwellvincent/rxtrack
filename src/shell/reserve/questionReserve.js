@@ -144,10 +144,19 @@ export function dueLectureReviews(pool, { count, current = [], eligible, now = D
 export function advancedReserve(pool, objectives, exclude = () => false) {
   const ids = objectives && new Set(objectives.map(o => String(o.id || o.code)));
   const seen = new Set();
+  const openings = new Set();
   return readyReserve(pool).filter(q => {
     const key = q.stem.trim().toLowerCase().replace(/\s+/g, " ");
     if (!key || seen.has(key) || exclude(q) || !["second-order", "third-order"].includes(q.orderLevel)
       || !q.objectiveIds?.some(id => id && !String(id).startsWith("concept:") && (!ids || ids.has(String(id))))) return false;
+    // A rewritten lead-in does not make a fresh case. Keep numbers and
+    // laterality intact, and leave short stems out of the opening check.
+    const words = key.match(/[\p{L}\p{N}]+/gu) || [];
+    if (words.length >= 28) {
+      const opening = words.slice(0, 18).join(" ");
+      if (openings.has(opening)) return false;
+      openings.add(opening);
+    }
     seen.add(key);
     return true;
   });

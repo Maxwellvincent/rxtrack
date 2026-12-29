@@ -215,8 +215,10 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
               const objectiveIds = synthetic ? linked.map(String) : question.objectiveIds;
               return { ...question, objectiveIds, preparedBy: "cloud-bank", ...(conceptId ? { conceptId } : {}) };
             });
-            const usable = conceptRound ? tagged : advancedReserve(locallyValidClinicalQuestions(tagged), roundObjectives)
+            const candidates = conceptRound ? tagged : advancedReserve(locallyValidClinicalQuestions(tagged), roundObjectives)
               .filter(q => !(integrationOnly || applicationOnly) || q.orderLevel === order);
+            const usable = conceptRound ? candidates :
+              advancedReserve([...objectiveStock(), ...candidates], input.objectives).filter(q => candidates.includes(q));
             const before = readyNow();
             generatedQuestions.addQuestions(userId, lectureId, usable);
             roundAdded += Math.max(0, readyNow() - before);

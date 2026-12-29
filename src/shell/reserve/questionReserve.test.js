@@ -128,3 +128,13 @@ it("balances a full adaptive selection while preserving in-progress questions", 
   expect(takePreparedQuiz(stock,2,preferred,1)).toEqual([stock[0],stock[2]]);
   expect(takePreparedQuiz(stock,2,preferred)).toEqual(preferred);
 });
+
+it("counts two long drafts sharing the same case opening only once", () => {
+  const opening = "A rural hospital pharmacy reports a near miss after two nurses identify an unexpected dosage discrepancy before medication administration.";
+  const item = ending => ({ reviewed:true, orderLevel:"third-order", objectiveIds:["o"], stem:opening+" "+ending });
+  const first = item("The director reprimands the pharmacist. What effect would this have on reporting?");
+  const duplicate = item("The director threatens dismissal. What is the most likely outcome for incident reporting?");
+  const fresh = { ...first,stem:first.stem.replace("hospital pharmacy","emergency department") };
+  expect(advancedReserve([first,duplicate,fresh])).toEqual([first,fresh]);
+  expect(advancedReserve([first,duplicate],undefined,q=>q===first)).toEqual([duplicate]);
+});
