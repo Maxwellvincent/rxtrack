@@ -119,7 +119,11 @@ export function stampQuestionOrders(questions = [], objectives = []) {
     const objective = (question?.objectiveIds || []).map((id) => byId.get(String(id))).find(Boolean) || (objectives.length === 1 ? objectives[0] : null);
     const profile = objectiveOrderProfile(objective || {});
     const classified = classifyQuestionOrder(question, objective);
-    const orderLevel = profile.allowed.includes(classified) ? classified : profile.primary;
+    // Preserve the draft's integration claim for an explicit transfer task.
+    // A low Bloom verb must not relabel it before the independent review.
+    // verifyReasoningReview still requires two distinct source rules.
+    const integrationDraft = objective?._targetOrder === "third-order" && classified === "third-order";
+    const orderLevel = integrationDraft || profile.allowed.includes(classified) ? classified : profile.primary;
     return { ...question, orderLevel, bloomLevel: profile.bloomLevel };
   });
 }

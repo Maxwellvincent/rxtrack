@@ -111,3 +111,11 @@ it("requires two lecture quotes and objective alignment for integration above th
   expect(verifyReasoningReview(review,question,{...cfg,requireBlindKeyCheck:false})).toBeNull();
   expect(verifyReasoningReview(review,question,{...cfg,lectureText:sourceQuotes[0],atoms:[{content:sourceQuotes[1]}]})).toBeNull();
 });
+
+it("keeps a requested integration claim through review without upgrading application drafts", () => {
+  const target = { id: "path", objective: "Describe the origins and routes of afferent pathways", _targetOrder: "third-order" };
+  const draft = { objectiveIds: ["path"], orderLevel: "third-order", stem: "A pathway is interrupted. Which downstream combination follows?" };
+  expect(stampQuestionOrders([draft], [target])[0].orderLevel).toBe("third-order");
+  expect(stampQuestionOrders([{ ...draft, orderLevel: "second-order" }], [target])[0].orderLevel).toBe("second-order");
+  expect(verifyReasoningReview({ approved: true }, draft, { objectives: [target] })).toBeNull();
+});
