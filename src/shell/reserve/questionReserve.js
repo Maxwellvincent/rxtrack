@@ -176,7 +176,7 @@ export function reserveTargets(objectives, stock, size, rotation = 0) {
 
 // Fill any remaining regular practice slots from the same lecture. Prefer
 // unused objectives and interleave integration without discarding valid stock.
-export function takePreparedQuiz(stock, count, seed = []) {
+export function takePreparedQuiz(stock, count, seed = [], protectedCount = seed.length) {
   const selected = seed.slice(0, count);
   const key = q => q.stem.trim().toLowerCase().replace(/\s+/g, " ");
   const seen = new Set(selected.map(key));
@@ -190,6 +190,15 @@ export function takePreparedQuiz(stock, count, seed = []) {
     selected.push(next);
     seen.add(key(next));
     used.set(next.objectiveIds[0], (used.get(next.objectiveIds[0]) || 0) + 1);
+  }
+  // Adaptive preferences can otherwise fill every seat with application.
+  // Never replace a question from a session already in progress.
+  if (count >= 2 && selected.length === count && protectedCount < count) {
+    for (const order of ["second-order", "third-order"]) {
+      if (selected.some(q => q.orderLevel === order)) continue;
+      const replacement = stock.find(q => q.orderLevel === order && !seen.has(key(q)));
+      if (replacement) selected[count - 1] = replacement;
+    }
   }
   return selected;
 }

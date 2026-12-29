@@ -51,13 +51,13 @@ function validateInput(data) {
  * Callable. Saves the lecture snapshot and queues a run unless the bank is
  * already full or a run is in progress. Returns the job's status.
  */
-async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), assertAllowed }) {
+async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), assertAllowed, reserveOnly = false }) {
   assertAllowed(req);
   const uid = req.auth.uid;
   const { encodeDocId, bankTarget } = loadEngine();
   const { input, json } = validateInput(req.data);
-  const target = bankTarget(input.objectives);
-  const inputPath = `question-bank-jobs/${uid}/${encodeDocId(input.lectureId)}.json`;
+  const target = reserveOnly ? 20 : bankTarget(input.objectives);
+  const inputPath = `question-bank-jobs/${uid}/${encodeDocId(input.lectureId)}${reserveOnly ? ".reserve" : ""}.json`;
   await bucket.file(inputPath).save(json, { contentType: "application/json", resumable: false });
 
   const ref = db.doc(jobPath(uid, input.lectureId, encodeDocId));
@@ -66,13 +66,14 @@ async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), a
     const job = snap.exists ? snap.data() : {};
     const running = job.status === "running" && now - (Number(job.startedAtMs) || 0) < STUCK_RUN_MS;
     // A bank is full once it meets its target and the last run found no uncovered concept (status "short").
-    const full = Number(job.ready) >= Math.max(target, Number(job.target) || 0) && job.status !== "short" && !req.data?.force;
+    const full = Number(job.ready) >= Math.max(target, Number(job.target) || 0) && !needsOrder(job) && job.status !== "short" && !req.data?.force;
     const day = dayKey(now);
     const runsToday = job.runsDay === day ? Number(job.runsToday) || 0 : 0;
     const base = {
       lectureId: input.lectureId, lectureTitle: String(input.lectureTitle || "").slice(0, 300), blockId: input.blockId || null,
-      target, inputPath, inputUpdatedAtMs: now, runsDay: day, runsToday,
+      target, inputPath, reserveOnly, ...(reserveOnly ? { reserveCheckedAtMs: now } : {}), inputUpdatedAtMs: now, runsDay: day, runsToday,
     };
+    if (reserveOnly && (running || job.status === "queued")) return { status: "active" };
     if (running || full || runsToday >= MAX_RUNS_PER_DAY) {
       tx.set(ref, base, { merge: true });
       return { status: running ? "running" : full ? "ready" : job.status || "short", ready: Number(job.ready) || 0, target };
@@ -134,7 +135,7 @@ async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) 
       set: (path, value) => { tx.set(db.doc(path), { data: value.data, updatedAt: serverTimestamp() }); },
     }));
     result = await loadEngine().runQuestionBankJob({
-      userId: uid, input: { ...input, target: claimed.target }, docs, writeDoc, transact, providers,
+      userId: uid, input: { ...input, target: claimed.target, reserveOnly: claimed.reserveOnly === true, rotation: claimed.integrationCursor || 0 }, docs, writeDoc, transact, providers,
       deadline: startedAtMs + RUN_DEADLINE_MS, spendCapUsd: remainingUsd, now,
       log: (...args) => logger.warn(...args),
     });
@@ -149,9 +150,10 @@ async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) 
   const requeue = !claimed.singleRun && result.status !== "ready" && result.status !== "capped" && moving && claimed.runsToday < MAX_RUNS_PER_DAY;
   await ref.set({
     status: requeue ? "queued" : result.status, ...(requeue ? { runToken: token(), queuedAtMs: now() } : {}),
+    integrationCursor: (claimed.integrationCursor || 0) + (result.integrationAttempts || 0),
     ready: result.ready, secondOrder: result.secondOrder, thirdOrder: result.thirdOrder, target: result.target, finishedAtMs: now(),
     lastError: result.error, lastRun: {
-      added: result.added, stopReason: result.stopReason, spentUsd: result.spentUsd, calls: result.calls,
+      integrationAttempts: result.integrationAttempts || 0, added: result.added, stopReason: result.stopReason, spentUsd: result.spentUsd, calls: result.calls,
       providerFailures: result.providerFailures, rejections: result.rejections, startedAtMs,
     },
   }, { merge: true });
@@ -159,15 +161,72 @@ async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) 
   return { ...result, requeue };
 }
 
+function needsOrder(job) {
+  return job.secondOrder != null && job.thirdOrder != null &&
+    (!job.secondOrder || !job.thirdOrder || job.secondOrder + job.thirdOrder < 20);
+}
+
+// Only the configured account participates. Read the same linked objectives and
+// lecture text as the browser. No guesses from titles or other blocks.
+async function discoverReserves({ db, bucket, uid, assertAllowed, now, logger, jobs }) {
+  const auth = { uid };
+  assertAllowed({ auth });
+  const { decodeDocId, selectBlockObjectives, selectLectureObjectives, lectureTextFrom } = loadEngine();
+  const blocks = {};
+  const root = "users/" + uid + "/";
+  for (const doc of (await db.collection(root + "objectives").get()).docs) {
+    const id = decodeDocId(doc.id).replace(/__s\d+$/, "");
+    (blocks[id] ??= []).push(...selectBlockObjectives({ [id]: doc.data().data }, id));
+  }
+  const known = new Map(jobs.filter(d => d.ref.path.startsWith(root)).map(d => [d.data().lectureId, d.data()]));
+  const rows = [];
+  let unlinked = 0, queued = 0, missingText = 0;
+  const lectures = await db.collection(root + "lectures").select("data", "blockId").get();
+  for (const doc of lectures.docs) {
+    const { data: lecture, blockId } = doc.data();
+    if (!lecture?.id || lecture.mergedInto || lecture.confirmation === "removed") continue;
+    const objectives = selectLectureObjectives(blocks[blockId], lecture);
+    if (!objectives.length) { unlinked++; continue; }
+    const job = known.get(lecture.id) || {};
+    if (job.status === "queued" || (job.status === "running" && now - job.startedAtMs < STUCK_RUN_MS)) continue;
+    if (job.status === "ready" && job.thirdOrder > 0 && !needsOrder(job) && now - job.finishedAtMs < 7 * 86400000) continue;
+    if (job.runsDay === dayKey(now) && job.runsToday > 0) continue;
+    rows.push({ doc, lecture, blockId, objectives, job });
+  }
+  // Rotate across blocks, favor near-complete banks and recent lectures on ties.
+  const priority = r => r.job.reserveCheckedAtMs || 0;
+  rows.sort((a,b) => priority(a) - priority(b) ||
+    Number(b.job.ready >= 20) - Number(a.job.ready >= 20) ||
+    String(b.lecture.lectureDate || "").localeCompare(String(a.lecture.lectureDate || "")));
+  for (const { doc, lecture, blockId, objectives } of rows) {
+    if (queued >= MAX_TOPUPS_PER_DAY) break;
+    try {
+      const source = (await doc.ref.get()).data();
+      const lectureText = lectureTextFrom({ ...source, meta: source.data });
+      if (!lectureText.trim()) { missingText++; continue; }
+      const input = { lectureId: lecture.id, lectureTitle: lecture.lectureTitle || lecture.title,
+        objectives, blockId, lectureText, atoms: source.atoms || [] };
+      const result = await enqueueQuestionBankHandler({ auth, data: { input, force: true } },
+        { db, bucket, assertAllowed, now, reserveOnly: true });
+      if (result.status === "queued") queued++;
+    } catch (error) {
+      logger.warn("reserve snapshot unavailable", { code: error.code || "invalid-input" });
+    }
+  }
+  logger.info("lecture reserve discovery", { queued, unlinked, missingText, candidates: rows.length });
+  return queued;
+}
+
 /** Scheduled. Re-queues lectures whose bank is still short, or whose run got stuck. */
-async function dailyQuestionBankTopUpHandler({ db, now = Date.now(), logger = console }) {
+async function dailyQuestionBankTopUpHandler({ db, bucket, uid, assertAllowed, now = Date.now(), logger = console }) {
   const snap = await db.collectionGroup("questionBankJobs").get();
-  let queued = 0;
+  let queued = uid ? await discoverReserves({ db, bucket, uid, assertAllowed, now, logger, jobs: snap.docs }) : 0;
   for (const doc of snap.docs) {
+    if (uid && doc.ref.path.startsWith("users/" + uid + "/")) continue;
     if (queued >= MAX_TOPUPS_PER_DAY) break;
     const job = doc.data() || {};
     const stuck = job.status === "running" && now - (Number(job.startedAtMs) || 0) > STUCK_RUN_MS;
-    if (!(REQUEUE_STATUSES.has(job.status) || stuck) || Number(job.ready) >= Number(job.target)) continue;
+    if (!(REQUEUE_STATUSES.has(job.status) || stuck || (job.status === "ready" && needsOrder(job))) || (Number(job.ready) >= Number(job.target) && !needsOrder(job))) continue;
     await doc.ref.set({ status: "queued", runToken: token(), queuedAtMs: now, runsDay: dayKey(now), runsToday: 0, singleRun: false }, { merge: true });
     queued += 1;
   }

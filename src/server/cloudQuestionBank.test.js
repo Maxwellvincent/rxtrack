@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../shell/features/objectives/quizLaunch.js", () => ({ prepareObjectiveQuiz: vi.fn(), selectExemplarsForBlock: () => [], selectClinicalExamplesForBlock: () => [], readClinicalAnalysesForBlock: () => [] }));
 vi.mock("../shell/features/objectives/objectivePartsLoader.js", () => ({ ensureObjectiveParts: vi.fn() }));
+vi.mock("../engine/mcq.js", () => ({ locallyValidClinicalQuestions: qs => qs }));
 vi.mock("../engine/questionReuse.js", () => ({ hasReusableQuestionReview: (question) => question.reviewed === true }));
 
 import { prepareObjectiveQuiz } from "../shell/features/objectives/quizLaunch.js";
@@ -54,7 +55,7 @@ describe("runQuestionBankJob", () => {
       const targets = args.objectives.filter((objective) => String(objective.id).startsWith("concept:"));
       if (!targets.length) {
         expect(args.objectives.every(o => ["second-order","third-order"].includes(o._transferOrder))).toBe(true);
-        deps.onAccepted(Array.from({ length: args.questionCount }, (_,i) => ({...question(), objectiveIds:[args.objectives[i%args.objectives.length].id]})));
+        deps.onAccepted(Array.from({ length: args.questionCount }, (_,i) => ({...question(), orderLevel:args.objectives[i%args.objectives.length]._targetOrder, objectiveIds:[args.objectives[i%args.objectives.length].id]})));
         return;
       }
       expect(args.focusNotes).toContain("CONCEPT COVERAGE");
@@ -226,4 +227,16 @@ describe("createChainCall", () => {
     const call = createChainCall([failing("a", "ollama-cloud HTTP 402"), failing("b", "anthropic HTTP 500")], createRoutingState());
     await expect(call("s", "p")).rejects.toMatchObject({ questionRouteExhausted: true, message: expect.stringMatching(/anthropic HTTP 500/) });
   });
+});
+
+it("rotates three distinct integration targets and keeps application-only banks short", async () => {
+  const attempts = [];
+  prepareObjectiveQuiz.mockImplementation(async (args, deps) => {
+    if (deps.preserveTargetOrder) attempts.push(args.objectives[0].id);
+    deps.onAccepted(Array.from({ length: args.questionCount }, question));
+  });
+  const result = await runQuestionBankJob({ userId, input: { ...input, reserveOnly: true, target: 20 },
+    docs: new Map(), writeDoc: async () => {}, providers, deadline: Date.now() + 540000 });
+  expect(new Set(attempts).size).toBe(3);
+  expect(result).toMatchObject({ status: "short", thirdOrder: 0, integrationAttempts: 3 });
 });

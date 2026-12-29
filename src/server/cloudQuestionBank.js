@@ -7,6 +7,7 @@
 // preloaded copy of the user's kv/state documents and collects their writes,
 // so saved questions land in exactly the format the app already reads
 // (rxt-gen-questions-v2 shards + rxt-gen-questions-index-v2).
+import { locallyValidClinicalQuestions } from "../engine/mcq.js";
 import { __setCloudBackendForTests, resetCloudStores } from "../stores/cloudBase.js";
 import * as generatedQuestions from "../stores/generatedQuestions.js";
 import { prepareObjectiveQuiz, readClinicalAnalysesForBlock, selectClinicalExamplesForBlock, selectExemplarsForBlock } from "../shell/features/objectives/quizLaunch.js";
@@ -109,7 +110,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
   const callAIJSON = createChainCall(providers.writer, state);
   const reviewAIJSON = createChainCall(providers.reviewer, state);
   const readyNow = () => readyCount(generatedQuestions.questionsForLecture(userId, lectureId));
-  const objectiveStock = () => advancedReserve(lectureQuestions(), input.objectives);
+  const objectiveStock = () => advancedReserve(locallyValidClinicalQuestions(lectureQuestions()), input.objectives);
   // School examples, clinical correlates and learner evidence come from the
   // user's own documents (preloaded above), exactly as the app reads them.
   const evidence = input.evidence || learnerEvidenceStore.read(userId);
@@ -118,7 +119,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
     atoms: input.atoms || [], examples: selectClinicalExamplesForBlock(exemplars, input.blockId),
     analyses: readClinicalAnalysesForBlock(userId, input.blockId), lecture: { id: lectureId, lectureTitle: input.lectureTitle }, lectureTitle: input.lectureTitle || "Lecture",
   });
-  let added = 0, emptyRounds = 0, stopReason = null, lastError = null, coldLevel = null;
+  let integrationAttempts = 0, added = 0, emptyRounds = 0, stopReason = null, lastError = null, coldLevel = null;
   let conceptInfo = { source: "objectives", concepts: [], built: false }, conceptSummary = null;
   let target = Number(input.target) || bankTarget(input.objectives);
   const lectureQuestions = () => generatedQuestions.questionsForLecture(userId, lectureId);
@@ -128,34 +129,43 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
   const rejectionNotes = [];
 
   try {
-    try { conceptInfo = await ensureLectureConcepts({ userId, lectureId, input, callAIJSON, now, log }); }
+    try { if (!input.reserveOnly) conceptInfo = await ensureLectureConcepts({ userId, lectureId, input, callAIJSON, now, log }); }
     catch (error) { lastError = error; stopReason = "spend-cap"; }
     // Every concept needs at least QUESTIONS_PER_CONCEPT reviewed questions,
     // including concepts no objective names.
     if (conceptInfo.source === "lecture") target = Math.min(BANK_MAX, Math.max(target, conceptInfo.concepts.length * QUESTIONS_PER_CONCEPT));
     const starterTarget = Math.min(target, RESERVE_FIRST);
-    let round = 0, triedIntegration = false;
-    // An older full bank can contain only application items. Give integration
-    // a dedicated paired-draft attempt, without an endless refill on rejection.
-    const needsIntegration = stock => !triedIntegration && stock.length >= 5 && !stock.some(q => q.orderLevel === "third-order");
-    while (!stopReason && (needsIntegration(objectiveStock()) || objectiveStock().length < starterTarget || readyNow() < target || uncoveredConcepts().length)) {
+    let round = 0, applicationAttempts = 0;
+    // Try a different objective if a particular lecture rule cannot support a chain.
+    // Bound the work even if the reviewer keeps rejecting every candidate.
+    const integrationTargets = reserveTargets(input.objectives, [], input.objectives.length)
+      .sort((a,b) => Number(b._targetOrder === "third-order") - Number(a._targetOrder === "third-order"));
+    while (!stopReason) {
+      const stock = objectiveStock();
+      const integrationOnly = stock.length >= 5 && integrationAttempts < Math.min(3, integrationTargets.length)
+        && !stock.some(q => q.orderLevel === "third-order");
+      const applicationOnly = applicationAttempts < 3 && stock.length >= starterTarget && !stock.some(q => q.orderLevel === "second-order");
+      if (!integrationOnly && !applicationOnly && stock.length >= starterTarget && readyNow() >= target && !uncoveredConcepts().length) {
+        if (new Set(stock.map(q => q.orderLevel)).size < 2) stopReason = "missing-order";
+        break;
+      }
       const remaining = deadline - now() - ROUND_RESERVE_MS;
       if (remaining < 60_000) { stopReason = "time"; break; }
       const history = generatedQuestions.questionsForAllLectures(userId);
       let roundAdded = 0, roundNotes = [];
-      const stock = objectiveStock();
-      const integrationOnly = needsIntegration(stock);
-      triedIntegration ||= integrationOnly;
-      const missing = integrationOnly ? 1 : Math.max(0, starterTarget - stock.length);
+      const missing = integrationOnly || applicationOnly ? 1 : Math.max(0, starterTarget - stock.length);
       const focus = missing ? [] : uncoveredConcepts().slice(0, CONCEPTS_PER_ROUND);
       // A concept round targets the uncovered concepts themselves. Passing every
       // objective (with its first-pass parts gate) let that gate reject each
       // concept-focused draft as "missed open part"; parts-first rounds resume
       // once every concept has its questions.
       const conceptRound = focus.length > 0;
-      const roundObjectives = integrationOnly
-        ? reserveTargets(input.objectives, stock, input.objectives.length).filter(o => o._targetOrder === "third-order").slice(0, 1)
-        : conceptRound ? focus.map((concept) => conceptAsObjective(concept, lectureId)) : reserveTargets(input.objectives, stock, Math.min(ROUND_SIZE, missing || target - readyNow()), round++ * 3);
+      const order = integrationOnly ? "third-order" : "second-order";
+      const roundObjectives = integrationOnly || applicationOnly
+        ? [{ ...integrationTargets[((input.rotation || 0) + (integrationOnly ? integrationAttempts++ : applicationAttempts++)) % integrationTargets.length],
+          _targetOrder: order, _transferOrder: order }]
+        : conceptRound ? focus.map((concept) => conceptAsObjective(concept, lectureId))
+          : reserveTargets(input.objectives, stock, Math.min(ROUND_SIZE, missing || target - readyNow()), round++ * 3);
       const difficulty = nextBankDifficulty({ lectureDifficulty: input.difficulty, byDifficulty, coldLevel });
       roundsByDifficulty[difficulty] = (roundsByDifficulty[difficulty] || 0) + 1;
       try {
@@ -170,7 +180,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
           avoidStems: history.map((question) => question.stem).filter(Boolean), avoidQuestions: history,
         }, {
           ...QUESTION_PREPARATION_POLICY,
-          callAIJSON, reviewAIJSON, preserveTargetOrder: integrationOnly,
+          callAIJSON, reviewAIJSON, preserveTargetOrder: integrationOnly || applicationOnly,
           repairAIJSON: (...params) => {
             const options = params[6] || {};
             params[6] = { ...options, preferredQuestionTier: options.preferredQuestionTier === "escalation" ? "quality" : "escalation" };
@@ -188,7 +198,8 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
               const objectiveIds = synthetic ? linked.map(String) : question.objectiveIds;
               return { ...question, objectiveIds, preparedBy: "cloud-bank", ...(conceptId ? { conceptId } : {}) };
             });
-            const usable = conceptRound ? tagged : advancedReserve(tagged, roundObjectives);
+            const usable = conceptRound ? tagged : advancedReserve(locallyValidClinicalQuestions(tagged), roundObjectives)
+              .filter(q => !(integrationOnly || applicationOnly) || q.orderLevel === order);
             const before = readyNow();
             generatedQuestions.addQuestions(userId, lectureId, usable);
             roundAdded += Math.max(0, readyNow() - before);
@@ -227,11 +238,11 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
 
   const saved = questionsFromDocs(docs, userId, lectureId);
   const ready = readyCount(saved);
-  const advanced = advancedReserve(saved, input.objectives);
+  const advanced = advancedReserve(locallyValidClinicalQuestions(saved), input.objectives);
   const thirdOrder = advanced.filter(q => q.orderLevel === "third-order").length;
   return {
-    status: advanced.length >= Math.min(target, RESERVE_FIRST) && ready >= target && !(conceptSummary?.source === "lecture" && conceptSummary.covered < conceptSummary.total) ? "ready" : stopReason === "spend-cap" ? "capped" : stopReason === "time" ? "partial" : "short",
-    ready, secondOrder: advanced.length - thirdOrder, thirdOrder, target, added, stopReason, byDifficulty, roundsByDifficulty, concepts: conceptSummary,
+    status: thirdOrder > 0 && advanced.length > thirdOrder && advanced.length >= Math.min(target, RESERVE_FIRST) && ready >= target && !(conceptSummary?.source === "lecture" && conceptSummary.covered < conceptSummary.total) ? "ready" : stopReason === "spend-cap" ? "capped" : stopReason === "time" ? "partial" : "short",
+    ready, integrationAttempts, secondOrder: advanced.length - thirdOrder, thirdOrder, target, added, stopReason, byDifficulty, roundsByDifficulty, concepts: conceptSummary,
     spentUsd: Number(state.spentUsd.toFixed(4)), calls: state.calls, providerFailures: state.failures,
     rejections, rejectionNotes, error: lastError ? String(lastError.message || lastError).slice(0, 400) : null,
   };
@@ -249,3 +260,6 @@ function questionsFromDocs(docs, userId, lectureId) {
   }
   return questions;
 }
+
+export { selectBlockObjectives, selectLectureObjectives } from "../shell/logic/objectives.js";
+export { lectureTextFrom } from "../shell/features/lectures/lectureStudy.js";

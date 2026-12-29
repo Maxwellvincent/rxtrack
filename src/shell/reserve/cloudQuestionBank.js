@@ -88,7 +88,9 @@ export function needsCloudEnqueue(job, now = Date.now(), advancedReady = null, i
     return now - (Number(job.finishedAtMs || job.inputUpdatedAtMs) || 0) > NOT_READY_PAUSE_MS;
   // Legacy banks can be full and still have no integration questions.
   // Try at most once per day rather than consuming capacity on every visit.
-  if (job.status === "ready" && integrationReady === 0 && advancedReady >= 5)
+  if (advancedReady >= 5 && (integrationReady === 0 || integrationReady === advancedReady) ||
+      (advancedReady == null && job.secondOrder != null && job.thirdOrder != null &&
+       (job.secondOrder === 0 || job.thirdOrder === 0 || job.secondOrder + job.thirdOrder < RESERVE_FIRST) && job.ready >= job.target))
     return now - (Number(job.finishedAtMs || job.inputUpdatedAtMs) || 0) > DAY_MS;
   if (Number(job.ready) >= Number(job.target) && Number(job.target) > 0) return false;
   return now - (Number(job.inputUpdatedAtMs) || 0) > REFRESH_INPUT_MS;
@@ -122,6 +124,9 @@ export function bankStatusLabel(job, ready) {
   const count = `Bank: ${Math.min(ready, job.target)}/${job.target} ready`;
   if (cloudBankActive(job)) return `${count} · building in the cloud`;
   if (job.status === "capped") return `${count} · paused for today's spending cap, resumes tomorrow`;
+  if (job.secondOrder != null && job.thirdOrder != null && ready >= RESERVE_FIRST &&
+      (!job.secondOrder || !job.thirdOrder))
+    return count + (job.thirdOrder ? " · needs second-order practice" : " · needs third-order practice");
   if (ready < job.target && (job.status === "short" || job.status === "failed")) return `${count} · topping up overnight`;
   return count;
 }

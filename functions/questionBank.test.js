@@ -133,3 +133,19 @@ describe("dailyQuestionBankTopUpHandler", () => {
     expect(db.docs.get("users/u1/questionBankJobs/a").singleRun).toBe(false);
   });
 });
+
+it("discovers only linked lectures for the configured account and queues the missing order", async () => {
+  const db = fakeDb({
+    "users/u1/lectures/a": { blockId:"b", data:{ id:"a" }, chunks:[{markdown:"lecture body"}] },
+    "users/u1/lectures/b": { blockId:"b", data:{ id:"b" }, chunks:[{markdown:"other"}] },
+    "users/u1/objectives/b": { data:[{id:"one",linkedLecId:"a",objective:"Explain the mechanism of the target process"}] },
+    "users/u1/questionBankJobs/a": { lectureId:"a",status:"ready",ready:20,target:20,secondOrder:20,thirdOrder:0 }
+  });
+  const collection = db.collection;
+  db.collection = path => ({...collection(path),select:()=>collection(path)});
+  const bucket = fakeBucket();
+  const result = await qb.dailyQuestionBankTopUpHandler({db,bucket,uid:"u1",assertAllowed:allow,logger:console});
+  expect(result.queued).toBe(1);
+  expect(db.docs.get("users/u1/questionBankJobs/a")).toMatchObject({status:"queued",reserveOnly:true,target:20});
+  expect(bucket.files.size).toBe(1);
+});

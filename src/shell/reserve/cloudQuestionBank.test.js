@@ -78,3 +78,10 @@ it("refreshes a previously full bank once verified stock is consumed, with a coo
   expect(needsCloudEnqueue(job, now + 1, 40, 1)).toBe(false);
   expect(needsCloudEnqueue({ ...job, finishedAtMs: now }, now, 19)).toBe(false);
 });
+
+it("does not treat a full single-order bank as complete", () => {
+  const job = { status:"short", target:20, ready:20, secondOrder:20, thirdOrder:0, finishedAtMs:now };
+  expect(needsCloudEnqueue(job, now)).toBe(false);
+  expect(needsCloudEnqueue(job, now + 2 * day)).toBe(true);
+  expect(bankStatusLabel(job,20)).toContain("needs third-order");
+});

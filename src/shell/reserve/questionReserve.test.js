@@ -120,3 +120,11 @@ it("queues older lectures beyond the recent window within this block only", () =
   const all = Array.from({ length: 30 }, (_, i) => lecture(String(i), { lectureDate: "2025-01-01" }));
   expect(reserveLectures([...all, lecture("elsewhere",{blockId:"x"})], { blockId:"b", now, includeOlder:true })).toEqual(all);
 });
+
+it("balances a full adaptive selection while preserving in-progress questions", () => {
+  const stock = ["second-order", "second-order", "third-order"].map((orderLevel,i) =>
+    ({stem:String(i), objectiveIds:["o"], orderLevel}));
+  const preferred = stock.slice(0,2);
+  expect(takePreparedQuiz(stock,2,preferred,1)).toEqual([stock[0],stock[2]]);
+  expect(takePreparedQuiz(stock,2,preferred)).toEqual(preferred);
+});

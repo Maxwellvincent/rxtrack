@@ -901,7 +901,7 @@ export function LectureStudyFlow({
     if (stocked.length === count && !retestObjectives?.length) {
       // A complete verified set must not depend on school examples, AI or a cross-lecture refill.
       const preferred = reserve.filter(q => seedQuestions.includes(q) || prepared.includes(q));
-      const full = takePreparedQuiz(prepared, count, preferred);
+      const full = takePreparedQuiz(prepared, count, preferred, seedQuestions.length);
       reserve.splice(0, reserve.length, ...full);
     }
     // After the first pass, keep the cross-lecture share free for newly written

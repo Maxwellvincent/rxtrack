@@ -602,6 +602,7 @@ const questionBank = require("./questionBank");
 const OLLAMA = defineSecret("OLLAMA_API_KEY");
 // Daily ceiling on estimated provider spend for the cloud question bank, all
 // lectures together. Override in functions/.env: QUESTION_BANK_DAILY_USD=20
+const BACKFILL_UID = defineString("QUESTION_BANK_BACKFILL_UID", { default: "" });
 const QUESTION_BANK_DAILY_USD = defineString("QUESTION_BANK_DAILY_USD", { default: "10" });
 // Ollama Cloud model that drafts questions (deepseek-v4-pro reviews). See questionBank.js.
 const QUESTION_BANK_WRITER = defineString("QUESTION_BANK_WRITER", { default: "deepseek-v4-pro" });
@@ -632,8 +633,8 @@ exports.processQuestionBankJob = onDocumentWritten(
   })
 );
 exports.dailyQuestionBankTopUp = onSchedule(
-  { schedule: "every day 05:00", timeZone: "America/New_York", timeoutSeconds: 300 },
-  () => questionBank.dailyQuestionBankTopUpHandler({ db: db(), logger })
+  { schedule: "every day 05:00", timeZone: "America/New_York", timeoutSeconds: 300, memory: "1GiB" },
+  () => questionBank.dailyQuestionBankTopUpHandler({ db: db(), bucket: bucket(), uid: BACKFILL_UID.value(), assertAllowed, logger })
 );
 
 // Mirrors struggleTasks content into focus-hud-lvm; see struggleTaskBridge.js.
