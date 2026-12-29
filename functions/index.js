@@ -613,8 +613,9 @@ exports.enqueueQuestionBank = onCall(
     throw new HttpsError("invalid-argument", error?.message || String(error));
   })
 );
+// The engine installs a process-wide store backend for the duration of one job.
 exports.processQuestionBankJob = onDocumentWritten(
-  { document: "users/{uid}/questionBankJobs/{jobId}", secrets: [OLLAMA, ANTHROPIC], memory: "2GiB", timeoutSeconds: 540, maxInstances: 3, retry: false },
+  { document: "users/{uid}/questionBankJobs/{jobId}", secrets: [OLLAMA, ANTHROPIC], memory: "2GiB", timeoutSeconds: 540, concurrency: 1, maxInstances: 3, retry: false },
   (event) => questionBank.processQuestionBankJobHandler({
     uid: event.params.uid,
     before: event.data?.before?.exists ? event.data.before.data() : null,

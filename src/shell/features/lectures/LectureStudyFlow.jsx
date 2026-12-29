@@ -11,7 +11,7 @@ import {MissedQuestions} from '../../../ui/MissedQuestions.jsx';
 import {missedQuestionGroups} from '../../../engine/missedQuestions.js';
 import * as dismissedMissesStore from '../../../stores/dismissedMisses.js';
 import {PracticeModeTabs} from './PracticeModeTabs.jsx';
-import { readyReserve } from "../../reserve/questionReserve.js";
+import { advancedReserve, takePreparedQuiz } from "../../reserve/questionReserve.js";
 import { useReserveStatus } from "../../reserve/useQuestionReserveBuilder.js";
 import { dueLectureReviews, instantFallbackQuestions } from "../../reserve/questionReserve.js";
 import { bankStatusLabel, useQuestionBankJob } from "../../reserve/cloudQuestionBank.js";
@@ -106,7 +106,7 @@ import {
   selectCandidates,
 } from "../../../lectureFigures.js";
 import { pendingQuizAction } from "./lectureQuizRetry.js";
-import { PREPARE_BATCH_SIZE, buildAdaptiveObjectivePlan, prepareObjectiveQuiz, readClinicalAnalysesForBlock, resolveDefaultDifficulty, selectClinicalExamplesForBlock, selectExemplarsForBlock } from "../objectives/quizLaunch.js";
+import { buildAdaptiveObjectivePlan, prepareObjectiveQuiz, readClinicalAnalysesForBlock, resolveDefaultDifficulty, selectClinicalExamplesForBlock, selectExemplarsForBlock } from "../objectives/quizLaunch.js";
 import { useQuestionBanks } from "../../hooks/useQuestionBanks.js";
 import { useQuestionBankMeta } from "../../hooks/useQuestionBankMeta.js";
 import * as mentalModelStore from "../../../stores/mentalModel.js";
@@ -164,12 +164,15 @@ function readLastWorkspace(){ try{ return globalThis.localStorage?.getItem(LAST_
 function writeLastWorkspace(value){ try{ globalThis.localStorage?.setItem(LAST_WORKSPACE_KEY,value); }catch{ /* storage unavailable */ } }
 
 /** "Bank: N/M ready" (cloud-built bank) or "⚡ N ready to go" (in-app reserve) for this lecture. */
-function ReserveLine({ userId, lectureId }) {
+function ReserveLine({ userId, lectureId, objectives }) {
   const reserveStatus = useReserveStatus();
   const bankJob = useQuestionBankJob(userId, lectureId);
   const pool = useStoreResource(generatedQuestionsStore, userId);
   if (!userId || !lectureId) return null;
-  const ready = readyReserve(pool.data?.[lectureId]?.questions || []).length;
+  const stock = advancedReserve(locallyValidClinicalQuestions(pool.data?.[lectureId]?.questions || []), objectives, q => Boolean(questionRatingsStore.ratingFor(userId, q)?.sourceIssue));
+  const integrations = stock.filter(q => q.orderLevel === "third-order").length;
+  const ready = stock.length;
+  if (ready) return <p className="text-xs text-text-2">⚡ {ready} ready · {ready - integrations} second-order · {integrations} third-order{reserveStatus.running?.lectureId === lectureId || ["queued","running"].includes(bankJob?.status) ? " · building more" : ""}</p>;
   const bankLabel = bankStatusLabel(bankJob, ready);
   if (bankLabel) return <p className="text-xs text-text-2">⚡ {bankLabel}</p>;
   const building = reserveStatus.running?.lectureId === lectureId;
@@ -824,10 +827,6 @@ export function LectureStudyFlow({
     setActiveRequestedCount(count);
     setPreparationDetails(null);
     const generationVersion = "v2";
-    if (schoolExamplesLoading) {
-      setError("Your uploaded school examples are still loading. Try again in a moment.");
-      return;
-    }
     try {
     setPendingQuiz(null);
     setBusy("Preparing quiz…"); setError(""); setObjectiveNotice("");
@@ -896,9 +895,18 @@ export function LectureStudyFlow({
         return true;
       })]
       .slice(0, count);
+    const prepared = !retestObjectives?.length ? advancedReserve(priorQuestions, quizObjectives,
+      q => !validReserve.has(q) || previouslyPresented.has(q.stem) || Boolean(questionRatingsStore.ratingFor(userId, q)?.sourceIssue)) : [];
+    const stocked = takePreparedQuiz(prepared, count, seedQuestions);
+    if (stocked.length === count && !retestObjectives?.length) {
+      // A complete verified set must not depend on school examples, AI or a cross-lecture refill.
+      const preferred = reserve.filter(q => seedQuestions.includes(q) || prepared.includes(q));
+      const full = takePreparedQuiz(prepared, count, preferred);
+      reserve.splice(0, reserve.length, ...full);
+    }
     // After the first pass, keep the cross-lecture share free for newly written
     // items; prepared questions are single-lecture and would otherwise fill it.
-    const crossEligible = !continuing && !retestObjectives?.length && Boolean(lecture?.id) && lectureCompletion(lectureObjectives, learnerEvidence.data || {}).complete;
+    const crossEligible = stocked.length < count && !continuing && !retestObjectives?.length && Boolean(lecture?.id) && lectureCompletion(lectureObjectives, learnerEvidence.data || {}).complete;
     const crossPlan = reserveWithCrossSlots(reserve, { count, crossSlots: crossEligible ? crossLectureCount(count, LECTURE_QUIZ_CROSS_SHARE) : 0, seedCount: seedQuestions.length });
     reserve.length = crossPlan.reserve.length;
     const originalSchoolItems = continuing ? schoolContinuationQuestions({
@@ -931,6 +939,15 @@ export function LectureStudyFlow({
       reserve.push(...instantFallbackQuestions(priorQuestions, { count, exclude: question => previouslyPresented.has(question.stem)
         || Boolean(questionRatingsStore.ratingFor(userId, question)?.sourceIssue)
         || Boolean(targetIds && !(question.objectiveIds || []).some(id => targetIds.has(id))) }));
+    }
+    if (!retestObjectives?.length && prepared.length && reserve.length < count) {
+      const filled = takePreparedQuiz(prepared, count, reserve);
+      reserve.splice(0, reserve.length, ...filled);
+    }
+    if (schoolExamplesLoading && !reserve.length) {
+      setBusy(""); setQuizPreparation(null);
+      setError("Your uploaded school examples are still loading. Try again in a moment.");
+      return;
     }
     if (originalSchoolItems.length) setObjectiveNotice(`Added ${originalSchoolItems.length} unseen original school question${originalSchoolItems.length === 1 ? "" : "s"} to continue this quiz. Original wording and answer keys are preserved.`);
     const missing = Math.max(0, count - reserve.length);
@@ -1170,38 +1187,6 @@ export function LectureStudyFlow({
     setWorkspace('practice'); setPracticeMode('quiz');
     runQuiz(Math.max(3, targets.length), resolveDefaultDifficulty(qStats.accuracy), [], false, targets, "");
   }, [lectureObjectives, lectureConceptList, setWorkspace, runQuiz, qStats.accuracy]);
-
-  // Prepare at most one small reserve batch per active quiz, never on page load.
-  // Background work only saves unseen questions; it does not create a session or grade answers.
-  const prefetchQuizRef = useRef(null);
-  const prefetchInFlightRef = useRef(false);
-  useEffect(() => {
-    if (quizPreparation || busy || !questions?.length || !lecture?.id || !userId || schoolExamplesLoading || prefetchInFlightRef.current) return;
-    // A stopped short quiz must not immediately launch another hidden refill.
-    if (activeRequestedCount > questions.length || pendingQuiz) return;
-    const key = `${userId}:${lecture.id}:${quizSessionId}`;
-    if (prefetchQuizRef.current === key) return;
-    prefetchQuizRef.current = key;
-    const history = generatedQuestionsStore.questionsForAllLectures(userId);
-    const activeStems = new Set(questions.map(question => question.stem));
-    const pool = generatedQuestionsStore.questionsForLecture(userId, lecture.id);
-    const unused = pool.filter(question => generatedQuestionsStore.isQuestionUnseen(question)
-      && hasReusableQuestionReview(question) && !activeStems.has(question.stem));
-    if (unused.length >= PREPARE_BATCH_SIZE * 2) return;
-    prefetchInFlightRef.current = true;
-    void (async () => prepareObjectiveQuiz({
-      objectives: orderedObjectives, examDate: practiceExamDate, evidenceModel: learnerEvidence.data,
-      lectureTitle: title, lectureText: text, lectureIdHint: lecture.id, blockId, atoms, userId,
-      difficulty: questions[0]?.difficulty || resolveDefaultDifficulty(qStats.accuracy), generationVersion: "v2",
-      questionCount: PREPARE_BATCH_SIZE, exemplars: schoolExemplars, schoolVariantTargets: variantTargets, clinicalCorrelateLibrary,
-      avoidStems: [...history, ...questions].map(question => question.stem).filter(Boolean),
-      avoidQuestions: [...history, ...questions],
-    }, {
-      ...await questionPreparationDeps(callAIJSON), ensureObjectiveParts, maxPrepareAttempts: 1, maxPreparationMs: 90000, prepareConcurrency: 1,
-      onAccepted: batch => generatedQuestionsStore.addQuestions(userId, lecture.id, batch),
-    }))().catch(() => {}).finally(() => { prefetchInFlightRef.current = false; });
-  }, [practiceExamDate, variantTargets, quizPreparation, busy, questions, activeRequestedCount, pendingQuiz, lecture?.id, userId, quizSessionId, schoolExamplesLoading, orderedObjectives,
-    learnerEvidence.data, title, text, blockId, atoms, schoolExemplars, clinicalCorrelateLibrary, qStats.accuracy]);
 
   const reviewableQuizQuestions = lecture?.id
     ? locallyValidClinicalQuestions(generatedQuestionsStore.questionsForLecture(userId, lecture.id))
@@ -1732,7 +1717,7 @@ export function LectureStudyFlow({
                 runQuiz(5, resolveDefaultDifficulty(qStats.accuracy), [], false, request.objectives, request.focusNotes);
               }}>Practice 5 fresh cases →</button>
             </section>}
-            <ReserveLine userId={userId} lectureId={lecture?.id} />
+            <ReserveLine objectives={lectureObjectives} userId={userId} lectureId={lecture?.id} />
             <LectureQuestionMixToggle userId={userId} blockId={blockId} title={title} detected={slideQuestions} saved={savedSlideQuestions}
               objectives={lectureObjectives} lectureText={text} on={mixLectureQs} onChange={setMixLectureQs} disabled={!!busy||checkpointPreparing} />
             {variantTargets.length > 0 && <p className="text-xs text-text-2">↻ {schoolVariantRows.filter(row => row.state !== "waiting").length} missed school question{schoolVariantRows.filter(row => row.state !== "waiting").length === 1 ? "" : "s"} from this lecture: your next quizzes include same-pattern questions in new cases until you get one right, then one more a day later.</p>}

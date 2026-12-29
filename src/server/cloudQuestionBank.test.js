@@ -16,7 +16,7 @@ let made = 0;
 const question = () => {
   made += 1;
   const w = (k) => words[(made * 7 + k * 5) % words.length] + made.toString(36) + k;
-  return { stem: `${w(1)} ${w(2)} ${w(3)} ${w(4)} ${w(5)}`, choices: { A: w(6), B: w(7) }, correct: "A", reviewed: true, generationVersion: "v2" };
+  return { stem: `${w(1)} ${w(2)} ${w(3)} ${w(4)} ${w(5)}`, choices: { A: w(6), B: w(7) }, correct: "A", reviewed: true, orderLevel: "second-order", objectiveIds: ["o1"], generationVersion: "v2" };
 };
 const providers = { writer: [], reviewer: [] };
 
@@ -52,6 +52,11 @@ describe("runQuestionBankJob", () => {
     const writer = { name: "w", provider: "ollama-cloud", model: "deepseek-v4-pro", complete: vi.fn(async () => ({ text: JSON.stringify(conceptReply), inputTokens: 6000, outputTokens: 1200 })) };
     prepareObjectiveQuiz.mockImplementation(async (args, deps) => {
       const targets = args.objectives.filter((objective) => String(objective.id).startsWith("concept:"));
+      if (!targets.length) {
+        expect(args.objectives.every(o => ["second-order","third-order"].includes(o._transferOrder))).toBe(true);
+        deps.onAccepted(Array.from({ length: args.questionCount }, (_,i) => ({...question(), objectiveIds:[args.objectives[i%args.objectives.length].id]})));
+        return;
+      }
       expect(args.focusNotes).toContain("CONCEPT COVERAGE");
       // Concept rounds target only the uncovered concepts, without the objective-parts gate.
       expect(targets).toHaveLength(args.objectives.length);
@@ -67,7 +72,7 @@ describe("runQuestionBankJob", () => {
     // Questions written against a concept are filed under its real objectives.
     const bank = docs.get("users/u1/kv/rxt-gen-questions-v2%3Alec1%3A0");
     expect(bank.length).toBeGreaterThanOrEqual(30);
-    expect(bank.every((q) => q.conceptId && !(q.objectiveIds || []).some((id) => String(id).startsWith("concept:")))).toBe(true);
+    expect(bank.filter(q=>q.conceptId).every((q) => !(q.objectiveIds || []).some((id) => String(id).startsWith("concept:")))).toBe(true);
     expect(bank.filter((q) => q.conceptId === "c-concept-alpha-0").every((q) => q.objectiveIds.includes("o1"))).toBe(true);
     // A second run reuses the saved list: no new extraction call.
     writer.complete.mockClear();
@@ -76,13 +81,18 @@ describe("runQuestionBankJob", () => {
   });
 
   it("runs rounds until the bank is full and saves in the app's shard format", async () => {
-    prepareObjectiveQuiz.mockImplementation(async (args, deps) => { deps.onAccepted(Array.from({ length: args.questionCount }, question)); });
+    prepareObjectiveQuiz.mockImplementation(async (args, deps) => { deps.onAccepted(Array.from({ length: args.questionCount }, (_, i) => {
+        const o = args.objectives[i % args.objectives.length];
+        return { ...question(), objectiveIds: [o.id], orderLevel: o._targetOrder || "second-order" };
+      })); });
     const docs = new Map();
     const writes = [];
     const result = await runQuestionBankJob({ userId, input, docs, writeDoc: async (path, value) => { writes.push(path); docs.set(path, value.data); }, providers, deadline: Date.now() + 540_000 });
     expect(result).toEqual(expect.objectContaining({ status: "ready", ready: 24, target: 24, added: 24 }));
     expect(prepareObjectiveQuiz.mock.calls.map(([args]) => args.difficulty)).toEqual(["medium", "hard", "medium"]);
     expect(prepareObjectiveQuiz.mock.calls.every(([args]) => args.allowBoardFacts === true)).toBe(true);
+    expect(result.thirdOrder).toBeGreaterThan(0);
+    expect(result.secondOrder + result.thirdOrder).toBe(24);
     expect(result.byDifficulty).toEqual({ medium: 14, hard: 10 });
     expect(prepareObjectiveQuiz).toHaveBeenCalledTimes(3);
     expect(writes.some((path) => path === "users/u1/kv/rxt-gen-questions-index-v2")).toBe(true);
@@ -91,15 +101,19 @@ describe("runQuestionBankJob", () => {
   });
 
   it("counts questions already in the bank and only fills the gap", async () => {
-    prepareObjectiveQuiz.mockImplementation(async (args, deps) => { deps.onAccepted(Array.from({ length: args.questionCount }, question)); });
+    prepareObjectiveQuiz.mockImplementation(async (args, deps) => { deps.onAccepted(Array.from({ length: args.questionCount }, (_, i) => {
+        const o = args.objectives[i % args.objectives.length];
+        return { ...question(), objectiveIds: [o.id], orderLevel: o._targetOrder || "second-order" };
+      })); });
     const existing = Array.from({ length: 20 }, question);
     const docs = new Map([
       ["users/u1/kv/rxt-gen-questions-index-v2", { lec1: { parts: 1, generatedAt: "2026-12-01" } }],
       ["users/u1/kv/rxt-gen-questions-v2%3Alec1%3A0", existing],
     ]);
     const result = await runQuestionBankJob({ userId, input, docs, writeDoc: async (path, value) => { docs.set(path, value.data); }, providers, deadline: Date.now() + 540_000 });
-    expect(prepareObjectiveQuiz).toHaveBeenCalledTimes(1);
-    expect(prepareObjectiveQuiz.mock.calls[0][0].questionCount).toBe(4);
+    expect(prepareObjectiveQuiz.mock.calls.map(([a])=>a.questionCount)).toEqual([1,3]);
+    expect(prepareObjectiveQuiz.mock.calls[0][0].objectives[0]._targetOrder).toBe("third-order");
+    expect(result.thirdOrder).toBeGreaterThan(0);
     expect(result.ready).toBe(24);
   });
 
@@ -117,7 +131,10 @@ describe("runQuestionBankJob", () => {
         live.set(shard("lec1"), [fromApp]); live.set(shard("lec2"), [otherLecture]);
         live.set(indexPath, { lec1: { parts: 1 }, lec2: { parts: 1 } });
       }
-      deps.onAccepted(Array.from({ length: args.questionCount }, question));
+      deps.onAccepted(Array.from({ length: args.questionCount }, (_, i) => {
+        const o = args.objectives[i % args.objectives.length];
+        return { ...question(), objectiveIds: [o.id], orderLevel: o._targetOrder || "second-order" };
+      }));
     });
     const result = await runQuestionBankJob({ userId, input, docs: new Map(), writeDoc: async (path, value) => { live.set(path, value.data); }, transact, providers, deadline: Date.now() + 540_000 });
     expect(live.get(shard("lec1")).map((q) => q.stem)).toContain(fromApp.stem);
@@ -164,6 +181,17 @@ describe("runQuestionBankJob", () => {
 describe("createChainCall", () => {
   const ok = (name, model, text = '{"ok":true}') => ({ name, provider: name, model, complete: vi.fn(async () => ({ text, inputTokens: 10_000, outputTokens: 1_000 })) });
   const failing = (name, message, retryAfter) => ({ name, provider: name, model: "m", complete: vi.fn(async () => { throw Object.assign(new Error(message), { retryAfter }); }) });
+
+  it("prefers the integration writer only for escalation and falls back on capacity", async () => {
+    const primary = ok("primary", "deepseek-v4-pro");
+    const integration = { ...failing("integration", "HTTP 429"), tier: "escalation" };
+    const call = createChainCall([primary, integration], createRoutingState());
+    await call("s","p");
+    expect(integration.complete).not.toHaveBeenCalled();
+    await call("s","p",{},4000,null,null,{ preferredQuestionTier: "escalation" });
+    expect(integration.complete).toHaveBeenCalledTimes(1);
+    expect(primary.complete).toHaveBeenCalledTimes(2);
+  });
 
   it("parses JSON from the first provider and records its cost", async () => {
     const state = createRoutingState();

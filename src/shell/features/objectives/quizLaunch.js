@@ -1179,7 +1179,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
       consecutiveEmptyRounds = newlyAccepted.length ? 0 : consecutiveEmptyRounds + 1;
       if (enforceAllocation && accepted.length < requested) {
         countUnreachableTargetRejections(unreachableTargetCounts, roundRejections);
-        const relaxation = relaxUnreachableTargets(allocationPlan, unreachableTargetCounts);
+        const relaxation = relaxUnreachableTargets(allocationPlan, unreachableTargetCounts, deps.preserveTargetOrder ? Infinity : 2);
         if (relaxation.relaxed.length) {
           allocationPlan = relaxation.plan;
           for (const id of relaxation.relaxed) relaxedObjectiveIds.add(id);

@@ -101,28 +101,18 @@ it("does not repeat a fallback already exhausted by the preparation route",async
  expect(call).toHaveBeenCalledTimes(2);
 });
 
-it("uses local Ollama after Codex and cloud capacity failures and keeps reviews local", async () => {
-  questionPreparationCapabilities.mockResolvedValue({ writer: "codex", reviewer: "codex", fallbackWriter: "ollama-cloud", localWriter: "ollama" });
-  const call = vi.fn().mockRejectedValueOnce(new Error("Codex usage limit reached"))
-    .mockRejectedValueOnce(new Error("Ollama Cloud HTTP 429"))
-    .mockResolvedValue({ questions: [] });
+it("never sends a draft, review or repair to local Ollama when remote limits are exhausted", async () => {
+  questionPreparationCapabilities.mockResolvedValue({writer:"codex",reviewer:"codex",fallbackWriter:"ollama-cloud",localWriter:"ollama"});
+  const call = vi.fn().mockRejectedValueOnce(new Error("Codex usage limit reached")).mockRejectedValue(new Error("Ollama Cloud HTTP 429"));
   const deps = await questionPreparationDeps(call);
-  await deps.callAIJSON("system", "draft");
-  await deps.reviewAIJSON("system", "independent review");
-  expect(call.mock.calls.map(args => args[6].bridgeBackend)).toEqual(["codex", "ollama-cloud", "ollama", "ollama"]);
-  expect(call.mock.calls.every(args => args[6].bridgePurpose === "lecture-questions")).toBe(true);
-  const retry = await questionPreparationDeps(call);
-  expect(retry.preparationPolicy()).toMatchObject({prepareBatchSize:3,reviewBatchSize:3,prepareConcurrency:1});
+  for(const request of [deps.callAIJSON,deps.reviewAIJSON,deps.repairAIJSON]) await expect(request("system","item")).rejects.toThrow();
+  expect(call.mock.calls.map(a=>a[6].bridgeBackend)).toEqual(["codex","ollama-cloud"]);
+  expect(deps.localFallbackAvailable).toBe(false);
 });
 
-it("supports an explicitly advertised local-only question bridge", async () => {
-  questionPreparationCapabilities.mockResolvedValue({ writer: "ollama", reviewer: "ollama", localWriter: "ollama" });
-  const call = vi.fn().mockResolvedValue({});
-  const deps = await questionPreparationDeps(call);
-  await deps.callAIJSON("system", "draft");
-  expect(call.mock.calls[0][6].bridgeBackend).toBe("ollama");
-  expect(deps.prepareConcurrency).toBe(1);
-  expect(deps.parallelIndependentReview).toBe(false);
+it("declines a local-only route", async () => {
+  questionPreparationCapabilities.mockResolvedValue({writer:"ollama",reviewer:"ollama",localWriter:"ollama"});
+  await expect(questionPreparationDeps(vi.fn())).rejects.toThrow("provider route is unavailable");
 });
 
 it("shows when local Ollama is processing questions", () => {
@@ -147,12 +137,11 @@ it("prefers the advertised DeepSeek quality tier before routine and escalation c
   const call = vi.fn()
     .mockRejectedValueOnce(new Error("DeepSeek HTTP 429"))
     .mockRejectedValueOnce(new Error("Codex usage limit reached"))
-    .mockRejectedValueOnce(new Error("Gemma HTTP 429"))
     .mockResolvedValue({ questions: [] });
   const deps = await questionPreparationDeps(call);
   await deps.callAIJSON("system", "draft");
   expect(call.mock.calls.map(args => args[6].bridgeModelTier)).toEqual([
-    "quality", undefined, "routine", "escalation",
+    "quality", undefined, "escalation",
   ]);
 });
 
@@ -178,21 +167,9 @@ it("tries Kimi before local when the routine cloud tier is limited", async () =>
   await deps.callAIJSON('system','draft');
   await deps.reviewAIJSON('system','review');
   expect(call.mock.calls.map(args=>[args[6].bridgeBackend,args[6].bridgeModelTier])).toEqual([
-    ['codex',undefined],['ollama-cloud','routine'],['ollama-cloud','escalation'],['ollama-cloud','escalation'],
+    ['codex',undefined],['ollama-cloud','escalation'],['ollama-cloud','routine'],['ollama-cloud','routine'],
   ]);
 });
-it("reaches local after all configured cloud tiers exhaust their allowance", async () => {
-  questionPreparationCapabilities.mockResolvedValue({ writer: 'codex', reviewer: 'codex', fallbackWriter: 'ollama-cloud', localWriter: 'ollama', cloudTiers: [{tier:'routine'},{tier:'escalation'},{tier:'quality'}] });
-  const call = vi.fn().mockRejectedValueOnce(new Error('DeepSeek HTTP 429'))
-    .mockRejectedValueOnce(new Error('Codex usage limit reached')).mockRejectedValueOnce(new Error('HTTP 402')).mockRejectedValueOnce(new Error('HTTP 402'))
-    .mockResolvedValue({questions:[]});
-  const deps = await questionPreparationDeps(call);
-  await deps.callAIJSON('system','draft');
-  await deps.reviewAIJSON('system','review');
-  expect(call.mock.calls.map(args=>args[6].bridgeBackend)).toEqual(['ollama-cloud','codex','ollama-cloud','ollama-cloud','ollama','ollama']);
-  expect(deps.isLocalPreparation()).toBe(true);
-});
-
 it("uses advertised OpenRouter then OpenAI question fallbacks before local Ollama", async () => {
   questionPreparationCapabilities.mockResolvedValue({
     writer: "codex", reviewer: "codex", fallbackWriter: "ollama-cloud", localWriter: "ollama",
@@ -210,33 +187,11 @@ it("uses advertised OpenRouter then OpenAI question fallbacks before local Ollam
     "codex", "ollama-cloud", "openrouter", "openai", "openai",
   ]);
 });
-it('switches to the bounded prompt on the first local fallback and identifies its evidence catalog',async()=>{
- questionPreparationCapabilities.mockResolvedValue({writer:'codex',reviewer:'codex',fallbackWriter:'ollama-cloud',localWriter:'ollama',localModel:'qwen3:8b'});
- const selected=vi.fn();
- const call=vi.fn().mockRejectedValueOnce(new Error('Codex usage limit reached')).mockRejectedValueOnce(new Error('Ollama Cloud HTTP 429')).mockResolvedValue({reviews:[]});
- const deps=await questionPreparationDeps(call);
- await deps.reviewAIJSON('system','large cloud catalog',{},1600,undefined,undefined,{localPrompt:'bounded local catalog',onPromptSelected:selected});
- expect(call.mock.calls.map(args=>args[1])).toEqual(['large cloud catalog','large cloud catalog','bounded local catalog']);
- expect(selected).toHaveBeenLastCalledWith('bounded local catalog');
- expect(call.mock.calls[2][6]).not.toHaveProperty('localPrompt');
- vi.useFakeTimers();vi.setSystemTime(Date.now()+61000);
- await deps.callAIJSON('system','next cloud request',{},1600,undefined,undefined,{localPrompt:'next local request'});
- expect(call.mock.calls[3][6].bridgeBackend).toBe('ollama');
- expect(call.mock.calls[3][1]).toBe('next local request');
-});
-it('uses batched starts and switches the next scheduling wave to the local policy automatically',async()=>{
- questionPreparationCapabilities.mockResolvedValue({writer:'codex',reviewer:'codex',fallbackWriter:'ollama-cloud',localWriter:'ollama'});
- const call=vi.fn().mockRejectedValueOnce(new Error('Codex usage limit reached')).mockRejectedValueOnce(new Error('Ollama Cloud HTTP 429')).mockResolvedValue({});
- const deps=await questionPreparationDeps(call);
- expect(deps.preparationPolicy()).toMatchObject({prepareBatchSize:5,starterBatchSize:5,reviewBatchSize:5});
- await deps.callAIJSON('system','prompt');
- expect(deps.preparationPolicy()).toMatchObject({prepareConcurrency:1,prepareBatchSize:3,starterBatchSize:3,reviewBatchSize:3,prepareSpareCandidates:0});
-});
 it('returns to Codex automatically when the bridge confirms a successful request started after the recorded limit',async()=>{
  vi.useFakeTimers();vi.setSystemTime(1000);
  questionPreparationCapabilities.mockResolvedValue({writer:'codex',reviewer:'codex',fallbackWriter:'ollama-cloud',localWriter:'ollama'});
  const call=vi.fn().mockRejectedValueOnce(new Error('Codex usage limit reached; try again in 2 hours')).mockRejectedValueOnce(new Error('Ollama Cloud HTTP 429')).mockResolvedValue({});
- const first=await questionPreparationDeps(call);await first.callAIJSON('system','draft');
+ const first=await questionPreparationDeps(call);await expect(first.callAIJSON('system','draft')).rejects.toThrow();
  vi.setSystemTime(2000);
  questionPreparationCapabilities.mockResolvedValue({writer:'codex',reviewer:'codex',fallbackWriter:'ollama-cloud',localWriter:'ollama',codexReadyAt:1500});
  const recovered=await questionPreparationDeps(call);await recovered.callAIJSON('system','new draft');
@@ -246,15 +201,9 @@ it('does not treat a pre-limit successful request as recovery',async()=>{
  vi.useFakeTimers();vi.setSystemTime(1000);
  questionPreparationCapabilities.mockResolvedValue({writer:'codex',reviewer:'codex',fallbackWriter:'ollama-cloud',localWriter:'ollama',codexReadyAt:900});
  const call=vi.fn().mockRejectedValueOnce(new Error('Codex usage limit reached')).mockRejectedValueOnce(new Error('Ollama Cloud HTTP 429')).mockResolvedValue({});
- const first=await questionPreparationDeps(call);await first.callAIJSON('system','draft');
- const next=await questionPreparationDeps(call);await next.callAIJSON('system','new draft');
- expect(call.mock.calls.at(-1)[6].bridgeBackend).toBe('ollama');
-});
-it('bounds local output headroom without changing cloud budgets or forwarding internal prompt hints',async()=>{
- questionPreparationCapabilities.mockResolvedValue({writer:'ollama',reviewer:'ollama',localWriter:'ollama'});
- const call=vi.fn().mockResolvedValue({});const deps=await questionPreparationDeps(call);
- await deps.callAIJSON('system','draft',{},8000,undefined,undefined,{localMaxTokens:3000});
- expect(call.mock.calls[0][3]).toBe(3000);expect(call.mock.calls[0][6]).not.toHaveProperty('localMaxTokens');
+ const first=await questionPreparationDeps(call);await expect(first.callAIJSON('system','draft')).rejects.toThrow();
+ const next=await questionPreparationDeps(call);await expect(next.callAIJSON('system','new draft')).rejects.toThrow();
+ expect(call.mock.calls.at(-1)[6].bridgeBackend).toBe('ollama-cloud');
 });
 it('uses the configured integration tier for third-order requests while retaining quality fallback',async()=>{
  questionPreparationCapabilities.mockResolvedValue({writer:'codex',reviewer:'codex',fallbackWriter:'ollama-cloud',localWriter:'ollama',cloudTiers:[{tier:'quality',model:'deepseek'},{tier:'escalation',model:'kimi'}]});

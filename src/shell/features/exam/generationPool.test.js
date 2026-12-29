@@ -27,7 +27,8 @@ describe("parallel generation with durable reuse", () => {
   });
   it("uses prepared questions without AI and persists newly generated questions", async () => {
     const storage = pool();
-    storage.ready.mockResolvedValueOnce([{ ...q("Stored finding"), poolId: "saved", lectureId: "l1" }]);
+    // Both workers query concurrently. The lecture ID, not promise completion order, selects the saved item.
+    storage.ready.mockResolvedValue([{ ...q("Stored finding"), poolId: "saved", lectureId: "l1" }]);
     generate.mockResolvedValue({ questions: [q("Fresh finding")] });
     const result = await generateExamQuestions({ ...args, allocation: { l1: 1, l2: 1 } }, { pool: storage });
     expect(generate).toHaveBeenCalledTimes(1);

@@ -45,8 +45,8 @@ import { buildReasoningDepthPlan } from "./questionReasoning.js";
 export function withQuestionAIRouting(call) {
   if (typeof call !== "function") return call;
   return async (system, prompt, fallback, maxTokens, provider, temperature, options = {}) => {
-    const backend = options.bridgeBackend || "codex";
-    const policy = { ...options, bridgeBackend: backend, bridgeBackendOnly: true, bridgeOnly: true };
+    const backend = options.bridgeBackend === "ollama" ? "ollama-cloud" : options.bridgeBackend || "codex";
+    const policy = { ...options, ...(backend === "ollama-cloud" ? { bridgeModelTier: options.bridgeModelTier || "quality" } : {}), bridgeBackend: backend, bridgeBackendOnly: true, bridgeOnly: true };
     const started = Date.now();
     try { return await call(system, prompt, fallback, maxTokens, provider, temperature, policy); }
     catch (error) {
@@ -58,7 +58,7 @@ export function withQuestionAIRouting(call) {
       if (remaining != null && remaining <= 0) throw error;
       try {
         return await call(system, prompt, fallback, maxTokens, provider, temperature, { ...policy,
-          bridgeBackend: "ollama-cloud", bridgeModelTier: options.bridgeModelTier || "routine",
+          bridgeBackend: "ollama-cloud", bridgeModelTier: options.bridgeModelTier || "quality",
           ...(remaining != null ? { bridgeTimeoutMs: remaining, timeoutMs: remaining } : {}) });
       } catch(fallbackError) {
         options.signal?.throwIfAborted();

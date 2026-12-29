@@ -21,7 +21,7 @@ import { objectivesWithPracticeEvidence } from "../../engine/objectivePractice.j
 import { buildClinicalCorrelateLibrary } from "../../engine/clinicalCorrelates.js";
 import { selectBlockObjectives, selectLectureObjectives } from "../logic/objectives.js";
 import { ensureObjectiveParts } from "../features/objectives/objectivePartsLoader.js";
-import { RESERVE_BATCH, instantQuestionCount, nextReserveLecture, readyReserve, reserveLectures } from "./questionReserve.js";
+import { RESERVE_BATCH, instantQuestionCount, nextReserveLecture, advancedReserve, reserveTargets, reserveLectures } from "./questionReserve.js";
 import { readReservePriority } from "./reservePriority.js";
 import { cloudBankActive, readQuestionBankJob } from "./cloudQuestionBank.js";
 
@@ -38,7 +38,7 @@ export const subscribeReserveStatus = listener => { listeners.add(listener); ret
 export const readReserveStatus = () => status;
 export const useReserveStatus = () => useSyncExternalStore(subscribeReserveStatus, readReserveStatus);
 
-export const lectureReadyCount = (userId, lectureId) => readyReserve(generatedQuestionsStore.questionsForLecture(userId, lectureId)).length;
+export const lectureReadyCount = (userId, lectureId) => advancedReserve(generatedQuestionsStore.questionsForLecture(userId, lectureId)).length;
 /** Questions a quiz on this lecture can open with right now (reserve + saved reviews due). */
 export const lectureInstantCount = (userId, lectureId, now = Date.now()) => instantQuestionCount(generatedQuestionsStore.questionsForLecture(userId, lectureId), now);
 
@@ -67,17 +67,19 @@ export async function buildReserveBatch({ userId, blockId, lecture, objectives, 
     analyses: readClinicalAnalysesForBlock(userId, blockId), lecture, lectureTitle: title,
   });
   const history = generatedQuestionsStore.questionsForAllLectures(userId);
+  const stock = advancedReserve(generatedQuestionsStore.questionsForLecture(userId, lecture.id), lectureObjectives);
+  const targets = reserveTargets(lectureObjectives, stock, RESERVE_BATCH);
   let saved = 0;
   await prepareObjectiveQuiz({
-    objectives: lectureObjectives, evidenceModel: evidence, examDate,
+    objectives: targets, evidenceModel: evidence, examDate,
     lectureTitle: title, lectureText: loaded.text, lectureIdHint: lecture.id, blockId, atoms: loaded.atoms || [], userId,
     difficulty: resolveDefaultDifficulty(statsForLecture(userId, lecture.id)?.accuracy), generationVersion: "v2",
     questionCount: RESERVE_BATCH, exemplars, clinicalCorrelateLibrary,
     avoidStems: history.map(question => question.stem).filter(Boolean), avoidQuestions: history,
   }, {
-    ...await questionPreparationDeps(callAIJSON, { excludeBackends: ["gemini-api", "claude"] }),
-    ensureObjectiveParts, maxPrepareAttempts: 1, maxPreparationMs: 240_000, prepareConcurrency: 1,
-    onAccepted: batch => { saved += batch.length; generatedQuestionsStore.addQuestions(userId, lecture.id, batch); },
+    ...await questionPreparationDeps(callAIJSON, { excludeBackends: ["gemini-api", "claude", "openrouter", "openai"] }),
+    ensureObjectiveParts, maxPrepareAttempts: 2, maxPreparationMs: 300_000, prepareConcurrency: 2,
+    onAccepted: batch => { const ready = advancedReserve(batch, targets); if (ready.length) generatedQuestionsStore.addQuestions(userId, lecture.id, ready); saved += ready.length; },
   });
   return saved;
 }
@@ -100,7 +102,19 @@ export function useQuestionReserveBuilder({ userId, blockId, lectures, objective
       // The cloud bank is building this lecture: no need to spend Mac/bridge calls on it too.
       for (const lecture of all || []) if (cloudBankActive(readQuestionBankJob(uid, lecture.id))) pausedIds.add(lecture.id);
       const snapshot = generatedQuestionsStore.read(uid);
-      const next = nextReserveLecture(reserveLectures(all || [], { blockId: bid, now, priorityIds: readReservePriority(bid) }), lecture => readyReserve(snapshot?.[lecture.id]?.questions || []).length, pausedIds);
+      const blockObjectives = selectBlockObjectives(objs, bid);
+      const counts = new Map();
+      const readyOf = lecture => {
+        if (!counts.has(lecture.id)) {
+          const targets = selectLectureObjectives(blockObjectives, lecture);
+          counts.set(lecture.id, targets.length
+            ? advancedReserve(snapshot?.[lecture.id]?.questions || [], targets).length : Infinity);
+        }
+        return counts.get(lecture.id);
+      };
+      const next = nextReserveLecture(reserveLectures(all || [], {
+        blockId: bid, now, includeOlder: true, priorityIds: readReservePriority(bid),
+      }), readyOf, pausedIds);
       if (!next) return;
       running = true;
       setStatus({ running: { lectureId: next.lecture.id, title: next.lecture.lectureTitle || next.lecture.title, ready: next.ready, target: next.target } });

@@ -42,3 +42,10 @@ it('names the keyed answer with the lecture\'s main term, not a once-mentioned s
  const prompt=buildMcqPrompt({subject:'NB 61',objectives:[{id:'o1',objective:'Describe age-related changes to sleep'}],lectureText:'VLPO GABA neurons.',count:2});
  expect(prompt).toMatch(/term the lecture uses most often/i);
 });
+it('validates unordered stored maps without changing the key or accepting gaps', () => {
+ const choices = Object.freeze({E:'five', D:'four', A:'one', B:'two', C:'three'});
+ const q = {stem:'Stored question?', correct:'D', choices};
+ expect(questionAdmissionIssues(q)).toEqual([]);
+ expect(q.choices[q.correct]).toBe('four');
+ expect(questionAdmissionIssues({...q,choices:{D:'four',B:'two',A:'one'}})).toContain('incomplete_choices');
+});

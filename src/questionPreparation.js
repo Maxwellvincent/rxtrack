@@ -1,4 +1,3 @@
-import { LOCAL_QUESTION_SYSTEM } from './engine/lectureQuestionContext.js';
 import { createRequestGate } from "./requestConcurrency.js";
 import { questionPreparationCapabilities } from "./llmBridge.js";
 import { capacityKind } from "./providerCapacity.js";
@@ -49,7 +48,7 @@ const cloudLimitErrors = new Map();
 // Remote reasoning providers can safely prepare separate lecture slots in parallel.
 // Local Ollama retains its own single-flight gate below.
 const preparationRequestGate=createRequestGate(3);
-const localRequestGate=createRequestGate(1);
+
 
 export function isCodexUsageLimit(error) {
   return /(?:hit|reached|exceeded|exhausted).{0,40}(?:usage|rate|quota|limit)|(?:usage|rate)[ -]?limit|quota.{0,30}(?:exceeded|exhausted)|resource_exhausted/i.test(String(error?.message || error));
@@ -79,9 +78,7 @@ export function resetQuestionProviderLimit() {
   try { localStorage.removeItem(LIMIT_KEY);localStorage.removeItem(LIMIT_AT_KEY); } catch { /* optional storage */ }
 }
 
-// Codex writes and independently reviews by default. A genuine usage-limit
-// response switches both requests together. Local Ollama remains available when
-// both subscription and cloud capacity are exhausted; all reviews still run.
+// Only remote models may write or review questions. The bridge itself can still run locally.
 export async function questionPreparationDeps(callAIJSON, { allowCodexFallback = true, excludeBackends = [] } = {}) {
   // Background reserve building passes ["gemini-api"] so it never spends
   // pay-per-call credit; quizzes the learner starts keep the full chain.
@@ -96,15 +93,14 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
     .map(entry => entry.tier).filter(tier => ["routine", "escalation", "quality"].includes(tier)))];
   // Difficult lecture-question work benefits from the dedicated reasoning model.
   // Keep the cheaper routine model and the escalation model as capacity fallbacks.
-  const cloudTiers = ["quality", "routine", "escalation"].filter(tier => advertisedCloudTiers.includes(tier));
+  const cloudTiers = ["quality", "escalation", "routine"].filter(tier => advertisedCloudTiers.includes(tier));
   const remoteFallbacks = [...new Set(capability?.fallbackWriters || [])]
     .filter(provider => ["claude", "openrouter", "openai"].includes(provider) && !excluded.has(provider));
   // Gemini (fast, paid) is tried after Ollama Cloud and before Codex, which
   // averages ~50 seconds a call and shares the development quota.
   const geminiAvailable = !excluded.has("gemini-api") && (capability?.geminiWriter === "gemini-api" || (capability?.fallbackWriters || []).includes("gemini-api"));
-  const localAvailable = capability?.localWriter === "ollama" || capability?.writer === "ollama";
   const codexAvailable = capability?.writer === "codex" || capability?.reviewer === "codex";
-  if ((!cloudAvailable && !localAvailable && !codexAvailable && !geminiAvailable) || !["codex", "ollama-cloud", "ollama"].includes(capability?.reviewer)) {
+  if ((!cloudAvailable && !codexAvailable && !geminiAvailable) || !["codex", "ollama-cloud"].includes(capability?.reviewer)) {
     throw new Error("Lecture question provider route is unavailable. Check the bridge connection and available models, then reload RXTrack.");
   }
   const gate=preparationRequestGate;
@@ -113,16 +109,14 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
     const primaryCloudTier = options.preferredQuestionTier === "escalation" && cloudTiers.includes("escalation") ? "escalation" : "quality";
     const requestCloudTiers = [primaryCloudTier,...cloudTiers.filter(tier=>tier!==primaryCloudTier)].filter(tier=>cloudTiers.includes(tier));
     const deadline = options.timeoutMs ? Date.now() + Number(options.timeoutMs) : null;
-    const call = (backend, tier = "routine") => (backend === "ollama" ? localRequestGate : gate)(() => {
+    const call = (backend, tier = "routine") => gate(() => {
       options.signal?.throwIfAborted();
       const remaining = deadline === null ? null : deadline - Date.now();
       if (remaining !== null && remaining <= 0) throw new Error("Question preparation deadline exceeded before provider fallback");
       const args = [...params];
-      const selectedPrompt = backend === 'ollama' && options.localPrompt ? options.localPrompt : args[1];
+      const selectedPrompt = args[1];
       args[1] = selectedPrompt;
-      if (backend === 'ollama') args[0] = LOCAL_QUESTION_SYSTEM;
       options.onPromptSelected?.(selectedPrompt);
-      if (backend === 'ollama' && Number(options.localMaxTokens)>0) args[3]=Math.min(Number(args[3]) || 8000,Number(options.localMaxTokens));
       const { localPrompt: _localPrompt, onPromptSelected: _onPromptSelected, localMaxTokens: _localMaxTokens, ...transportOptions } = options;
       args[6] = {
         ...transportOptions,
@@ -134,7 +128,7 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
         ...(backend === "ollama-cloud" ? { bridgeModelTier: tier } : {}),
       };
       const model = backend === "ollama-cloud" ? capability?.cloudTiers?.find(entry => entry.tier === tier)?.model
-        : backend === "gemini-api" ? capability?.geminiModel : capability?.localModel;
+        : backend === "gemini-api" ? capability?.geminiModel : undefined;
       options.onProviderEvent?.({ provider: backend, ...(backend !== "codex" && model ? { model } : {}) });
       return callAIJSON(...args);
     }, options.signal);
@@ -211,13 +205,11 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
           }
         }
       }
-      if (localAvailable) return call("ollama").catch(error => { throw exhausted(error); });
       throw exhausted(lastError || [...cloudLimitErrors.values()].at(-1) || new Error("No fallback question model is available."));
     };
     // Integration requests prefer the configured escalation tier; other requests
     // keep DeepSeek quality as primary when the user's
-    // Ollama Cloud plan advertises it. Codex remains a strong fallback; local
-    // Ollama is last, rather than slowing every request merely by being installed.
+    // Ollama Cloud plan advertises it. Codex remains a fallback.
     if (cloudAvailable && cloudTiers.includes(primaryCloudTier) && !(cloudLimitErrors.get(primaryCloudTier)?.retryAt > Date.now())) {
       try { return await call("ollama-cloud", primaryCloudTier); }
       catch (error) {
@@ -230,8 +222,7 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
       }
     }
     // Exam preparation can explicitly isolate the user's Codex development
-    // quota. With Ollama Cloud configured, stay on its named tiers and then
-    // local Ollama instead of silently consuming Codex after a cloud failure.
+    // quota. With Ollama Cloud configured, stay on its named tiers instead of silently consuming Codex after a cloud failure.
     if (geminiAvailable) {
       try { return await geminiCall(); }
       catch (error) { options.signal?.throwIfAborted(); }
@@ -262,17 +253,9 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
       }
       return routed(...params);
     },
-    localFallbackAvailable: localAvailable,
-    preparationPolicy: () => localAvailable
-      && (!codexAvailable || Date.now() < limitDeadline())
-      && (!cloudAvailable || cloudTiers.every(tier => cloudLimitErrors.has(tier)))
-      && remoteFallbacks.every(provider => cloudLimitErrors.has(provider))
-      ? LOCAL_QUESTION_PREPARATION_POLICY : QUESTION_PREPARATION_POLICY,
-    isLocalPreparation: () => localAvailable
-      && (!codexAvailable || Date.now() < limitDeadline())
-      && (!cloudAvailable || cloudTiers.every(tier => cloudLimitErrors.has(tier)))
-      && remoteFallbacks.every(provider => cloudLimitErrors.has(provider)),
-    ...(!cloudAvailable && (Date.now() < limitDeadline() || !codexAvailable) ? LOCAL_QUESTION_PREPARATION_POLICY : {}),
+    localFallbackAvailable: false,
+    isLocalPreparation: () => false,
+    preparationPolicy: () => QUESTION_PREPARATION_POLICY,
     // Allow reviewed replacement waves to finish in the background. Smaller
     // batches reduce per-call output and release verified questions sooner.
     // This is a shared ceiling, not a fresh timeout for each request.

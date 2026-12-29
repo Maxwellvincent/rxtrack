@@ -149,7 +149,7 @@ async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) 
   const requeue = !claimed.singleRun && result.status !== "ready" && result.status !== "capped" && moving && claimed.runsToday < MAX_RUNS_PER_DAY;
   await ref.set({
     status: requeue ? "queued" : result.status, ...(requeue ? { runToken: token(), queuedAtMs: now() } : {}),
-    ready: result.ready, target: result.target, finishedAtMs: now(),
+    ready: result.ready, secondOrder: result.secondOrder, thirdOrder: result.thirdOrder, target: result.target, finishedAtMs: now(),
     lastError: result.error, lastRun: {
       added: result.added, stopReason: result.stopReason, spentUsd: result.spentUsd, calls: result.calls,
       providerFailures: result.providerFailures, rejections: result.rejections, startedAtMs,
@@ -187,7 +187,8 @@ function questionBankProviders({ ollamaKey, anthropicKey, anthropicModel, anthro
   const deepseek = ollamaCloudProvider({ model: "deepseek-v4-pro", apiKey: ollamaKey });
   const writer = writerModel === "deepseek-v4-pro" ? deepseek : ollamaCloudProvider({ model: writerModel, apiKey: ollamaKey });
   const backup = anthropicProvider({ model: anthropicModel, apiKey: anthropicKey, baseUrl: anthropicBaseUrl });
-  return { writer: [...new Set([writer, deepseek]), backup], reviewer: [deepseek, backup] };
+  const integration = { ...ollamaCloudProvider({ model: "kimi-k3", apiKey: ollamaKey }), tier: "escalation" };
+  return { writer: [...new Set([writer, deepseek]), integration, backup], reviewer: [deepseek, integration, backup] };
 }
 
 module.exports = {

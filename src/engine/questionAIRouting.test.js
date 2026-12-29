@@ -11,7 +11,7 @@ it('uses Codex strictly while preserving deadlines and explicit overrides', asyn
 it('falls back only to Ollama Cloud on Codex usage limits', async () => {
  const call=vi.fn().mockRejectedValueOnce(new Error('Codex usage limit reached')).mockResolvedValueOnce({questions:[]});
  await withQuestionAIRouting(call)('s','p',{},3000,undefined,undefined,{timeoutMs:5000});
- expect(call.mock.calls[1][6]).toMatchObject({bridgeBackend:'ollama-cloud',bridgeBackendOnly:true,bridgeOnly:true,bridgeModelTier:'routine'});
+ expect(call.mock.calls[1][6]).toMatchObject({bridgeBackend:'ollama-cloud',bridgeBackendOnly:true,bridgeOnly:true,bridgeModelTier:'quality'});
  expect(call.mock.calls[1][6].timeoutMs).toBeLessThanOrEqual(5000);
 });
 it('does not switch providers for offline, content, cancellation or explicit-route failures', async () => {

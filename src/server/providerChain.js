@@ -107,7 +107,10 @@ export function createChainCall(providers, state) {
   return async (system, prompt, _fallback, maxTokens, _explicitProvider, temperature, options = {}) => {
     let lastError = null;
     const failures = [];
-    for (const provider of providers) {
+    const route = options.preferredQuestionTier === "escalation"
+      ? [...providers].sort((a,b) => Number(b.tier === "escalation") - Number(a.tier === "escalation"))
+      : providers;
+    for (const provider of route) {
       if (state.spentUsd >= state.spendCapUsd) throw new SpendCapReached(state.spentUsd, state.spendCapUsd);
       if ((state.pausedUntil.get(provider.name) || 0) > state.now()) continue;
       options.signal?.throwIfAborted?.();

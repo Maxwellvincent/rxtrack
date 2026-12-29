@@ -16,7 +16,7 @@ import * as sourceUseStore from "../stores/sourceUse.js";
 import * as learnerEvidenceStore from "../stores/learnerEvidence.js";
 import { buildClinicalCorrelateLibrary } from "../engine/clinicalCorrelates.js";
 import { ensureObjectiveParts } from "../shell/features/objectives/objectivePartsLoader.js";
-import { readyReserve } from "../shell/reserve/questionReserve.js";
+import { advancedReserve, readyReserve, reserveTargets, RESERVE_FIRST } from "../shell/reserve/questionReserve.js";
 import { QUESTION_PREPARATION_POLICY } from "../questionPreparation.js";
 import { createServerBackend } from "./adminBackend.js";
 import { encodeDocId } from "../idCodec.js";
@@ -109,7 +109,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
   const callAIJSON = createChainCall(providers.writer, state);
   const reviewAIJSON = createChainCall(providers.reviewer, state);
   const readyNow = () => readyCount(generatedQuestions.questionsForLecture(userId, lectureId));
-  const startReady = readyNow();
+  const objectiveStock = () => advancedReserve(lectureQuestions(), input.objectives);
   // School examples, clinical correlates and learner evidence come from the
   // user's own documents (preloaded above), exactly as the app reads them.
   const evidence = input.evidence || learnerEvidenceStore.read(userId);
@@ -133,18 +133,29 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
     // Every concept needs at least QUESTIONS_PER_CONCEPT reviewed questions,
     // including concepts no objective names.
     if (conceptInfo.source === "lecture") target = Math.min(BANK_MAX, Math.max(target, conceptInfo.concepts.length * QUESTIONS_PER_CONCEPT));
-    while (!stopReason && (readyNow() < target || uncoveredConcepts().length)) {
+    const starterTarget = Math.min(target, RESERVE_FIRST);
+    let round = 0, triedIntegration = false;
+    // An older full bank can contain only application items. Give integration
+    // a dedicated paired-draft attempt, without an endless refill on rejection.
+    const needsIntegration = stock => !triedIntegration && stock.length >= 5 && !stock.some(q => q.orderLevel === "third-order");
+    while (!stopReason && (needsIntegration(objectiveStock()) || objectiveStock().length < starterTarget || readyNow() < target || uncoveredConcepts().length)) {
       const remaining = deadline - now() - ROUND_RESERVE_MS;
       if (remaining < 60_000) { stopReason = "time"; break; }
       const history = generatedQuestions.questionsForAllLectures(userId);
       let roundAdded = 0, roundNotes = [];
-      const focus = uncoveredConcepts().slice(0, CONCEPTS_PER_ROUND);
+      const stock = objectiveStock();
+      const integrationOnly = needsIntegration(stock);
+      triedIntegration ||= integrationOnly;
+      const missing = integrationOnly ? 1 : Math.max(0, starterTarget - stock.length);
+      const focus = missing ? [] : uncoveredConcepts().slice(0, CONCEPTS_PER_ROUND);
       // A concept round targets the uncovered concepts themselves. Passing every
       // objective (with its first-pass parts gate) let that gate reject each
       // concept-focused draft as "missed open part"; parts-first rounds resume
       // once every concept has its questions.
       const conceptRound = focus.length > 0;
-      const roundObjectives = conceptRound ? focus.map((concept) => conceptAsObjective(concept, lectureId)) : input.objectives;
+      const roundObjectives = integrationOnly
+        ? reserveTargets(input.objectives, stock, input.objectives.length).filter(o => o._targetOrder === "third-order").slice(0, 1)
+        : conceptRound ? focus.map((concept) => conceptAsObjective(concept, lectureId)) : reserveTargets(input.objectives, stock, Math.min(ROUND_SIZE, missing || target - readyNow()), round++ * 3);
       const difficulty = nextBankDifficulty({ lectureDifficulty: input.difficulty, byDifficulty, coldLevel });
       roundsByDifficulty[difficulty] = (roundsByDifficulty[difficulty] || 0) + 1;
       try {
@@ -154,13 +165,18 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
           lectureTitle: input.lectureTitle || "Lecture", lectureText: input.lectureText, lectureIdHint: lectureId,
           blockId: input.blockId, atoms: input.atoms || [], userId,
           difficulty, generationVersion: "v2", allowBoardFacts: true,
-          questionCount: Math.min(ROUND_SIZE, Math.max(target - readyNow(), focus.length * QUESTIONS_PER_CONCEPT)),
+          questionCount: Math.min(ROUND_SIZE, missing || Math.max(target - readyNow(), focus.length * QUESTIONS_PER_CONCEPT)),
           exemplars: exemplars || [], clinicalCorrelateLibrary,
           avoidStems: history.map((question) => question.stem).filter(Boolean), avoidQuestions: history,
         }, {
           ...QUESTION_PREPARATION_POLICY,
-          callAIJSON, reviewAIJSON,
-          ensureObjectiveParts: conceptRound ? undefined : ensureObjectiveParts, maxPrepareAttempts: 1, prepareConcurrency: 2,
+          callAIJSON, reviewAIJSON, preserveTargetOrder: integrationOnly,
+          repairAIJSON: (...params) => {
+            const options = params[6] || {};
+            params[6] = { ...options, preferredQuestionTier: options.preferredQuestionTier === "escalation" ? "quality" : "escalation" };
+            return callAIJSON(...params);
+          },
+          ensureObjectiveParts: conceptRound || integrationOnly ? undefined : ensureObjectiveParts, maxPrepareAttempts: 2, prepareConcurrency: 2,
           maxPreparationMs: Math.min(300_000, remaining),
           onAccepted: (batch) => {
             const tagged = batch.map((question) => {
@@ -172,8 +188,10 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
               const objectiveIds = synthetic ? linked.map(String) : question.objectiveIds;
               return { ...question, objectiveIds, preparedBy: "cloud-bank", ...(conceptId ? { conceptId } : {}) };
             });
-            roundAdded += tagged.length;
-            generatedQuestions.addQuestions(userId, lectureId, tagged);
+            const usable = conceptRound ? tagged : advancedReserve(tagged, roundObjectives);
+            const before = readyNow();
+            generatedQuestions.addQuestions(userId, lectureId, usable);
+            roundAdded += Math.max(0, readyNow() - before);
           },
         }, (progress) => {
           for (const [issue, count] of Object.entries(progress?.diagnostics?.rejections || {})) rejections[issue] = Math.max(rejections[issue] || 0, count);
@@ -207,17 +225,20 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
     resetCloudStores();
   }
 
-  const ready = Math.max(startReady, readyCountFromDocs(docs, userId, lectureId));
+  const saved = questionsFromDocs(docs, userId, lectureId);
+  const ready = readyCount(saved);
+  const advanced = advancedReserve(saved, input.objectives);
+  const thirdOrder = advanced.filter(q => q.orderLevel === "third-order").length;
   return {
-    status: ready >= target && !(conceptSummary?.source === "lecture" && conceptSummary.covered < conceptSummary.total) ? "ready" : stopReason === "spend-cap" ? "capped" : stopReason === "time" ? "partial" : "short",
-    ready, target, added, stopReason, byDifficulty, roundsByDifficulty, concepts: conceptSummary,
+    status: advanced.length >= Math.min(target, RESERVE_FIRST) && ready >= target && !(conceptSummary?.source === "lecture" && conceptSummary.covered < conceptSummary.total) ? "ready" : stopReason === "spend-cap" ? "capped" : stopReason === "time" ? "partial" : "short",
+    ready, secondOrder: advanced.length - thirdOrder, thirdOrder, target, added, stopReason, byDifficulty, roundsByDifficulty, concepts: conceptSummary,
     spentUsd: Number(state.spentUsd.toFixed(4)), calls: state.calls, providerFailures: state.failures,
     rejections, rejectionNotes, error: lastError ? String(lastError.message || lastError).slice(0, 400) : null,
   };
 }
 
 /** Ready count straight from the saved shards, after the run's backend is removed. */
-function readyCountFromDocs(docs, userId, lectureId) {
+function questionsFromDocs(docs, userId, lectureId) {
   const encode = encodeDocId;
   const index = docs.get(`users/${userId}/kv/${encode("rxt-gen-questions-index-v2")}`) || {};
   const parts = Number(index[lectureId]?.parts) || 0;
@@ -226,5 +247,5 @@ function readyCountFromDocs(docs, userId, lectureId) {
     const chunk = docs.get(`users/${userId}/kv/${encode(`rxt-gen-questions-v2:${lectureId}:${part}`)}`);
     if (Array.isArray(chunk)) questions.push(...chunk);
   }
-  return readyCount(questions);
+  return questions;
 }

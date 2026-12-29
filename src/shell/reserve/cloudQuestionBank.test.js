@@ -69,3 +69,12 @@ describe("nextUnconfirmedLecture", () => {
     expect(nextUnconfirmedLecture(many, { blockId: "b", jobs, now: now + day }).id).toBe(`n${UNCONFIRMED_PER_DAY}`);
   });
 });
+
+it("refreshes a previously full bank once verified stock is consumed, with a cooldown", () => {
+  const job = { status: "ready", target: 40, ready: 40, inputUpdatedAtMs: now - day };
+  expect(needsCloudEnqueue(job, now, 19)).toBe(true);
+  expect(needsCloudEnqueue(job, now, 20)).toBe(false);
+  expect(needsCloudEnqueue(job, now + 1, 40, 0)).toBe(true);
+  expect(needsCloudEnqueue(job, now + 1, 40, 1)).toBe(false);
+  expect(needsCloudEnqueue({ ...job, finishedAtMs: now }, now, 19)).toBe(false);
+});

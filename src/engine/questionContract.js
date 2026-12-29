@@ -7,11 +7,13 @@ export const GENERATED_QUESTION_CONTRACT=`GENERATED QUESTION CONTRACT ${QUESTION
 
 /** Same basic admission screen for reviewed drafts, repairs and saved reserves. No cosmetic option ceiling. */
 export function questionAdmissionIssues(question={}) {
- const choices=question.choices || {},entries=Object.entries(choices),issues=[];
+ // Firestore maps have no insertion-order guarantee. Validate the actual
+ // letters without moving a value to another key or mutating the question.
+ const choices=question.choices || {},entries=Object.entries(choices).sort(([a],[b])=>a.localeCompare(b)),issues=[];
  if(!String(question.stem || '').trim())issues.push('missing_stem');
  if(entries.length<2 || !Object.hasOwn(choices,question.correct))issues.push('invalid_key_or_choices');
  if(entries.some(([letter,value],index)=>letter!==String.fromCharCode(65+index) || value==null || (typeof value==='string' && !value.trim())))issues.push('incomplete_choices');
- const values=entries.map(([,value])=>JSON.stringify(value).toLowerCase().replace(/\s+/g,' ').trim());
+ const values=entries.map(([,value])=>String(JSON.stringify(value)).toLowerCase().replace(/\s+/g,' ').trim());
  if(new Set(values).size!==values.length)issues.push('duplicate_choices');
  if((question.objectiveIds || []).length>1)issues.push('multiple_primary_objectives');
  return issues;

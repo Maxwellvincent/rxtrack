@@ -58,7 +58,7 @@ const time = value => {
  * for each. It is still picked up when Today plans it or its date is near, and
  * the cloud bank works through the rest slowly (nextUnconfirmedLecture).
  */
-export function reserveLectures(lectures = [], { blockId, now = Date.now(), priorityIds = [] } = {}) {
+export function reserveLectures(lectures = [], { blockId, now = Date.now(), priorityIds = [], includeOlder = false } = {}) {
   const inBlock = lectures.filter(lecture => lecture?.id && !isRemoved(lecture) && (!blockId || lecture.blockId === blockId));
   const byId = new Map(inBlock.map(lecture => [lecture.id, lecture]));
   const picked = [];
@@ -79,6 +79,10 @@ export function reserveLectures(lectures = [], { blockId, now = Date.now(), prio
     .sort((a, b) => Number(b.recentUpload) - Number(a.recentUpload) || a.distance - b.distance || Number(b.future) - Number(a.future))
     .forEach(row => take(row.lecture));
   later.sort((a, b) => a.date - b.date).forEach(row => take(row.lecture));
+  if (includeOlder) {
+    inBlock.filter(l => !isUnconfirmed(l)).forEach(take);
+    return picked;
+  }
   return picked.slice(0, RESERVE_MAX_LECTURES);
 }
 
@@ -134,4 +138,58 @@ export function dueLectureReviews(pool, { count, current = [], eligible, now = D
     if (q.id) ids.add(q.id);
     return true;
   }).slice(0, Math.max(0, count - current.length));
+}
+
+// Keep the same eligibility boundary in the worker, the ready count and quiz launch.
+export function advancedReserve(pool, objectives, exclude = () => false) {
+  const ids = objectives && new Set(objectives.map(o => String(o.id || o.code)));
+  const seen = new Set();
+  return readyReserve(pool).filter(q => {
+    const key = q.stem.trim().toLowerCase().replace(/\s+/g, " ");
+    if (!key || seen.has(key) || exclude(q) || !["second-order", "third-order"].includes(q.orderLevel)
+      || !q.objectiveIds?.some(id => id && !String(id).startsWith("concept:") && (!ids || ids.has(String(id))))) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// Rotate through underrepresented objectives. Draft application first, then
+// integration for an objective with application examples in stock.
+export function reserveTargets(objectives, stock, size, rotation = 0) {
+  const rows = objectives.map(o => {
+    const own = stock.filter(q => q.objectiveIds?.includes(o.id || o.code));
+    return { o, total: own.length, integrations: own.filter(q => q.orderLevel === "third-order").length };
+  });
+  if (!rows.length) return [];
+  const offset = rotation % rows.length;
+  const ranked = [...rows.slice(offset), ...rows.slice(0, offset)].sort((a,b) => a.total - b.total);
+  const selected = ranked.slice(0, size);
+  const want = Math.max(0, Math.round((stock.length + size) / 3) - stock.filter(q => q.orderLevel === "third-order").length);
+  const integration = new Set([...selected].sort((a,b) => a.integrations - b.integrations ||
+    Number(/pathway|route|mechanism|predict|integrat/i.test(b.o.objective)) - Number(/pathway|route|mechanism|predict|integrat/i.test(a.o.objective)) ||
+    b.total - a.total).slice(0, Math.min(want, selected.length === 1 ? 1 : selected.length - 1)));
+  return selected.map(row => {
+    const order = integration.has(row) ? "third-order" : "second-order";
+    return { ...row.o, _transferOrder: order, _targetOrder: order };
+  });
+}
+
+// Fill any remaining regular practice slots from the same lecture. Prefer
+// unused objectives and interleave integration without discarding valid stock.
+export function takePreparedQuiz(stock, count, seed = []) {
+  const selected = seed.slice(0, count);
+  const key = q => q.stem.trim().toLowerCase().replace(/\s+/g, " ");
+  const seen = new Set(selected.map(key));
+  const used = new Map();
+  for (const q of selected) used.set(q.objectiveIds?.[0], (used.get(q.objectiveIds?.[0]) || 0) + 1);
+  while (selected.length < count) {
+    const order = selected.length % 3 === 2 ? "third-order" : "second-order";
+    const score = q => (used.get(q.objectiveIds[0]) || 0) * 2 + Number(q.orderLevel !== order);
+    const next = stock.filter(q => !seen.has(key(q))).sort((a,b) => score(a) - score(b))[0];
+    if (!next) break;
+    selected.push(next);
+    seen.add(key(next));
+    used.set(next.objectiveIds[0], (used.get(next.objectiveIds[0]) || 0) + 1);
+  }
+  return selected;
 }

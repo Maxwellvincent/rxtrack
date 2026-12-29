@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../engine/questionReuse.js", () => ({ hasReusableQuestionReview: question => Boolean(question?.reviewed) }));
-import { dueLectureReviews, instantFallbackQuestions, instantQuestionCount, nextReserveLecture, readyLectureCount, readyReserve, reserveLectures, RESERVE_CEILING, RESERVE_FIRST, RESERVE_QUIZ } from "./questionReserve.js";
+import { advancedReserve, reserveTargets, takePreparedQuiz, dueLectureReviews, instantFallbackQuestions, instantQuestionCount, nextReserveLecture, readyLectureCount, readyReserve, reserveLectures, RESERVE_CEILING, RESERVE_FIRST, RESERVE_QUIZ } from "./questionReserve.js";
 
 const now = Date.parse("2026-12-05T12:00:00");
 const lecture = (id, extra) => ({ id, blockId: "b", ...extra });
@@ -97,4 +97,26 @@ it("fills only missing slots with distinct eligible due reviews after provider f
   const selected = dueLectureReviews(pool, {now, count: 3, current: [{stem: "Current"}],
     eligible: q => q.stem !== "wrong objective"});
   expect(selected.map(q => q.stem)).toEqual(["repair", "due"]);
+});
+
+it("fills a 20-question quiz from reviewed application and integration stock only", () => {
+  const objectives = Array.from({ length: 5 }, (_, i) => ({ id: "o" + i }));
+  const targets = reserveTargets(objectives, [], 5);
+  expect(targets.filter(o => o._targetOrder === "third-order")).toHaveLength(2);
+  const bank = Array.from({ length: 20 }, (_, i) => ({
+    stem: "item " + i, reviewed: true, objectiveIds: [targets[i % 5].id], orderLevel: targets[i % 5]._targetOrder,
+  }));
+  const unusable = [{ reviewed: false }, { orderLevel: "first-order" }, { objectiveIds: ["outside"] },
+    { firstPresentedAt: now }, { generationMode: "grounded-fallback" }].map((q,i) => ({ ...bank[0], stem: "omit " + i, ...q }));
+  const stock = advancedReserve([...unusable, ...bank, ...bank], objectives);
+  expect(stock).toEqual(bank);
+  const quiz = takePreparedQuiz(stock, 20, [bank[0]]);
+  expect(new Set(quiz).size).toBe(20);
+  expect(new Set(quiz.slice(0,5).map(q => q.objectiveIds[0])).size).toBe(5);
+  expect(reserveTargets(objectives, stock.slice(1), 1)[0].id).toBe(targets[0].id);
+});
+
+it("queues older lectures beyond the recent window within this block only", () => {
+  const all = Array.from({ length: 30 }, (_, i) => lecture(String(i), { lectureDate: "2025-01-01" }));
+  expect(reserveLectures([...all, lecture("elsewhere",{blockId:"x"})], { blockId:"b", now, includeOlder:true })).toEqual(all);
 });

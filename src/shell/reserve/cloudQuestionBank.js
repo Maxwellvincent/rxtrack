@@ -17,7 +17,9 @@ import { objectivesWithPracticeEvidence } from "../../engine/objectivePractice.j
 import { selectBlockObjectives, selectLectureObjectives } from "../logic/objectives.js";
 import { hasLectureContent } from "../logic/lectureIngest.js";
 import { isUnconfirmed } from "../../lectureProvenance.js";
-import { reserveLectures } from "./questionReserve.js";
+import * as generatedQuestions from "../../stores/generatedQuestions.js";
+import { readReservePriority } from "./reservePriority.js";
+import { RESERVE_FIRST, advancedReserve, reserveLectures } from "./questionReserve.js";
 
 const TICK_MS = 2 * 60_000;
 const FIRST_TICK_MS = 15_000;
@@ -79,9 +81,15 @@ export function cloudBankActive(job) {
 }
 
 /** Whether this lecture's snapshot should be (re)sent to the cloud. */
-export function needsCloudEnqueue(job, now = Date.now()) {
+export function needsCloudEnqueue(job, now = Date.now(), advancedReady = null, integrationReady = null) {
   if (!job) return true;
   if (cloudBankActive(job)) return false;
+  if (advancedReady != null && job.status === "ready" && advancedReady < Math.min(RESERVE_FIRST, job.target))
+    return now - (Number(job.finishedAtMs || job.inputUpdatedAtMs) || 0) > NOT_READY_PAUSE_MS;
+  // Legacy banks can be full and still have no integration questions.
+  // Try at most once per day rather than consuming capacity on every visit.
+  if (job.status === "ready" && integrationReady === 0 && advancedReady >= 5)
+    return now - (Number(job.finishedAtMs || job.inputUpdatedAtMs) || 0) > DAY_MS;
   if (Number(job.ready) >= Number(job.target) && Number(job.target) > 0) return false;
   return now - (Number(job.inputUpdatedAtMs) || 0) > REFRESH_INPUT_MS;
 }
@@ -141,9 +149,9 @@ export async function buildCloudBankInput({ userId, blockId, lecture, objectives
 }
 
 let callable = null;
-export async function enqueueQuestionBank(input) {
+export async function enqueueQuestionBank(input, force = false) {
   callable ||= httpsCallable(getFunctions(app), "enqueueQuestionBank");
-  const result = await callable({ input });
+  const result = await callable({ input, force });
   return result?.data;
 }
 
@@ -167,10 +175,20 @@ export function useCloudQuestionBank({ userId, blockId, lectures, objectives, en
       if (!alive || running || !uid || !objs || Date.now() < pausedUntil) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       const now = Date.now();
-      const recentlySent = (lecture) => now - (sent.current.get(lecture.id) || 0) <= REFRESH_INPUT_MS;
-      const due = reserveLectures(all || [], { blockId: bid, now })
+      const recentlySent = (lecture) => now - (sent.current.get(lecture.id) || 0) <= NOT_READY_PAUSE_MS;
+      const pool = generatedQuestions.isHydrated(uid) && !generatedQuestions.readError(uid) ? generatedQuestions.read(uid) : null;
+
+      const blockObjectives = selectBlockObjectives(objs, bid);
+      const due = reserveLectures(all || [], { blockId: bid, now, includeOlder: true, priorityIds: readReservePriority(bid) })
         .filter((lecture) => !recentlySent(lecture))
-        .filter((lecture) => needsCloudEnqueue(readQuestionBankJob(uid, lecture.id), now))
+        .filter(lecture => {
+          const job = readQuestionBankJob(uid, lecture.id);
+          if (!pool || job?.status !== "ready") return needsCloudEnqueue(job, now);
+          const targets = selectLectureObjectives(blockObjectives, lecture);
+          if (!targets.length) return false;
+          const stock = advancedReserve(pool[lecture.id]?.questions || [], targets);
+          return needsCloudEnqueue(job, now, stock.length, stock.filter(q => q.orderLevel === "third-order").length);
+        })
         .slice(0, PER_TICK);
       if (!due.length && jobsLoaded) {
         const slow = nextUnconfirmedLecture(all || [], { blockId: bid, jobs, now, skip: recentlySent });
@@ -183,8 +201,9 @@ export function useCloudQuestionBank({ userId, blockId, lectures, objectives, en
           sent.current.set(lecture.id, now);
           const input = await build({ userId: uid, blockId: bid, lecture, objectives: objs, evidence: learnerEvidenceStore.read(uid) });
           // Its text or objectives may still be on their way: look again in an hour.
-          if (!input) { sent.current.set(lecture.id, now - REFRESH_INPUT_MS + NOT_READY_PAUSE_MS); continue; }
-          await enqueue(input);
+          if (!input) { sent.current.set(lecture.id, now); continue; }
+          if (!alive) return;
+          await enqueue(input, readQuestionBankJob(uid, lecture.id)?.status === "ready");
         }
       } catch (error) {
         // Not deployed yet, offline, or not allowlisted: try again later, quietly.
