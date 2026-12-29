@@ -1,3 +1,5 @@
+import { SECOND_GOAL, THIRD_GOAL, hasPracticeMix } from "../shell/reserve/orderMix.js";
+export { hasPracticeMix };
 // Cloud question bank: runs the same objective-first writer / independent
 // review / repair engine the app uses (prepareObjectiveQuiz) inside a Cloud
 // Function, so a lecture's full bank is built after upload instead of while
@@ -143,23 +145,29 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
       .sort((a,b) => Number(b._targetOrder === "third-order") - Number(a._targetOrder === "third-order"));
     while (!stopReason) {
       const stock = objectiveStock();
-      const integrationOnly = stock.length >= 5 && integrationAttempts < Math.min(3, integrationTargets.length)
-        && !stock.some(q => q.orderLevel === "third-order");
+      const third = stock.filter(q => q.orderLevel === "third-order").length;
+      const second = stock.length - third;
+      // After a failed integration round, keep useful application slots
+      // available without counting them towards the integration target.
+      const applicationRecovery = input.reserveOnly && emptyRounds === 1 && stock.length < starterTarget && third > 0;
+      const integrationOnly = !applicationRecovery && integrationAttempts < 3 && integrationTargets.length > 0 &&
+        (input.reserveOnly ? second >= SECOND_GOAL && third < THIRD_GOAL : stock.length >= 5 && !third);
       // A mixed reserve already has verified integration. A narrow lecture
       // can run out of independent chains before it runs out of applications.
       // Give each remaining objective a distinct application task after a stall.
-      const fillApplications = input.reserveOnly && stock.length < starterTarget &&
-        stock.some(q => q.orderLevel === "third-order") && emptyRounds > 0;
-      const applicationOnly = applicationAttempts < 3 && stock.length >= starterTarget && !stock.some(q => q.orderLevel === "second-order");
+      const fillApplications = applicationRecovery;
+      const applicationOnly = applicationAttempts < 3 && stock.length >= starterTarget && second < (input.reserveOnly ? SECOND_GOAL : 1);
       if (!integrationOnly && !applicationOnly && stock.length >= starterTarget && readyNow() >= target && !uncoveredConcepts().length) {
-        if (new Set(stock.map(q => q.orderLevel)).size < 2) stopReason = "missing-order";
+        if (input.reserveOnly ? !hasPracticeMix(second,third) : !second || !third) stopReason = "missing-order";
         break;
       }
       const remaining = deadline - now() - ROUND_RESERVE_MS;
       if (remaining < 60_000) { stopReason = "time"; break; }
       const history = generatedQuestions.questionsForAllLectures(userId);
       let roundAdded = 0, roundNotes = [];
-      const missing = integrationOnly || applicationOnly ? 1 : Math.max(0, starterTarget - stock.length);
+      const shortage = integrationOnly ? THIRD_GOAL-third : SECOND_GOAL-second;
+      const orderBatch = input.reserveOnly ? Math.min(3, integrationTargets.length, shortage) : 1;
+      const missing = integrationOnly || applicationOnly ? orderBatch : Math.max(0, starterTarget - stock.length);
       const focus = missing ? [] : uncoveredConcepts().slice(0, CONCEPTS_PER_ROUND);
       // A concept round targets the uncovered concepts themselves. Passing every
       // objective (with its first-pass parts gate) let that gate reject each
@@ -168,11 +176,14 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
       const conceptRound = focus.length > 0;
       const order = integrationOnly ? "third-order" : "second-order";
       let roundObjectives = integrationOnly || applicationOnly
-        ? [{ ...integrationTargets[((input.rotation || 0) + (integrationOnly ? integrationAttempts++ : applicationAttempts++)) % integrationTargets.length],
-          _targetOrder: order, _transferOrder: order }]
+        ? Array.from({length: missing}, (_, i) => ({
+          ...integrationTargets[((input.rotation || 0) + (integrationOnly ? integrationAttempts : applicationAttempts) + i) % integrationTargets.length],
+          _targetOrder: order, _transferOrder: order }))
         : conceptRound ? focus.map((concept) => conceptAsObjective(concept, lectureId))
           : reserveTargets(input.objectives, stock, Math.min(ROUND_SIZE, missing || target - readyNow()), round++ * 3);
-      if (fillApplications) {
+      if (integrationOnly) integrationAttempts++;
+      if (applicationOnly) applicationAttempts++;
+      if (fillApplications || (input.reserveOnly && third >= THIRD_GOAL)) {
         roundObjectives = roundObjectives.map(o => ({ ...o, _targetOrder: "second-order", _transferOrder: "second-order" }));
       }
       // One draft per linked objective per reserve round avoids asking the
@@ -207,7 +218,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
             params[6] = { ...options, preferredQuestionTier: options.preferredQuestionTier === "escalation" ? "quality" : "escalation" };
             return callAIJSON(...params);
           },
-          ensureObjectiveParts: conceptRound || integrationOnly || fillApplications ? undefined : ensureObjectiveParts, maxPrepareAttempts: 2, prepareConcurrency: 2,
+          ensureObjectiveParts: input.reserveOnly || conceptRound || integrationOnly || fillApplications ? undefined : ensureObjectiveParts, maxPrepareAttempts: 2, prepareConcurrency: 2,
           maxPreparationMs: Math.min(300_000, remaining),
           onAccepted: (batch) => {
             const tagged = batch.map((question) => {
@@ -274,7 +285,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
   const advanced = advancedReserve(locallyValidClinicalQuestions(saved), input.objectives);
   const thirdOrder = advanced.filter(q => q.orderLevel === "third-order").length;
   return {
-    status: thirdOrder > 0 && advanced.length > thirdOrder && advanced.length >= Math.min(target, RESERVE_FIRST) && ready >= target && !(conceptSummary?.source === "lecture" && conceptSummary.covered < conceptSummary.total) ? "ready" : stopReason === "spend-cap" ? "capped" : stopReason === "time" ? "partial" : "short",
+    status: (input.reserveOnly ? hasPracticeMix(advanced.length-thirdOrder,thirdOrder) : thirdOrder > 0 && advanced.length > thirdOrder) && advanced.length >= Math.min(target, RESERVE_FIRST) && ready >= target && !(conceptSummary?.source === "lecture" && conceptSummary.covered < conceptSummary.total) ? "ready" : stopReason === "spend-cap" ? "capped" : stopReason === "time" ? "partial" : "short",
     ready, integrationAttempts, secondOrder: advanced.length - thirdOrder, thirdOrder, target, added, stopReason, byDifficulty, roundsByDifficulty, concepts: conceptSummary,
     spentUsd: Number(state.spentUsd.toFixed(4)), calls: state.calls, providerFailures: state.failures,
     rejections, rejectionNotes, error: lastError ? String(lastError.message || lastError).slice(0, 400) : null,

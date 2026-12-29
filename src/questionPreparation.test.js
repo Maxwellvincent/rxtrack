@@ -268,3 +268,13 @@ it("keeps background requests off Ollama Cloud during a Codex limit", async () =
   await expect(deps.callAIJSON("system","draft")).rejects.toThrow();
   expect(call.mock.calls.map(args=>args[6].bridgeBackend)).toEqual(["codex"]);
 });
+
+it("marks only automatic calls for the shared bridge allowance",async()=>{
+  const call=vi.fn().mockResolvedValue({questions:[]});
+  for(const backgroundReserve of [true,false]){
+    const deps=await questionPreparationDeps(call,{backgroundReserve});
+    await deps.callAIJSON("system","draft");
+    await deps.reviewAIJSON("system","review");
+  }
+  expect(call.mock.calls.map(args=>!!args[6].backgroundReserve)).toEqual([true,true,false,false]);
+});

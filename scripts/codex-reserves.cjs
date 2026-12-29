@@ -22,12 +22,12 @@ function codexOnly(onLimit=()=>{}) {
       const response = await fetch('http://127.0.0.1:4319/complete', {
         method:'POST', headers:{'content-type':'application/json'}, redirect:'error',
         signal: AbortSignal.any([AbortSignal.timeout(150000), ...signal ? [signal] : []]),
-        body:JSON.stringify({backend:'codex',backendOnly:true,json:true,purpose:'lecture-questions',
+        body:JSON.stringify({backend:'codex',backendOnly:true,backgroundReserve:true,json:true,purpose:'lecture-questions',
           system,prompt,maxTokens})
       });
       const reply = await response.json();
       if (!response.ok || reply.backend !== 'codex' || !reply.text?.trim()) {
-        const limited = /usage limit|quota|429|rate limit/i.test(reply.error?.message || reply.error);
+        const limited = /usage limit|quota|429|rate limit|budget paused/i.test(reply.error?.message || reply.error);
         if (limited) onLimit();
         throw new Error(limited ? 'Codex usage limit reached' : 'Codex bridge unavailable');
       }
@@ -38,6 +38,16 @@ function codexOnly(onLimit=()=>{}) {
 }
 async function main() {
   if(process.argv.length===2 && fs.existsSync(pause) && Number(fs.readFileSync(pause,'utf8'))>Date.now()) return;
+  if(process.argv.length===2){
+    const reply=await fetch('http://127.0.0.1:4319/reserve-capacity',{signal:AbortSignal.timeout(16000),redirect:'error'});
+    if(!reply.ok)throw Error('Budget guard unavailable');
+    const {allowed,retryAt,remaining}=await reply.json();
+    if(!allowed || !(remaining>=4)){
+      cooldown(retryAt>Date.now()?Math.min(300,Math.ceil((retryAt-Date.now())/60000)):15);
+      console.log(new Date().toISOString(),'Background reserve paused by usage guard');
+      return;
+    }
+  }
   const projectId = 'rxtrack-med';
   const env = JSON.parse(execFileSync('gcloud',['functions','describe','processQuestionBankJob',
     '--region','us-east1','--project',projectId,'--format=json'],{encoding:'utf8'})).serviceConfig.environmentVariables;
@@ -60,7 +70,7 @@ async function main() {
     const statuses={};
     for(const row of rows) statuses[row.status]=(statuses[row.status]||0)+1;
     const ran=rows.filter(row=>row.lastRun?.route==='codex');
-    console.log({statuses, mixedReady:rows.filter(row=>row.status==='ready'&&row.secondOrder>0&&row.thirdOrder>0&&row.secondOrder+row.thirdOrder>=20).length,
+    console.log({statuses, mixedReady:rows.filter(row=>row.status==='ready'&&require('../functions/lib/questionEngine.cjs').hasPracticeMix(row.secondOrder,row.thirdOrder)).length,
       codexJobs:ran.length, latest:ran.sort((a,b)=>b.finishedAtMs-a.finishedAtMs).slice(0,3).map(({secondOrder,thirdOrder,lastRun})=>({secondOrder,thirdOrder,added:lastRun.added,stop:lastRun.stopReason}))});
     return;
   }
@@ -68,7 +78,9 @@ async function main() {
   if(!health.backends?.includes('codex'))throw Error('Codex unavailable');
   if(health.questionPreparation?.codexReadyAt>Date.now())return;
   const pending=(await jobs.where('status','==','codex-pending').get()).docs;
-  pending.sort((a,b)=> Number(b.data().ready>=20)-Number(a.data().ready>=20) ||
+  // New course uploads get a first pass ahead of the historical backfill.
+  const priority=job=>Number(job.interactiveUpload===true || job.recentLecture===true);
+  pending.sort((a,b)=> priority(b.data())-priority(a.data()) ||
     (a.data().lastRun?.route==='codex')-(b.data().lastRun?.route==='codex') ||
     a.data().queuedAtMs-b.data().queuedAtMs);
   const doc=pending[0];

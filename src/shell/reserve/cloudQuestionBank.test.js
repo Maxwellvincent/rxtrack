@@ -75,7 +75,9 @@ it("refreshes a previously full bank once verified stock is consumed, with a coo
   expect(needsCloudEnqueue(job, now, 19)).toBe(true);
   expect(needsCloudEnqueue(job, now, 20)).toBe(false);
   expect(needsCloudEnqueue(job, now + 1, 40, 0)).toBe(true);
-  expect(needsCloudEnqueue(job, now + 1, 40, 1)).toBe(false);
+  expect(needsCloudEnqueue(job, now + 1, 40, 1)).toBe(true);
+  expect(needsCloudEnqueue(job, now + 1, 24, 7)).toBe(true);
+  expect(needsCloudEnqueue(job, now + 1, 20, 8)).toBe(false);
   expect(needsCloudEnqueue({ ...job, finishedAtMs: now }, now, 19)).toBe(false);
 });
 

@@ -331,6 +331,7 @@ export async function callAIJSON(
       backendOnly: options.bridgeBackendOnly,
       modelTier: options.bridgeModelTier,
       purpose: options.bridgePurpose,
+      ...(options.backgroundReserve ? {backgroundReserve:true} : {}),
     });
     if (bridged !== null) return parseBridgeJSON(bridged);
   } catch (err) {

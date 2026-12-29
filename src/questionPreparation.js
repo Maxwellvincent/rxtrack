@@ -79,7 +79,7 @@ export function resetQuestionProviderLimit() {
 }
 
 // Only remote models may write or review questions. The bridge itself can still run locally.
-export async function questionPreparationDeps(callAIJSON, { allowCodexFallback = true, excludeBackends = [] } = {}) {
+export async function questionPreparationDeps(callAIJSON, { allowCodexFallback = true, excludeBackends = [], backgroundReserve = false } = {}) {
   // Background reserve building passes ["gemini-api"] so it never spends
   // pay-per-call credit; quizzes the learner starts keep the full chain.
   const excluded = new Set(excludeBackends);
@@ -123,6 +123,7 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
         bridgeBackendOnly: true,
         bridgeOnly: true,
         bridgePurpose: "lecture-questions",
+        ...(backgroundReserve ? { backgroundReserve:true } : {}),
         ...(backend === "ollama-cloud" ? { bridgeModelTier: tier } : {}),
       };
       const model = backend === "ollama-cloud" ? capability?.cloudTiers?.find(entry => entry.tier === tier)?.model

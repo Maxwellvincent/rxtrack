@@ -1,3 +1,4 @@
+import { thirdGoal } from "./orderMix.js";
 // Background question reserve: which lectures get a ready-to-go set of
 // reviewed, unseen questions, and how far each is filled. Pure planning only;
 // useQuestionReserveBuilder runs the generation.
@@ -173,7 +174,7 @@ export function reserveTargets(objectives, stock, size, rotation = 0) {
   const offset = rotation % rows.length;
   const ranked = [...rows.slice(offset), ...rows.slice(0, offset)].sort((a,b) => a.total - b.total);
   const selected = ranked.slice(0, size);
-  const want = Math.max(0, Math.round((stock.length + size) / 3) - stock.filter(q => q.orderLevel === "third-order").length);
+  const want = Math.max(0, thirdGoal(stock.length + size) - stock.filter(q => q.orderLevel === "third-order").length);
   const integration = new Set([...selected].sort((a,b) => a.integrations - b.integrations ||
     Number(/pathway|route|mechanism|predict|integrat/i.test(b.o.objective)) - Number(/pathway|route|mechanism|predict|integrat/i.test(a.o.objective)) ||
     b.total - a.total).slice(0, Math.min(want, selected.length === 1 ? 1 : selected.length - 1)));
@@ -192,7 +193,7 @@ export function takePreparedQuiz(stock, count, seed = [], protectedCount = seed.
   const used = new Map();
   for (const q of selected) used.set(q.objectiveIds?.[0], (used.get(q.objectiveIds?.[0]) || 0) + 1);
   while (selected.length < count) {
-    const order = selected.length % 3 === 2 ? "third-order" : "second-order";
+    const order = thirdGoal(selected.length+1) > selected.filter(q => q.orderLevel === "third-order").length ? "third-order" : "second-order";
     const score = q => (used.get(q.objectiveIds[0]) || 0) * 2 + Number(q.orderLevel !== order);
     const next = stock.filter(q => !seen.has(key(q))).sort((a,b) => score(a) - score(b))[0];
     if (!next) break;
@@ -200,13 +201,18 @@ export function takePreparedQuiz(stock, count, seed = [], protectedCount = seed.
     seen.add(key(next));
     used.set(next.objectiveIds[0], (used.get(next.objectiveIds[0]) || 0) + 1);
   }
-  // Adaptive preferences can otherwise fill every seat with application.
-  // Never replace a question from a session already in progress.
-  if (count >= 2 && selected.length === count && protectedCount < count) {
-    for (const order of ["second-order", "third-order"]) {
-      if (selected.some(q => q.orderLevel === order)) continue;
+  // Change only unstarted seats. Never displace answers in a resumed session.
+  if (selected.length === count && count >= 2) {
+    const need = thirdGoal(count) - selected.filter(q => q.orderLevel === "third-order").length;
+    const order = need > 0 ? "third-order" : "second-order";
+    let remaining = Math.abs(need);
+    for (let i=count-1; remaining && i>=protectedCount; i--) {
+      if (selected[i].orderLevel === order) continue;
       const replacement = stock.find(q => q.orderLevel === order && !seen.has(key(q)));
-      if (replacement) selected[count - 1] = replacement;
+      if (!replacement) break;
+      selected[i] = replacement;
+      seen.add(key(replacement));
+      remaining--;
     }
   }
   return selected;

@@ -254,6 +254,22 @@ it("recovers a stalled mixed reserve without relabeling any application as integ
   });
   const result = await runQuestionBankJob({userId,input:{...input,reserveOnly:true,target:20},docs,
     writeDoc:async(path,v)=>docs.set(path,v.data),providers,deadline:Date.now()+500000});
-  expect(result).toMatchObject({status:"ready",secondOrder:19,thirdOrder:1,added:6});
-  expect(prepareObjectiveQuiz).toHaveBeenCalledTimes(2);
+  expect(result).toMatchObject({status:"short",secondOrder:19,thirdOrder:1,added:6});
+  expect(result.integrationAttempts).toBe(3);
+});
+
+it("tops up a 24+1 reserve with batches until eight integrations are verified",async()=>{
+ const existing=Array.from({length:25},question);
+ existing[0].orderLevel="third-order";
+ const docs=new Map([
+  ["users/u1/kv/rxt-gen-questions-index-v2",{lec1:{parts:1,generatedAt:"2026-12-01"}}],
+  ["users/u1/kv/rxt-gen-questions-v2%3Alec1%3A0",existing],
+ ]);
+ prepareObjectiveQuiz.mockImplementation(async (args,deps)=>{
+  expect(args.objectives.every(o=>o._targetOrder==="third-order")).toBe(true);
+  deps.onAccepted(args.objectives.map(o=>({...question(),objectiveIds:[o.id],orderLevel:o._targetOrder})));
+ });
+ const result=await runQuestionBankJob({userId,input:{...input,reserveOnly:true,target:20},docs,writeDoc:async(path,v)=>docs.set(path,v.data),providers,deadline:Date.now()+500000});
+ expect(result).toMatchObject({status:"ready",secondOrder:24,thirdOrder:8,added:7});
+ expect(prepareObjectiveQuiz.mock.calls.map(([a])=>a.questionCount)).toEqual([3,3,1]);
 });

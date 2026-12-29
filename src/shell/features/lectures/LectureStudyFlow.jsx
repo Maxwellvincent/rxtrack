@@ -1,3 +1,4 @@
+import { SECOND_GOAL, THIRD_GOAL, hasPracticeMix } from "../../reserve/orderMix.js";
 import {LectureCheckpoint} from './LectureCheckpoint.jsx';
 import { lectureSourceGaps } from "../../../engine/objectiveSourceGaps.js";
 import { SourceGapNotice } from "./SourceGapNotice.jsx";
@@ -172,7 +173,7 @@ function ReserveLine({ userId, lectureId, objectives }) {
   const stock = advancedReserve(locallyValidClinicalQuestions(pool.data?.[lectureId]?.questions || []), objectives, q => Boolean(questionRatingsStore.ratingFor(userId, q)?.sourceIssue));
   const integrations = stock.filter(q => q.orderLevel === "third-order").length;
   const ready = stock.length;
-  if (ready) return <p className="text-xs text-text-2">⚡ {ready} ready · {ready - integrations} second-order · {integrations} third-order{reserveStatus.running?.lectureId === lectureId || ["queued","running"].includes(bankJob?.status) ? " · building more" : ""}</p>;
+  if (ready) return <p className="text-xs text-text-2">⚡ {ready} ready · {ready - integrations} second-order · {integrations} third-order{!hasPracticeMix(ready-integrations,integrations) && <span> · Goal {SECOND_GOAL} second-order and {THIRD_GOAL} third-order</span>}{bankJob?.status === "codex-pending" ? " · queued" : reserveStatus.running?.lectureId === lectureId || ["queued","running"].includes(bankJob?.status) ? " · building more" : ""}</p>;
   const bankLabel = bankStatusLabel(bankJob, ready);
   if (bankLabel) return <p className="text-xs text-text-2">⚡ {bankLabel}</p>;
   const building = reserveStatus.running?.lectureId === lectureId;

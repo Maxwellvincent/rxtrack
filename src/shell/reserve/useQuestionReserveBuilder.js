@@ -77,7 +77,7 @@ export async function buildReserveBatch({ userId, blockId, lecture, objectives, 
     questionCount: RESERVE_BATCH, exemplars, clinicalCorrelateLibrary,
     avoidStems: history.map(question => question.stem).filter(Boolean), avoidQuestions: history,
   }, {
-    ...await questionPreparationDeps(callAIJSON, { excludeBackends: ["ollama-cloud", "gemini-api", "claude", "openrouter", "openai"] }),
+    ...await questionPreparationDeps(callAIJSON, { backgroundReserve:true, excludeBackends: ["ollama-cloud", "gemini-api", "claude", "openrouter", "openai"] }),
     ensureObjectiveParts, maxPrepareAttempts: 2, maxPreparationMs: 300_000, prepareConcurrency: 2,
     onAccepted: batch => { const ready = advancedReserve(batch, targets); if (ready.length) generatedQuestionsStore.addQuestions(userId, lecture.id, ready); saved += ready.length; },
   });

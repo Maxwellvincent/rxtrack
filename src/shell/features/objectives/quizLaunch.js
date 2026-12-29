@@ -877,7 +877,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
   // Start planning once. Only dependent integration batches wait for it.
   const integration = o => o._targetOrder === "third-order";
   const planning = contextConfig && !deps.isLocalPreparation?.() && allocationPlan.some(integration) && typeof boundedDeps.callAIJSON === "function"
-    ? planThirdOrderQuestions({ ...contextConfig, objectives: allocationPlan }, boundedDeps.callAIJSON, { signal: deps.signal })
+    ? planThirdOrderQuestions({ ...contextConfig, objectives: allocationPlan, avoidQuestions: args.avoidQuestions }, boundedDeps.callAIJSON, { signal: deps.signal })
       .then(writerIntegrationPlans => ({
         writerIntegrationPlans,
         lectureQuestionContext: prepareLectureQuestionContext({ ...contextConfig, writerIntegrationPlans }),

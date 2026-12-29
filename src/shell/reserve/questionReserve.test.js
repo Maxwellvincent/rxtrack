@@ -138,3 +138,12 @@ it("counts two long drafts sharing the same case opening only once", () => {
   expect(advancedReserve([first,duplicate,fresh])).toEqual([first,fresh]);
   expect(advancedReserve([first,duplicate],undefined,q=>q===first)).toEqual([duplicate]);
 });
+
+it("selects eight integrations while keeping all answered questions and surplus stock",()=>{
+ const stock=Array.from({length:32},(_,i)=>({stem:String(i),objectiveIds:['obj'],orderLevel:i<24?'second-order':'third-order'}));
+ const picked=takePreparedQuiz(stock,20,stock.slice(0,20),5);
+ expect(picked.slice(0,5)).toEqual(stock.slice(0,5));
+ expect(picked.filter(q=>q.orderLevel==='third-order')).toHaveLength(8);
+ expect(new Set(picked).size).toBe(20);
+ expect(stock).toHaveLength(32);
+});

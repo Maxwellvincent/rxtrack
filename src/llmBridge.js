@@ -108,6 +108,7 @@ export async function bridgeComplete(req) {
         maxTokens: req.maxTokens,
         timeoutMs: req.timeoutMs || 300_000,
         ...(req.backend ? { backend: req.backend } : {}),
+        ...(req.backgroundReserve ? {backgroundReserve:true} : {}),
         ...(req.backendOnly ? { backendOnly: true } : {}),
         ...(req.modelTier ? { modelTier: req.modelTier } : {}),
         ...(req.purpose === "lecture-questions" ? { purpose: req.purpose } : {}),

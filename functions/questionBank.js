@@ -71,7 +71,7 @@ async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), a
     const runsToday = job.runsDay === day ? Number(job.runsToday) || 0 : 0;
     const base = {
       lectureId: input.lectureId, lectureTitle: String(input.lectureTitle || "").slice(0, 300), blockId: input.blockId || null,
-      target, inputPath, reserveOnly, ...(reserveOnly ? { reserveCheckedAtMs: now } : {}), inputUpdatedAtMs: now, runsDay: day, runsToday,
+      target, inputPath, reserveOnly, interactiveUpload: !reserveOnly, recentLecture: !!req.data?.recentLecture, ...(reserveOnly ? { reserveCheckedAtMs: now } : {}), inputUpdatedAtMs: now, runsDay: day, runsToday,
     };
     if ((reserveOnly || codex) && (running || job.status === "queued" || job.status === "codex-pending")) return { status: "active" };
     if (running || full || runsToday >= MAX_RUNS_PER_DAY) {
@@ -172,7 +172,7 @@ async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) 
 
 function needsOrder(job) {
   return job.secondOrder != null && job.thirdOrder != null &&
-    (!job.secondOrder || !job.thirdOrder || job.secondOrder + job.thirdOrder < 20);
+    !loadEngine().hasPracticeMix(job.secondOrder, job.thirdOrder);
 }
 
 // Only the configured account participates. Read the same linked objectives and
@@ -198,7 +198,7 @@ async function discoverReserves({ db, bucket, uid, assertAllowed, now, logger, j
     if (!objectives.length) { unlinked++; continue; }
     const job = known.get(lecture.id) || {};
     if (job.status === "codex-pending" || job.status === "pending" || job.status === "queued" || (job.status === "running" && now - job.startedAtMs < STUCK_RUN_MS)) continue;
-    if (job.status === "ready" && job.thirdOrder > 0 && !needsOrder(job) && now - job.finishedAtMs < 7 * 86400000) continue;
+    if (job.status === "ready" && loadEngine().hasPracticeMix(job.secondOrder,job.thirdOrder) && now - job.finishedAtMs < 7 * 86400000) continue;
     if (job.runsDay === dayKey(now) && job.runsToday > 0 && (!codex || job.lastRun?.route === "codex")) continue;
     rows.push({ doc, lecture, blockId, objectives, job });
   }
@@ -215,7 +215,7 @@ async function discoverReserves({ db, bucket, uid, assertAllowed, now, logger, j
       if (!lectureText.trim()) { missingText++; continue; }
       const input = { lectureId: lecture.id, lectureTitle: lecture.lectureTitle || lecture.title,
         objectives, blockId, lectureText, atoms: source.atoms || [] };
-      const result = await enqueueQuestionBankHandler({ auth, data: { input, force: true } },
+      const result = await enqueueQuestionBankHandler({ auth, data: { input, force: true, recentLecture: Math.abs(now-Date.parse(lecture.lectureDate || lecture.uploadedAt || lecture.createdAt)) < 14*86400000 } },
         { db, bucket, assertAllowed, now, codex, reserveOnly: true, pending: queued >= 3 });
       if (result.status === "queued") queued++;
     } catch (error) {

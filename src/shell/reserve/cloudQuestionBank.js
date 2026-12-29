@@ -1,3 +1,4 @@
+import { hasPracticeMix, THIRD_GOAL } from "./orderMix.js";
 // App side of the cloud question bank (functions/questionBank.js). The app
 // sends each upcoming or newly uploaded lecture's snapshot (text, atoms,
 // objectives) to the enqueueQuestionBank callable; the Cloud Function builds
@@ -88,9 +89,9 @@ export function needsCloudEnqueue(job, now = Date.now(), advancedReady = null, i
     return now - (Number(job.finishedAtMs || job.inputUpdatedAtMs) || 0) > NOT_READY_PAUSE_MS;
   // Legacy banks can be full and still have no integration questions.
   // Try at most once per day rather than consuming capacity on every visit.
-  if (advancedReady >= 5 && (integrationReady === 0 || integrationReady === advancedReady) ||
+  if (advancedReady >= 5 && integrationReady != null && !hasPracticeMix(advancedReady-integrationReady,integrationReady) ||
       (advancedReady == null && job.secondOrder != null && job.thirdOrder != null &&
-       (job.secondOrder === 0 || job.thirdOrder === 0 || job.secondOrder + job.thirdOrder < RESERVE_FIRST) && job.ready >= job.target))
+       !hasPracticeMix(job.secondOrder, job.thirdOrder) && job.ready >= job.target))
     return now - (Number(job.finishedAtMs || job.inputUpdatedAtMs) || 0) > DAY_MS;
   if (Number(job.ready) >= Number(job.target) && Number(job.target) > 0) return false;
   return now - (Number(job.inputUpdatedAtMs) || 0) > REFRESH_INPUT_MS;
@@ -122,13 +123,12 @@ export function nextUnconfirmedLecture(lectures = [], { blockId, jobs: known, no
 export function bankStatusLabel(job, ready) {
   if (!job?.target) return null;
   const count = `Bank: ${Math.min(ready, job.target)}/${job.target} ready`;
+  if (job.secondOrder != null && job.thirdOrder != null && ready >= RESERVE_FIRST && !hasPracticeMix(job.secondOrder,job.thirdOrder))
+    return count + (job.thirdOrder < THIRD_GOAL ? " · needs third-order practice" : " · needs second-order practice") + " · " + job.thirdOrder + "/" + THIRD_GOAL + " third-order";
   if (job.status === "codex-pending") return count + " · queued for Codex on Mac";
   if (job.status === "pending") return `${count} · waiting for a cloud worker`;
   if (cloudBankActive(job)) return `${count} · building in the cloud`;
   if (job.status === "capped") return `${count} · paused for today's spending cap, resumes tomorrow`;
-  if (job.secondOrder != null && job.thirdOrder != null && ready >= RESERVE_FIRST &&
-      (!job.secondOrder || !job.thirdOrder))
-    return count + (job.thirdOrder ? " · needs second-order practice" : " · needs third-order practice");
   if (ready < job.target && (job.status === "short" || job.status === "failed")) return `${count} · topping up overnight`;
   return count;
 }

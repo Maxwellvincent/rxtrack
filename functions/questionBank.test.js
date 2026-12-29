@@ -176,3 +176,11 @@ it("hands off only the configured account once without starting a cloud provider
   expect(db.docs.size).toBe(1);
   expect(db.docs.get(path)).toEqual({...after,status:"codex-pending",reserveOnly:true,target:20});
 });
+
+it("queues a future lecture again when one integration is hidden by surplus applications",async()=>{
+  const path="users/u1/questionBankJobs/lec%2E1";
+  const db=fakeDb({[path]:{status:"ready",ready:31,target:30,secondOrder:30,thirdOrder:1}});
+  const result=await qb.enqueueQuestionBankHandler({auth:{uid:"u1"},data:{input}},{db,bucket:fakeBucket(),assertAllowed:allow});
+  expect(result.status).toBe("queued");
+  expect(db.docs.get(path).interactiveUpload).toBe(true);
+});
