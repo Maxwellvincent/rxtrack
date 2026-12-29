@@ -125,7 +125,7 @@ it("shows when DeepSeek is processing questions", () => {
     .toBe("DeepSeek · Checking 1 batch");
 });
 
-it("prefers the advertised DeepSeek quality tier before routine and escalation cloud fallbacks", async () => {
+it("tries Codex first, then quality and escalation if unavailable", async () => {
   questionPreparationCapabilities.mockResolvedValue({
     writer: "codex", reviewer: "codex", fallbackWriter: "ollama-cloud", localWriter: "ollama",
     cloudTiers: [
@@ -135,17 +135,17 @@ it("prefers the advertised DeepSeek quality tier before routine and escalation c
     ],
   });
   const call = vi.fn()
-    .mockRejectedValueOnce(new Error("DeepSeek HTTP 429"))
     .mockRejectedValueOnce(new Error("Codex usage limit reached"))
+    .mockRejectedValueOnce(new Error("DeepSeek HTTP 429"))
     .mockResolvedValue({ questions: [] });
   const deps = await questionPreparationDeps(call);
   await deps.callAIJSON("system", "draft");
   expect(call.mock.calls.map(args => args[6].bridgeModelTier)).toEqual([
-    "quality", undefined, "escalation",
+    undefined, "quality", "escalation",
   ]);
 });
 
-it("keeps exam preparation off Codex when dedicated cloud capacity is configured", async () => {
+it("honors an explicit Codex opt-out", async () => {
   questionPreparationCapabilities.mockResolvedValue({
     writer: "codex", reviewer: "codex", fallbackWriter: "ollama-cloud", localWriter: "ollama",
     cloudTiers: [{ tier: "routine", model: "gemma4:31b" }, { tier: "quality", model: "deepseek-v4-pro" }],
@@ -214,12 +214,12 @@ it('uses the configured integration tier for third-order requests while retainin
 });
 it('does not require an integration tier when only the quality tier is configured',async()=>{
  questionPreparationCapabilities.mockResolvedValue({writer:'codex',reviewer:'codex',fallbackWriter:'ollama-cloud',cloudTiers:[{tier:'quality',model:'deepseek'}]});
- const call=vi.fn().mockResolvedValue({questions:[]});const deps=await questionPreparationDeps(call);
+ const call=vi.fn().mockResolvedValue({questions:[]});const deps=await questionPreparationDeps(call,{allowCodexFallback:false});
  await deps.callAIJSON('system','third-order',{},2000,undefined,undefined,{preferredQuestionTier:'escalation'});
  expect(call.mock.calls[0][6].bridgeModelTier).toBe('quality');
 });
 
-it("tries Gemini after Ollama Cloud and before Codex, and never falls back to local Ollama the bridge does not offer", async () => {
+it("uses Codex first even with funded cloud tiers", async () => {
   questionPreparationCapabilities.mockResolvedValue({ writer: "codex", reviewer: "codex", fallbackWriter: "ollama-cloud", geminiWriter: "gemini-api", geminiModel: "gemini-3-flash-preview", fallbackWriters: ["ollama-cloud", "gemini-api"], cloudTiers: [{ tier: "quality" }] });
   const backends = [];
   const callAIJSON = vi.fn(async (...args) => {
@@ -231,7 +231,7 @@ it("tries Gemini after Ollama Cloud and before Codex, and never falls back to lo
   const deps = await questionPreparationDeps(callAIJSON);
   const result = await deps.callAIJSON("system", "prompt", {}, 1000, null, 0, {});
   expect(result.questions[0].stem).toBe("ok");
-  expect(backends).toEqual(["ollama-cloud", "gemini-api"]);
+  expect(backends).toEqual(["codex"]);
   expect(deps.localFallbackAvailable).toBe(false);
 });
 it("falls back to the Claude CLI when Codex, Ollama Cloud and Gemini are all limited", async () => {
@@ -240,9 +240,9 @@ it("falls back to the Claude CLI when Codex, Ollama Cloud and Gemini are all lim
     fallbackWriters: ["ollama-cloud", "gemini-api", "claude"], cloudTiers: [{ tier: "routine" }],
   });
   const call = vi.fn()
+    .mockRejectedValueOnce(new Error("Codex usage limit reached"))
     .mockRejectedValueOnce(new Error("ollama-cloud HTTP 429"))
     .mockRejectedValueOnce(new Error("gemini-api HTTP 402 prepayment credits are depleted"))
-    .mockRejectedValueOnce(new Error("Codex usage limit reached"))
     .mockResolvedValue({ questions: [] });
   const deps = await questionPreparationDeps(call);
   await deps.callAIJSON("system", "draft");
@@ -253,10 +253,18 @@ it("changes cloud writers for repair without changing the independent review tie
   questionPreparationCapabilities.mockResolvedValue({writer: "codex", reviewer: "codex", fallbackWriter: "ollama-cloud",
     cloudTiers: [{tier: "quality"}, {tier: "escalation"}]});
   const call = vi.fn().mockResolvedValue({});
-  const deps = await questionPreparationDeps(call);
+  const deps = await questionPreparationDeps(call,{allowCodexFallback:false});
   const args = ["system", "question", {}, 1000, undefined, undefined, {preferredQuestionTier:"escalation"}];
   await deps.callAIJSON(...args);
   await deps.repairAIJSON(...args);
   await deps.reviewAIJSON(...args);
   expect(call.mock.calls.map(c => c[6].bridgeModelTier)).toEqual(["escalation","quality","escalation"]);
+});
+
+it("keeps background requests off Ollama Cloud during a Codex limit", async () => {
+  questionPreparationCapabilities.mockResolvedValue({ writer:"codex", reviewer:"codex", fallbackWriter:"ollama-cloud", cloudTiers:[{tier:"quality"}] });
+  const call = vi.fn().mockRejectedValue(new Error("Codex usage limit reached"));
+  const deps = await questionPreparationDeps(call, {excludeBackends:["ollama-cloud"]});
+  await expect(deps.callAIJSON("system","draft")).rejects.toThrow();
+  expect(call.mock.calls.map(args=>args[6].bridgeBackend)).toEqual(["codex"]);
 });

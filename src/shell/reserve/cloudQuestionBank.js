@@ -77,7 +77,7 @@ export function __setQuestionBankJobsForTests(userId, entries) {
 
 /** A queued or running cloud job: the in-app builder leaves that lecture alone. */
 export function cloudBankActive(job) {
-  return job?.status === "pending" || job?.status === "queued" || job?.status === "running";
+  return job?.status === "codex-pending" || job?.status === "pending" || job?.status === "queued" || job?.status === "running";
 }
 
 /** Whether this lecture's snapshot should be (re)sent to the cloud. */
@@ -122,6 +122,7 @@ export function nextUnconfirmedLecture(lectures = [], { blockId, jobs: known, no
 export function bankStatusLabel(job, ready) {
   if (!job?.target) return null;
   const count = `Bank: ${Math.min(ready, job.target)}/${job.target} ready`;
+  if (job.status === "codex-pending") return count + " · queued for Codex on Mac";
   if (job.status === "pending") return `${count} · waiting for a cloud worker`;
   if (cloudBankActive(job)) return `${count} · building in the cloud`;
   if (job.status === "capped") return `${count} · paused for today's spending cap, resumes tomorrow`;

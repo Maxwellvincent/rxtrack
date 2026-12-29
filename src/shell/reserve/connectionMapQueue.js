@@ -45,7 +45,7 @@ async function drain() {
       const lectureId = job.scope.lectureId;
       state.set(lectureId, "building"); emit();
       try {
-        const route = job.deps.callAIJSON || (await questionPreparationDeps(callAIJSON, { excludeBackends: ["gemini-api", "claude"] })).callAIJSON;
+        const route = job.deps.callAIJSON || (await questionPreparationDeps(callAIJSON, { excludeBackends: ["ollama-cloud", "gemini-api", "claude"] })).callAIJSON;
         const prepare = job.deps.prepare || prepareObjectiveConnections;
         const save = job.deps.save || relationshipsStore.save;
         let added = 0;

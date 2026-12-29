@@ -51,12 +51,12 @@ function validateInput(data) {
  * Callable. Saves the lecture snapshot and queues a run unless the bank is
  * already full or a run is in progress. Returns the job's status.
  */
-async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), assertAllowed, pending = false, reserveOnly = false }) {
+async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), assertAllowed, pending = false, reserveOnly = false, codex = false }) {
   assertAllowed(req);
   const uid = req.auth.uid;
   const { encodeDocId, bankTarget } = loadEngine();
   const { input, json } = validateInput(req.data);
-  const target = reserveOnly ? 20 : bankTarget(input.objectives);
+  const target = reserveOnly || codex ? 20 : bankTarget(input.objectives);
   const inputPath = `question-bank-jobs/${uid}/${encodeDocId(input.lectureId)}${reserveOnly ? ".reserve" : ""}.json`;
   await bucket.file(inputPath).save(json, { contentType: "application/json", resumable: false });
 
@@ -73,13 +73,13 @@ async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), a
       lectureId: input.lectureId, lectureTitle: String(input.lectureTitle || "").slice(0, 300), blockId: input.blockId || null,
       target, inputPath, reserveOnly, ...(reserveOnly ? { reserveCheckedAtMs: now } : {}), inputUpdatedAtMs: now, runsDay: day, runsToday,
     };
-    if (reserveOnly && (running || job.status === "queued")) return { status: "active" };
+    if ((reserveOnly || codex) && (running || job.status === "queued" || job.status === "codex-pending")) return { status: "active" };
     if (running || full || runsToday >= MAX_RUNS_PER_DAY) {
       tx.set(ref, base, { merge: true });
       return { status: running ? "running" : full ? "ready" : job.status || "short", ready: Number(job.ready) || 0, target };
     }
     // singleRun: a test run does exactly one pass and never re-queues itself.
-    tx.set(ref, { ...base, status: pending ? "pending" : "queued", runToken: token(), queuedAtMs: now, lastError: null, singleRun: req.data?.singleRun === true }, { merge: true });
+    tx.set(ref, { ...base, status: codex ? "codex-pending" : pending ? "pending" : "queued", runToken: token(), queuedAtMs: now, lastError: null, singleRun: req.data?.singleRun === true }, { merge: true });
     return { status: "queued", ready: Number(job.ready) || 0, target };
   });
 }
@@ -100,14 +100,19 @@ async function preloadUserDocs(db, uid) {
  */
 async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) {
   const { db, bucket, providers, dailyCapUsd, now = () => Date.now(), logger = console, serverTimestamp, increment } = deps;
-  if (!after || after.status !== "queued") return { skipped: "not-queued" };
+  const expected = deps.macWorker ? "codex-pending" : "queued";
+  if (!after || after.status !== expected) return { skipped: "not-queued" };
   if (before && before.status === "queued" && before.runToken === after.runToken) return { skipped: "same-token" };
 
   const startedAtMs = now();
   const claimed = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const job = snap.exists ? snap.data() : null;
-    if (!job || job.status !== "queued" || job.runToken !== after.runToken) return null;
+    if (!job || job.status !== expected || job.runToken !== after.runToken) return null;
+    if (!deps.macWorker && deps.codexUid && uid === deps.codexUid) {
+      tx.set(ref, { status: "codex-pending", reserveOnly:true, target:20 }, {merge:true});
+      return null;
+    }
     const day = dayKey(startedAtMs);
     const runsToday = (job.runsDay === day ? Number(job.runsToday) || 0 : 0) + 1;
     tx.set(ref, { status: "running", startedAtMs, runsDay: day, runsToday }, { merge: true });
@@ -117,7 +122,9 @@ async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) 
 
   const spendRef = db.doc(`questionBankSpend/${dayKey(startedAtMs)}`);
   const spentToday = Number((await spendRef.get()).data()?.usd) || 0;
-  const remainingUsd = dailyCapUsd - spentToday;
+  // The isolated Mac worker can only call subscription Codex. Paid routes
+  // continue to use the existing daily spending limit.
+  const remainingUsd = deps.macWorker ? Infinity : dailyCapUsd - spentToday;
   if (remainingUsd <= 0) {
     await ref.set({ status: "capped", lastError: `Daily cloud question spending cap reached ($${dailyCapUsd}). It resumes tomorrow.`, finishedAtMs: now() }, { merge: true });
     return { status: "capped" };
@@ -135,7 +142,7 @@ async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) 
       set: (path, value) => { tx.set(db.doc(path), { data: value.data, updatedAt: serverTimestamp() }); },
     }));
     result = await loadEngine().runQuestionBankJob({
-      userId: uid, input: { ...input, target: claimed.target, reserveOnly: claimed.reserveOnly === true, rotation: claimed.integrationCursor || 0 }, docs, writeDoc, transact, providers,
+      userId: uid, input: { ...input, target: deps.macWorker ? 20 : claimed.target, reserveOnly: deps.macWorker || claimed.reserveOnly === true, rotation: claimed.integrationCursor || 0 }, docs, writeDoc, transact, providers,
       deadline: startedAtMs + RUN_DEADLINE_MS, spendCapUsd: remainingUsd, now,
       log: (...args) => logger.warn(...args),
     });
@@ -151,11 +158,11 @@ async function processQuestionBankJobHandler({ uid, before, after, ref }, deps) 
   const moving = result.added > 0 || (!claimed.reserveOnly && result.stopReason === "time");
   const requeue = !claimed.singleRun && result.status !== "ready" && result.status !== "capped" && moving && claimed.runsToday < MAX_RUNS_PER_DAY;
   await ref.set({
-    status: requeue ? "queued" : result.status, ...(requeue ? { runToken: token(), queuedAtMs: now() } : {}),
+    status: requeue ? expected : result.status, ...(requeue ? { runToken: token(), queuedAtMs: now() } : {}),
     integrationCursor: (claimed.integrationCursor || 0) + (result.integrationAttempts || 0),
     ready: result.ready, secondOrder: result.secondOrder, thirdOrder: result.thirdOrder, target: result.target, finishedAtMs: now(),
     lastError: result.error, lastRun: {
-      integrationAttempts: result.integrationAttempts || 0, added: result.added, stopReason: result.stopReason, spentUsd: result.spentUsd, calls: result.calls,
+      route: deps.macWorker ? "codex" : "cloud", integrationAttempts: result.integrationAttempts || 0, added: result.added, stopReason: result.stopReason, spentUsd: result.spentUsd, calls: result.calls,
       providerFailures: result.providerFailures, rejections: result.rejections, startedAtMs,
     },
   }, { merge: true });
@@ -170,7 +177,7 @@ function needsOrder(job) {
 
 // Only the configured account participates. Read the same linked objectives and
 // lecture text as the browser. No guesses from titles or other blocks.
-async function discoverReserves({ db, bucket, uid, assertAllowed, now, logger, jobs }) {
+async function discoverReserves({ db, bucket, uid, assertAllowed, now, logger, jobs, codex = false, limit = MAX_TOPUPS_PER_DAY }) {
   const auth = { uid };
   assertAllowed({ auth });
   const { decodeDocId, selectBlockObjectives, selectLectureObjectives, lectureTextFrom } = loadEngine();
@@ -190,9 +197,9 @@ async function discoverReserves({ db, bucket, uid, assertAllowed, now, logger, j
     const objectives = selectLectureObjectives(blocks[blockId], lecture);
     if (!objectives.length) { unlinked++; continue; }
     const job = known.get(lecture.id) || {};
-    if (job.status === "pending" || job.status === "queued" || (job.status === "running" && now - job.startedAtMs < STUCK_RUN_MS)) continue;
+    if (job.status === "codex-pending" || job.status === "pending" || job.status === "queued" || (job.status === "running" && now - job.startedAtMs < STUCK_RUN_MS)) continue;
     if (job.status === "ready" && job.thirdOrder > 0 && !needsOrder(job) && now - job.finishedAtMs < 7 * 86400000) continue;
-    if (job.runsDay === dayKey(now) && job.runsToday > 0) continue;
+    if (job.runsDay === dayKey(now) && job.runsToday > 0 && (!codex || job.lastRun?.route === "codex")) continue;
     rows.push({ doc, lecture, blockId, objectives, job });
   }
   // Rotate across blocks, favor near-complete banks and recent lectures on ties.
@@ -201,7 +208,7 @@ async function discoverReserves({ db, bucket, uid, assertAllowed, now, logger, j
     Number(b.job.ready >= 20) - Number(a.job.ready >= 20) ||
     String(b.lecture.lectureDate || "").localeCompare(String(a.lecture.lectureDate || "")));
   for (const { doc, lecture, blockId, objectives } of rows) {
-    if (queued >= MAX_TOPUPS_PER_DAY) break;
+    if (queued >= limit) break;
     try {
       const source = (await doc.ref.get()).data();
       const lectureText = lectureTextFrom({ ...source, meta: source.data });
@@ -209,7 +216,7 @@ async function discoverReserves({ db, bucket, uid, assertAllowed, now, logger, j
       const input = { lectureId: lecture.id, lectureTitle: lecture.lectureTitle || lecture.title,
         objectives, blockId, lectureText, atoms: source.atoms || [] };
       const result = await enqueueQuestionBankHandler({ auth, data: { input, force: true } },
-        { db, bucket, assertAllowed, now, reserveOnly: true, pending: queued >= 3 });
+        { db, bucket, assertAllowed, now, codex, reserveOnly: true, pending: queued >= 3 });
       if (result.status === "queued") queued++;
     } catch (error) {
       logger.warn("reserve snapshot unavailable", { code: error.code || "invalid-input" });
@@ -283,6 +290,6 @@ function questionBankProviders({ ollamaKey, anthropicKey, anthropicModel, anthro
 
 module.exports = {
   enqueueQuestionBankHandler, processQuestionBankJobHandler, dailyQuestionBankTopUpHandler,
-  resumeReserveJobs, questionBankProviders, validateInput, preloadUserDocs,
+  discoverReserves, resumeReserveJobs, questionBankProviders, validateInput, preloadUserDocs,
   MAX_RUNS_PER_DAY, RUN_DEADLINE_MS,
 };

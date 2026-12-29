@@ -141,7 +141,7 @@ async function runLaunch(
   // Resolve the dedicated preparation route once for this launch and reuse it
   // for every draft, blind solve, review and repair request.
   const basePreparationDeps = !savedOnly && deps.callAIJSON && !deps.preparationPolicy
-    ? { ...deps, ...await questionPreparationDeps(deps.callAIJSON, { allowCodexFallback: false }) }
+    ? { ...deps, ...await questionPreparationDeps(deps.callAIJSON, { allowCodexFallback: true }) }
     : deps;
   // The assessment format sets the cross-lecture share and partner window;
   // partners are ranked by school-linked pairs, shared key terms and weak

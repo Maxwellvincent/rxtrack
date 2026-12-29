@@ -88,7 +88,7 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
   try {recordedAt=Math.max(recordedAt,Number(localStorage.getItem(LIMIT_AT_KEY)) || 0);}catch{/* optional local storage */}
   const readyAt=Number(capability?.codexReadyAt) || 0;
   if(limitDeadline()>Date.now() && readyAt>recordedAt && (recordedAt || readyAt>Date.now()-60000))resetQuestionProviderLimit();
-  const cloudAvailable = capability?.writer === "ollama-cloud" || capability?.fallbackWriter === "ollama-cloud";
+  const cloudAvailable = !excluded.has("ollama-cloud") && (capability?.writer === "ollama-cloud" || capability?.fallbackWriter === "ollama-cloud");
   const advertisedCloudTiers = [...new Set((capability?.cloudTiers || [{ tier: "routine" }])
     .map(entry => entry.tier).filter(tier => ["routine", "escalation", "quality"].includes(tier)))];
   // Difficult lecture-question work benefits from the dedicated reasoning model.
@@ -96,10 +96,8 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
   const cloudTiers = ["quality", "escalation", "routine"].filter(tier => advertisedCloudTiers.includes(tier));
   const remoteFallbacks = [...new Set(capability?.fallbackWriters || [])]
     .filter(provider => ["claude", "openrouter", "openai"].includes(provider) && !excluded.has(provider));
-  // Gemini (fast, paid) is tried after Ollama Cloud and before Codex, which
-  // averages ~50 seconds a call and shares the development quota.
   const geminiAvailable = !excluded.has("gemini-api") && (capability?.geminiWriter === "gemini-api" || (capability?.fallbackWriters || []).includes("gemini-api"));
-  const codexAvailable = capability?.writer === "codex" || capability?.reviewer === "codex";
+  const codexAvailable = allowCodexFallback && !excluded.has("codex") && (capability?.writer === "codex" || capability?.reviewer === "codex" || capability?.fallbackWriters?.includes("codex"));
   if ((!cloudAvailable && !codexAvailable && !geminiAvailable) || !["codex", "ollama-cloud"].includes(capability?.reviewer)) {
     throw new Error("Lecture question provider route is unavailable. Check the bridge connection and available models, then reload RXTrack.");
   }
@@ -207,32 +205,13 @@ export async function questionPreparationDeps(callAIJSON, { allowCodexFallback =
       }
       throw exhausted(lastError || [...cloudLimitErrors.values()].at(-1) || new Error("No fallback question model is available."));
     };
-    // Integration requests prefer the configured escalation tier; other requests
-    // keep DeepSeek quality as primary when the user's
-    // Ollama Cloud plan advertises it. Codex remains a fallback.
-    if (cloudAvailable && cloudTiers.includes(primaryCloudTier) && !(cloudLimitErrors.get(primaryCloudTier)?.retryAt > Date.now())) {
-      try { return await call("ollama-cloud", primaryCloudTier); }
-      catch (error) {
-        options.signal?.throwIfAborted();
-        if (capacityKind(error)) cloudLimitErrors.set(primaryCloudTier, Object.assign(error instanceof Error ? error : new Error(String(error)), {
-          retryAt: Math.max(Number(error?.retryAt) || 0, Date.now() + RECHECK_MS),
-        }));
-        // Any other provider failure (HTTP 4xx/5xx, unknown model, bad
-        // reply) falls through to the next route; only a cancel stops here.
-      }
-    }
-    // Exam preparation can explicitly isolate the user's Codex development
-    // quota. With Ollama Cloud configured, stay on its named tiers instead of silently consuming Codex after a cloud failure.
-    if (geminiAvailable) {
-      try { return await geminiCall(); }
-      catch (error) { options.signal?.throwIfAborted(); }
-    }
-    if (cloudAvailable && !allowCodexFallback) return fallbackCall();
+    // Codex first on all interactive paths, including checkpoints and exams.
+    // A bridge-only call never leaks into the local Ollama fallback.
     if (!codexAvailable || Date.now() < limitDeadline()) return fallbackCall();
     try { return await call("codex"); }
     catch (error) {
       options.signal?.throwIfAborted();
-      const usageLimited = isCodexUsageLimit(error);
+      const usageLimited = !!capacityKind(error) || isCodexUsageLimit(error);
       if (usageLimited) recordLimit(error);
       try { return await fallbackCall(); }
       catch(cloudError){

@@ -602,6 +602,7 @@ const questionBank = require("./questionBank");
 const OLLAMA = defineSecret("OLLAMA_API_KEY");
 // Daily ceiling on estimated provider spend for the cloud question bank, all
 // lectures together. Override in functions/.env: QUESTION_BANK_DAILY_USD=20
+const CODEX_UID = defineString("QUESTION_BANK_CODEX_UID", { default: "" });
 const BACKFILL_UID = defineString("QUESTION_BANK_BACKFILL_UID", { default: "" });
 const QUESTION_BANK_DAILY_USD = defineString("QUESTION_BANK_DAILY_USD", { default: "10" });
 // Ollama Cloud model that drafts questions (deepseek-v4-pro reviews). See questionBank.js.
@@ -623,7 +624,7 @@ exports.processQuestionBankJob = onDocumentWritten(
     after: event.data?.after?.exists ? event.data.after.data() : null,
     ref: event.data?.after?.ref,
   }, {
-    db: db(), bucket: bucket(), logger,
+    db: db(), bucket: bucket(), logger, codexUid: CODEX_UID.value(),
     dailyCapUsd: Math.max(0, Number(QUESTION_BANK_DAILY_USD.value()) || 0),
     serverTimestamp: () => FieldValue.serverTimestamp(), increment: (n) => FieldValue.increment(n),
     providers: questionBank.questionBankProviders({

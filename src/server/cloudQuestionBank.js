@@ -7,6 +7,7 @@
 // preloaded copy of the user's kv/state documents and collects their writes,
 // so saved questions land in exactly the format the app already reads
 // (rxt-gen-questions-v2 shards + rxt-gen-questions-index-v2).
+import { integrationSource } from "../engine/thirdOrderConstruction.js";
 import { locallyValidClinicalQuestions } from "../engine/mcq.js";
 import { __setCloudBackendForTests, resetCloudStores } from "../stores/cloudBase.js";
 import * as generatedQuestions from "../stores/generatedQuestions.js";
@@ -179,6 +180,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
       const batchSize = input.reserveOnly ? Math.min(ROUND_SIZE, roundObjectives.length) : ROUND_SIZE;
       const difficulty = nextBankDifficulty({ lectureDifficulty: input.difficulty, byDifficulty, coldLevel });
       roundsByDifficulty[difficulty] = (roundsByDifficulty[difficulty] || 0) + 1;
+      const applications = [];
       try {
         await prepareObjectiveQuiz({
           objectives: roundObjectives, evidenceModel: evidence || undefined,
@@ -189,7 +191,7 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
             ...(fillApplications ? ["Use a fresh application of one taught relationship per case. Vary the endpoint across objectives. Do not ask for a named syndrome or repeat earlier scenarios."] : []),
             ...rejectionNotes.slice(-3).map(n => "Avoid this previous draft error (feedback only, never source evidence): " + String(n.rationale || "").slice(0,240)),
           ].join("\n") : conceptFocusNote(focus),
-          lectureTitle: input.lectureTitle || "Lecture", lectureText: input.lectureText, lectureIdHint: lectureId,
+          lectureTitle: input.lectureTitle || "Lecture", lectureText: input.reserveOnly && input.lectureText?.length > 120000 ? integrationSource(input, roundObjectives, 120000) : input.lectureText, lectureIdHint: lectureId,
           blockId: input.blockId, atoms: input.atoms || [], userId,
           difficulty, generationVersion: "v2", allowBoardFacts: true,
           questionCount: Math.min(batchSize, missing || Math.max(target - readyNow(), focus.length * QUESTIONS_PER_CONCEPT)),
@@ -197,6 +199,8 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
           avoidStems: history.map((question) => question.stem).filter(Boolean), avoidQuestions: history,
         }, {
           ...QUESTION_PREPARATION_POLICY,
+          onSpareApplication: integrationOnly && input.reserveOnly && stock.length < starterTarget - 1
+            ? question => applications.push(question) : undefined,
           callAIJSON, reviewAIJSON, preserveTargetOrder: integrationOnly || applicationOnly,
           repairAIJSON: (...params) => {
             const options = params[6] || {};
@@ -232,6 +236,16 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
         if (error instanceof SpendCapReached || error?.code === "SPEND_CAP") { stopReason = "spend-cap"; }
         else if (error?.questionRouteExhausted) { stopReason = "providers"; }
         else log("question bank round failed", error?.message || String(error));
+      }
+      if (applications.length) {
+        const current = objectiveStock();
+        const spare = advancedReserve(locallyValidClinicalQuestions(applications), roundObjectives)
+          .filter(q => q.orderLevel === "second-order" && q.reasoningAudit?.orderLevel === "second-order");
+        const usable = advancedReserve([...current, ...spare], input.objectives)
+          .filter(q => spare.includes(q)).slice(0, Math.max(0, starterTarget - current.length - 1));
+        const before = readyNow();
+        if (usable.length) generatedQuestions.addQuestions(userId, lectureId, usable.map(q=>({...q,preparedBy:"cloud-bank"})));
+        roundAdded += Math.max(0, readyNow() - before);
       }
       await generatedQuestions.flushPendingWrites();
       await backend.flush();

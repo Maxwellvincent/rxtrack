@@ -91,7 +91,7 @@ export async function recoverExamPreparation({ session, userId, pool, generate, 
       try {
         let sessionMutationQueue = Promise.resolve();
         const preparation = context.preparationPolicy || !context.callAIJSON
-          ? context : { ...context, ...await questionPreparationDeps(context.callAIJSON, { allowCodexFallback: false }) };
+          ? context : { ...context, ...await questionPreparationDeps(context.callAIJSON, { allowCodexFallback: true }) };
         result = await generate({ ...context, ...claimed.fillPlan, allocation, existingQuestions:working.questions, userId, blockId: claimed.blockId, generationId: claimed.sessionId }, {
         ...preparation, pool,
         onProgress: progress => {

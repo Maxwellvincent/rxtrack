@@ -1122,6 +1122,7 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
       for (let question of result.questions || []) {
         if (accepted.length >= requested) break;
         const key = normalizeStem(question?.stem);
+        let spareApplication = false;
         if (enforceAllocation) {
           const target = remainingObjectiveAllocation(allocationPlan, [...(args.initialQuestions || []), ...accepted], requested).find(objective => question.objectiveIds?.[0] === (objective.id || objective.code));
           if (target?._strictTransfer && !target._connectionTargetIds?.some(id =>
@@ -1130,7 +1131,9 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
             continue;
           }
           const levels = ["first-order", "second-order", "third-order"];
-          if (!target || !hasCurrentReasoningAudit(question) || (target._targetOrder && levels.indexOf(question.orderLevel) < levels.indexOf(target._targetOrder))) {
+          spareApplication = typeof deps.onSpareApplication === "function" && target?._targetOrder === "third-order"
+            && !target._strictTransfer && question.orderLevel === "second-order" && question.reasoningAudit?.orderLevel === "second-order";
+          if (!target || !hasCurrentReasoningAudit(question) || (!spareApplication && target._targetOrder && levels.indexOf(question.orderLevel) < levels.indexOf(target._targetOrder))) {
             reject("allocation_or_reasoning_depth");
             if (target && hasCurrentReasoningAudit(question)) roundRejections.push({ objectiveIds: question.objectiveIds, issues: ["allocation_or_reasoning_depth"] });
             continue;
@@ -1172,6 +1175,12 @@ export async function prepareObjectiveQuiz(args, deps = {}, onProgress = () => {
           }
         }
         seen.add(key);
+        // A separately verified application can enter the reserve without
+        // satisfying the integration request or changing its acceptance rate.
+        if (spareApplication) {
+          deps.onSpareApplication(question);
+          continue;
+        }
         accepted.push(question);
         newlyAccepted.push(question);
         if (accepted.length >= requested) break;

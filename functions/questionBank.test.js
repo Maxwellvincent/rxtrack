@@ -166,3 +166,13 @@ it("reissues only stale tokens up to worker capacity without touching progress o
   db.docs.set("questionBankSpend/2026-12-17",{usd:10});
   expect(await qb.resumeReserveJobs({...deps,now:now+600000})).toBe(0);
 });
+
+it("hands off only the configured account once without starting a cloud provider", async () => {
+  const path="users/u1/questionBankJobs/lec";
+  const after={status:"queued", runToken:"same"};
+  const db=fakeDb({[path]:after});
+  const event={uid:"u1",ref:db.doc(path),after};
+  for(let i=0;i<2;i++) await qb.processQuestionBankJobHandler(event,{db,codexUid:"u1"});
+  expect(db.docs.size).toBe(1);
+  expect(db.docs.get(path)).toEqual({...after,status:"codex-pending",reserveOnly:true,target:20});
+});

@@ -52,7 +52,7 @@ async function launch(args,deps){
  const save=deps.saveQuestions||generated.addQuestions,flush=deps.flushQuestions||generated.flushPendingWrites;
  let result={questions:[]};
  if(ready.length<count){
-  const ai=deps.preparationDeps||await questionPreparationDeps(callAIJSON,{allowCodexFallback:false});
+  const ai=deps.preparationDeps||await questionPreparationDeps(callAIJSON,{allowCodexFallback:true});
   result=await (deps.prepare||prepareObjectiveQuiz)({...args,templatePriority:'imcq',lectureIdHint:lecture.id,lectureTitle:lecture.lectureTitle||lecture.title,lectureText:args.lectureText,initialQuestions:ready,plannedCount:count,questionCount:count-ready.length,generationVersion:'v2',reasoningPolicy:'challenge',avoidQuestions:seen,avoidStems:seen.map(q=>q.stem).filter(Boolean),focusNotes:'INDEPENDENT LECTURE CHECKPOINT: Cover the supplied objective allocation using fresh second-order application and supported third-order integration. No hints, teaching in the stem, recycled school cases or familiar-answer shortcuts. Match the clinical level and discrimination of the supplied ExamSoft, IMCQ, in-class and homework examples.'},{...ai,signal,onAccepted:items=>save(userId,lecture.id,items)},onProgress);
  }
  signal?.throwIfAborted();

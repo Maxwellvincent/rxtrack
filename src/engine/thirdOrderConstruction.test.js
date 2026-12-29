@@ -1,5 +1,5 @@
 import {it,expect} from 'vitest';
-import {thirdOrderConstructionPrompt,integrationConnectionTargets} from './thirdOrderConstruction.js';
+import {integrationSource,thirdOrderConstructionPrompt,integrationConnectionTargets} from './thirdOrderConstruction.js';
 import {buildMcqPrompt,buildRepairPrompt} from './mcq.js';
 const objective={id:'o',objective:'Contrast lower versus upper motor neurons.',_targetOrder:'third-order'};
 const primary={id:'r1',objectiveId:'o',kind:'text',quote:'The first lecture rule connects A to B.',learning:{prerequisiteIds:['r2']}};
@@ -68,4 +68,12 @@ it('assigns one explicit slot per objective and repairs only rejected slots',()=
  expect(slots(repair)).toEqual([['second','second-order']]);
  expect(repair).toContain('answer_leak');
  expect(repair).not.toContain('Only for third-order slots');
+});
+
+it("retains both rules from late lecture slides within the planning budget",()=>{
+ const tail="Upper motor neurons rule one. Lower motor neurons rule two.";
+ const source=integrationSource({lectureText:"background ".repeat(8000)+tail},[objective]);
+ expect(source).toContain(tail);
+ expect(source.length).toBeLessThanOrEqual(60000);
+ expect(integrationSource({sourcePages:[{text:tail}]},[objective])).toContain(tail);
 });
