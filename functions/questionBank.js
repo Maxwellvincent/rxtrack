@@ -51,7 +51,7 @@ function validateInput(data) {
  * Callable. Saves the lecture snapshot and queues a run unless the bank is
  * already full or a run is in progress. Returns the job's status.
  */
-async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), assertAllowed, reserveOnly = false }) {
+async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), assertAllowed, pending = false, reserveOnly = false }) {
   assertAllowed(req);
   const uid = req.auth.uid;
   const { encodeDocId, bankTarget } = loadEngine();
@@ -79,7 +79,7 @@ async function enqueueQuestionBankHandler(req, { db, bucket, now = Date.now(), a
       return { status: running ? "running" : full ? "ready" : job.status || "short", ready: Number(job.ready) || 0, target };
     }
     // singleRun: a test run does exactly one pass and never re-queues itself.
-    tx.set(ref, { ...base, status: "queued", runToken: token(), queuedAtMs: now, lastError: null, singleRun: req.data?.singleRun === true }, { merge: true });
+    tx.set(ref, { ...base, status: pending ? "pending" : "queued", runToken: token(), queuedAtMs: now, lastError: null, singleRun: req.data?.singleRun === true }, { merge: true });
     return { status: "queued", ready: Number(job.ready) || 0, target };
   });
 }
@@ -188,7 +188,7 @@ async function discoverReserves({ db, bucket, uid, assertAllowed, now, logger, j
     const objectives = selectLectureObjectives(blocks[blockId], lecture);
     if (!objectives.length) { unlinked++; continue; }
     const job = known.get(lecture.id) || {};
-    if (job.status === "queued" || (job.status === "running" && now - job.startedAtMs < STUCK_RUN_MS)) continue;
+    if (job.status === "pending" || job.status === "queued" || (job.status === "running" && now - job.startedAtMs < STUCK_RUN_MS)) continue;
     if (job.status === "ready" && job.thirdOrder > 0 && !needsOrder(job) && now - job.finishedAtMs < 7 * 86400000) continue;
     if (job.runsDay === dayKey(now) && job.runsToday > 0) continue;
     rows.push({ doc, lecture, blockId, objectives, job });
@@ -207,7 +207,7 @@ async function discoverReserves({ db, bucket, uid, assertAllowed, now, logger, j
       const input = { lectureId: lecture.id, lectureTitle: lecture.lectureTitle || lecture.title,
         objectives, blockId, lectureText, atoms: source.atoms || [] };
       const result = await enqueueQuestionBankHandler({ auth, data: { input, force: true } },
-        { db, bucket, assertAllowed, now, reserveOnly: true });
+        { db, bucket, assertAllowed, now, reserveOnly: true, pending: queued >= 3 });
       if (result.status === "queued") queued++;
     } catch (error) {
       logger.warn("reserve snapshot unavailable", { code: error.code || "invalid-input" });
@@ -215,6 +215,35 @@ async function discoverReserves({ db, bucket, uid, assertAllowed, now, logger, j
   }
   logger.info("lecture reserve discovery", { queued, unlinked, missingText, candidates: rows.length });
   return queued;
+}
+
+// A Firestore event can miss the worker when all three instances are busy.
+// A new token makes delayed deliveries harmless. Recheck state transactionally
+// so a completed job or a new app request can never be reset by this scan.
+async function resumeReserveJobs({ db, uid, assertAllowed, dailyCapUsd, now = Date.now() }) {
+  if (!uid) return 0;
+  assertAllowed({ auth: { uid } });
+  const spend = await db.doc("questionBankSpend/" + dayKey(now)).get();
+  if ((Number(spend.data()?.usd) || 0) >= dailyCapUsd) return 0;
+  const { docs } = await db.collection("users/" + uid + "/questionBankJobs").get();
+  const active = job => (job.status === "running" && now - job.startedAtMs < STUCK_RUN_MS)
+    || (job.status === "queued" && now - job.queuedAtMs < 3 * 60000);
+  const waiting = job => job.reserveOnly && ["pending", "queued", "running"].includes(job.status)
+    && !active(job) && (job.runsDay !== dayKey(now) || job.runsToday < MAX_RUNS_PER_DAY);
+  const capacity = Math.max(0, 3 - docs.filter(doc => active(doc.data())).length);
+  const candidates = docs.filter(doc => waiting(doc.data()))
+    .sort((a,b) => a.data().queuedAtMs - b.data().queuedAtMs).slice(0, capacity);
+  let resumed = 0;
+  for (const doc of candidates) {
+    const changed = await db.runTransaction(async tx => {
+      const current = await tx.get(doc.ref);
+      if (!current.exists || !waiting(current.data()) || current.data().runToken !== doc.data().runToken) return false;
+      tx.set(doc.ref, { status: "queued", runToken: token(), queuedAtMs: now }, { merge: true });
+      return true;
+    });
+    if (changed) resumed++;
+  }
+  return resumed;
 }
 
 /** Scheduled. Re-queues lectures whose bank is still short, or whose run got stuck. */
@@ -252,6 +281,6 @@ function questionBankProviders({ ollamaKey, anthropicKey, anthropicModel, anthro
 
 module.exports = {
   enqueueQuestionBankHandler, processQuestionBankJobHandler, dailyQuestionBankTopUpHandler,
-  questionBankProviders, validateInput, preloadUserDocs,
+  resumeReserveJobs, questionBankProviders, validateInput, preloadUserDocs,
   MAX_RUNS_PER_DAY, RUN_DEADLINE_MS,
 };

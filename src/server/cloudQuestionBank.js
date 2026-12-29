@@ -166,16 +166,24 @@ export async function runQuestionBankJob({ userId, input, docs, writeDoc, transa
           _targetOrder: order, _transferOrder: order }]
         : conceptRound ? focus.map((concept) => conceptAsObjective(concept, lectureId))
           : reserveTargets(input.objectives, stock, Math.min(ROUND_SIZE, missing || target - readyNow()), round++ * 3);
+      // One draft per linked objective per reserve round avoids asking the
+      // writer for many variants of a single narrow chain at once.
+      const batchSize = input.reserveOnly ? Math.min(ROUND_SIZE, roundObjectives.length) : ROUND_SIZE;
       const difficulty = nextBankDifficulty({ lectureDifficulty: input.difficulty, byDifficulty, coldLevel });
       roundsByDifficulty[difficulty] = (roundsByDifficulty[difficulty] || 0) + 1;
       try {
         await prepareObjectiveQuiz({
           objectives: roundObjectives, evidenceModel: evidence || undefined,
-          focusNotes: conceptFocusNote(focus),
+          focusNotes: input.reserveOnly ? [
+            "Choose a different source relationship for each item. Withhold the inference. Do not give the crossing, route, mechanism or localization away in the stem.",
+            "A lookup of two features in one table row is recognition. Use a change in conditions to test a consequence, or work backwards from a specific deficit.",
+            "For integration, combine two distinct lecture rules. Ask for one downstream outcome. Vary only one distinction between close alternatives.",
+            ...rejectionNotes.slice(-3).map(n => "Avoid this previous draft error (feedback only, never source evidence): " + String(n.rationale || "").slice(0,240)),
+          ].join("\n") : conceptFocusNote(focus),
           lectureTitle: input.lectureTitle || "Lecture", lectureText: input.lectureText, lectureIdHint: lectureId,
           blockId: input.blockId, atoms: input.atoms || [], userId,
           difficulty, generationVersion: "v2", allowBoardFacts: true,
-          questionCount: Math.min(ROUND_SIZE, missing || Math.max(target - readyNow(), focus.length * QUESTIONS_PER_CONCEPT)),
+          questionCount: Math.min(batchSize, missing || Math.max(target - readyNow(), focus.length * QUESTIONS_PER_CONCEPT)),
           exemplars: exemplars || [], clinicalCorrelateLibrary,
           avoidStems: history.map((question) => question.stem).filter(Boolean), avoidQuestions: history,
         }, {

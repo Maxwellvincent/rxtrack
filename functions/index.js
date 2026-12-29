@@ -632,6 +632,13 @@ exports.processQuestionBankJob = onDocumentWritten(
     }),
   })
 );
+exports.resumeReserveJobs = onSchedule(
+  { schedule: "every 5 minutes", timeoutSeconds: 90, maxInstances: 1 },
+  () => questionBank.resumeReserveJobs({
+    db: db(), uid: BACKFILL_UID.value(), assertAllowed,
+    dailyCapUsd: Math.max(0, Number(QUESTION_BANK_DAILY_USD.value()) || 0),
+  })
+);
 exports.dailyQuestionBankTopUp = onSchedule(
   { schedule: "every day 05:00", timeZone: "America/New_York", timeoutSeconds: 300, memory: "1GiB" },
   () => questionBank.dailyQuestionBankTopUpHandler({ db: db(), bucket: bucket(), uid: BACKFILL_UID.value(), assertAllowed, logger })

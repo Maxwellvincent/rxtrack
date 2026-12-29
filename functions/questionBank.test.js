@@ -149,3 +149,20 @@ it("discovers only linked lectures for the configured account and queues the mis
   expect(db.docs.get("users/u1/questionBankJobs/a")).toMatchObject({status:"queued",reserveOnly:true,target:20});
   expect(bucket.files.size).toBe(1);
 });
+
+it("reissues only stale tokens up to worker capacity without touching progress or exceeding the daily budget", async () => {
+  const now = Date.parse("2026-12-17T10:00:00Z");
+  const root = "users/u1/questionBankJobs/";
+  const job = { status:"queued", reserveOnly:true, runToken:"old", queuedAtMs:now - 600000 };
+  const db = fakeDb({
+    [root+"a"]: job, [root+"b"]: {...job,status:"pending"}, [root+"c"]: {...job,status:"ready"},
+    [root+"d"]: {...job,status:"running",startedAtMs:now}, [root+"e"]: {...job,queuedAtMs:now}
+  });
+  const deps = {db,uid:"u1",assertAllowed:allow,now,dailyCapUsd:10};
+  expect(await qb.resumeReserveJobs(deps)).toBe(1);
+  expect(db.docs.get(root+"a").runToken).not.toBe("old");
+  expect(db.docs.get(root+"b").status).toBe("pending");
+  expect(await qb.resumeReserveJobs(deps)).toBe(0);
+  db.docs.set("questionBankSpend/2026-12-17",{usd:10});
+  expect(await qb.resumeReserveJobs({...deps,now:now+600000})).toBe(0);
+});
